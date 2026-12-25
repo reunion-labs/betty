@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ChoraRestorePoint",
+  "title": "BettyRestorePoint",
   "description": "context/restore-points/<repo>/<id>/restore-point.json, written by remove-repo and read by restore-repo. Not meant to be edited by hand. A point is built in .staging-<id> and renamed into place, so a readable point is complete. The newest point (largest id) of a repo is the one commands act on.",
   "type": "object",
   "required": [

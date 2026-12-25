@@ -57,11 +57,11 @@ async function makeSource(name: string): Promise<string> {
 }
 
 beforeEach(async () => {
-  base = await makeTempDir('chora-remove-repo-');
+  base = await makeTempDir('betty-remove-repo-');
   root = path.join(base, 'root');
   sources = path.join(base, 'sources');
-  vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
-  vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
+  vi.stubEnv('BETTY_CONFIG_HOME', path.join(base, 'config'));
+  vi.stubEnv('BETTY_POOL_AUTOFILL', '0');
   await initRoot(root);
   await makeSource('repo-a');
   await makeSource('repo-b');
@@ -123,7 +123,7 @@ function branchOf(repoPath: string): string {
 
 // Top-level entries ("- <name>") of the AGENTS.md Active Repositories section. A substring
 // check would also match the task root path, whose random mkdtemp suffix can spell a repo name
-// (chora-remove-repo-a…).
+// (betty-remove-repo-a…).
 async function activeRepoEntries(taskRoot: string): Promise<string[]> {
   const agents = await fs.readFile(path.join(taskRoot, 'AGENTS.md'), 'utf8');
   const start = agents.indexOf('## Active Repositories\n\n');
@@ -837,7 +837,7 @@ describe('restore-repo refusals and no-ops', () => {
         restorePointId: point.id,
         removedAt: point.removedAt,
         path: `context/restore-points/repo-a/${point.id}`,
-        hint: expect.stringContaining(`run \`chora remove-repo ${path.basename(fixture.taskRoot)} --repo repo-a\` for the new checkout, then \`chora restore-repo ${path.basename(fixture.taskRoot)} --repo repo-a --restore-point ${point.id}\``)
+        hint: expect.stringContaining(`run \`betty remove-repo ${path.basename(fixture.taskRoot)} --repo repo-a\` for the new checkout, then \`betty restore-repo ${path.basename(fixture.taskRoot)} --repo repo-a --restore-point ${point.id}\``)
       }
     ]);
     expect(existsSync(fixture.repoPath)).toBe(false);
@@ -852,8 +852,8 @@ describe('restore-repo refusals and no-ops', () => {
     for (const dryRun of [true, false]) {
       const error = await caught(restoreReposToTask(root, fixture.taskRoot, ['repo-a'], { dryRun }));
       expect(error).toMatchObject({ code: 'BLOCKING_STATE', details: { repo: 'repo-a', inManifest: true } });
-      expect(error.hint).toContain(`Run \`chora remove-repo ${path.basename(fixture.taskRoot)} --repo repo-a\` for it`);
-      expect(error.hint).toContain(`\`chora restore-repo ${path.basename(fixture.taskRoot)} --repo repo-a --restore-point ${point.id}\``);
+      expect(error.hint).toContain(`Run \`betty remove-repo ${path.basename(fixture.taskRoot)} --repo repo-a\` for it`);
+      expect(error.hint).toContain(`\`betty restore-repo ${path.basename(fixture.taskRoot)} --repo repo-a --restore-point ${point.id}\``);
     }
 
     // Remove the new checkout (new point), then restore the original one by id.

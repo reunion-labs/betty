@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ChoraChildReturnCommandResult",
+  "title": "BettyChildReturnCommandResult",
   "description": "child return copies explicitly selected files or directories from a child task's context/ into its active parent's context/child-results/<child task directory>/. Apart from its command log under the parent's context/runs/, it never writes other parent paths or any repository, and refuses an existing destination unless --replace is passed. Dry-run is read-only.",
   "type": "object",
   "required": ["ok", "command", "data"],

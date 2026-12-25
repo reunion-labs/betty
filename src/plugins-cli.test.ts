@@ -33,7 +33,7 @@ async function runCli(args: string[]): Promise<{ stdout: string; stderr: string;
   const stdout: string[] = [];
   const stderr: string[] = [];
   let exitCode = 0;
-  await runCliEntrypoint(['node', 'chora', ...args], {
+  await runCliEntrypoint(['node', 'betty', ...args], {
     stdout: (value) => stdout.push(value),
     stderr: (value) => stderr.push(value),
     stdin: Readable.from(['']),
@@ -43,7 +43,7 @@ async function runCli(args: string[]): Promise<{ stdout: string; stderr: string;
 }
 
 async function configure(root: string, entries: unknown[]): Promise<void> {
-  await fs.mkdir(path.join(root, '.chora'), { recursive: true });
+  await fs.mkdir(path.join(root, '.betty'), { recursive: true });
   await fs.writeFile(pluginsConfigPath(root), YAML.stringify({ schema_version: 1, plugins: entries }));
 }
 
@@ -121,7 +121,7 @@ export default { apiVersion: 1, name: '${name}', version: '1.0.0', checkoutProvi
 
   it('reports an invalid plugins.yaml as data', async () => {
     const root = await temp();
-    await fs.mkdir(path.join(root, '.chora'));
+    await fs.mkdir(path.join(root, '.betty'));
     await fs.writeFile(pluginsConfigPath(root), 'schema_version: 7\n');
     const result = await runCli(['--root', root, '--json', 'plugins', 'list']);
     expect(result.exitCode).toBe(0);
@@ -187,7 +187,7 @@ describe('failing closed', () => {
     const root = await brokenRoot();
     const exit = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => { throw new Error(`exit ${code}`); }) as never);
     vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
-    await expect(runCliEntrypoint(['node', 'chora', '--root', root, '--version'])).rejects.toThrow('exit 0');
+    await expect(runCliEntrypoint(['node', 'betty', '--root', root, '--version'])).rejects.toThrow('exit 0');
     expect(exit).toHaveBeenCalledWith(0);
   });
 });

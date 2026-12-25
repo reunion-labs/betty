@@ -42,7 +42,7 @@ async function makeSourceRepo(parent: string, name: string): Promise<string> {
   await fs.writeFile(path.join(repo, 'README.md'), `# ${name}\n`);
   git(['init', '-b', 'main'], repo, true);
   git(['config', 'user.email', 'test@example.local'], repo);
-  git(['config', 'user.name', 'Chora Reclaim Test'], repo);
+  git(['config', 'user.name', 'Betty Reclaim Test'], repo);
   git(['add', '.'], repo);
   git(['commit', '-m', 'init'], repo);
   return repo;
@@ -52,7 +52,7 @@ async function runCli(args: string[]): Promise<{ stdout: string; stderr: string;
   const stdout: string[] = [];
   const stderr: string[] = [];
   let exitCode = 0;
-  await runCliEntrypoint(['node', 'chora', ...args], {
+  await runCliEntrypoint(['node', 'betty', ...args], {
     stdout: (value) => stdout.push(value),
     stderr: (value) => stderr.push(value),
     stdin: Readable.from(['']),
@@ -83,8 +83,8 @@ async function waitUntilGone(target: string): Promise<void> {
 
 describe('task workspace reclamation', () => {
   it('reclaims synchronously when reclaim mode is sync', async () => {
-    const root = await makeTempDir('chora-reclaim-sync-');
-    const sources = await makeTempDir('chora-reclaim-src-');
+    const root = await makeTempDir('betty-reclaim-sync-');
+    const sources = await makeTempDir('betty-reclaim-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -102,8 +102,8 @@ describe('task workspace reclamation', () => {
   });
 
   it('returns before reclamation finishes when reclaim mode defaults to background', async () => {
-    const root = await makeTempDir('chora-reclaim-bg-');
-    const sources = await makeTempDir('chora-reclaim-src-');
+    const root = await makeTempDir('betty-reclaim-bg-');
+    const sources = await makeTempDir('betty-reclaim-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -124,10 +124,10 @@ describe('task workspace reclamation', () => {
   });
 
   it('reaps leftover sentinels from tasks/ and archive/ while ignoring live entries', async () => {
-    const emptyRoot = await makeTempDir('chora-reap-empty-');
+    const emptyRoot = await makeTempDir('betty-reap-empty-');
     expect(await reapTerminating(emptyRoot)).toEqual({ reaped: [], skipped: [] });
 
-    const root = await makeTempDir('chora-reap-');
+    const root = await makeTempDir('betty-reap-');
     const { tasks, archive } = rootPaths(root);
     await fs.mkdir(tasks, { recursive: true });
     await fs.mkdir(archive, { recursive: true });
@@ -154,7 +154,7 @@ describe('task workspace reclamation', () => {
 
   // Root ignores directory modes, so the read-only directory would not stop removal.
   it.skipIf(process.getuid?.() === 0)('gc reaps a sentinel holding a read-only directory and goes on to the next sentinel', async () => {
-    const root = await makeTempDir('chora-reap-read-only-');
+    const root = await makeTempDir('betty-reap-read-only-');
     await initRoot(root);
     const { tasks, archive } = rootPaths(root);
     const taskSentinel = path.join(tasks, 'task-old-abcd1234.terminating-1700000000000-deadbeef');
@@ -177,8 +177,8 @@ describe('task workspace reclamation', () => {
   });
 
   it('exposes gc and end --reclaim-sync through the CLI', async () => {
-    const root = await makeTempDir('chora-reclaim-cli-');
-    const sources = await makeTempDir('chora-reclaim-src-');
+    const root = await makeTempDir('betty-reclaim-cli-');
+    const sources = await makeTempDir('betty-reclaim-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -206,7 +206,7 @@ describe('task workspace reclamation', () => {
     // its command log back into it; the teardown log lands in the archive instead.
     expect(await gone(syncTask.taskRoot as string)).toBe(true);
     const archivedLogs = await fs.readdir(path.join(syncPayload.data.archiveRoot, 'context', 'runs'));
-    expect(archivedLogs.filter((entry) => entry.startsWith('chora-end-'))).toHaveLength(1);
+    expect(archivedLogs.filter((entry) => entry.startsWith('betty-end-'))).toHaveLength(1);
     expect(archivedLogs).toContain('index.jsonl');
 
     const bgTask = await startTask(root, 'cli-bg-end', ['repo-a'], {});
@@ -231,11 +231,11 @@ describe('task workspace reclamation', () => {
 
 describe('gc --dry-run', () => {
   it('lists every sentinel gc would remove, says which staging still holds protected files, and removes nothing', async () => {
-    const emptyRoot = await makeTempDir('chora-gc-preview-empty-');
+    const emptyRoot = await makeTempDir('betty-gc-preview-empty-');
     expect(await previewTerminating(emptyRoot)).toEqual({ dryRun: true, sentinels: [] });
     expect(await previewTerminating(emptyRoot, { deleteProtected: true })).toEqual({ dryRun: true, sentinels: [] });
 
-    const root = await makeTempDir('chora-gc-preview-');
+    const root = await makeTempDir('betty-gc-preview-');
     const { tasks, archive } = rootPaths(root);
     const taskSentinel = path.join(tasks, 'task-old-abcd1234.terminating-1700000000000-deadbeef');
     const untracked = path.join(archive, 'aaaa1111.terminating-1700000000000-cafef00d');
@@ -277,7 +277,7 @@ describe('gc --dry-run', () => {
   });
 
   it('holdsProtectedFiles counts either directory, also when it is empty', async () => {
-    const dir = await makeTempDir('chora-gc-holds-');
+    const dir = await makeTempDir('betty-gc-holds-');
     expect(await holdsProtectedFiles(dir)).toBe(false);
     await fs.mkdir(path.join(dir, 'task-files'));
     expect(await holdsProtectedFiles(dir)).toBe(true);
@@ -291,8 +291,8 @@ describe('gc --dry-run', () => {
   });
 
   it('marks the staging of a task whose workspace lock a live process holds, and only that one', async () => {
-    const root = await makeTempDir('chora-gc-preview-locked-');
-    const sources = await makeTempDir('chora-reclaim-src-');
+    const root = await makeTempDir('betty-gc-preview-locked-');
+    const sources = await makeTempDir('betty-reclaim-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -331,8 +331,8 @@ describe('gc --dry-run', () => {
   });
 
   it('gc --dry-run --json names the staging that end --dry-run reports as stranded, gc skips it and gc --delete-protected removes it', async () => {
-    const root = await makeTempDir('chora-gc-preview-cli-');
-    const sources = await makeTempDir('chora-reclaim-src-');
+    const root = await makeTempDir('betty-gc-preview-cli-');
+    const sources = await makeTempDir('betty-reclaim-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -369,12 +369,12 @@ describe('gc --dry-run', () => {
 });
 
 describe('gc keeps the staging directories that hold protected files', () => {
-  const holdsHint = 'gc left the staging directories that hold protected files: they may be the only copy of files that an interrupted end --execute moved out of its task. `chora gc --dry-run --json` lists them with holdsProtectedFiles true. For each, copy anything under protected-untracked/<repo>/ that is missing from that task\'s repos back to its path and anything under task-files/ that is missing from the task root back beside it, or confirm that it is not needed, then run `chora gc --delete-protected --json`.';
-  const lockedHint = 'A directory skipped as task-locked belongs to a task whose workspace lock a live process holds, such as an end --execute that is still running: it is left until that process has finished, and `chora gc --dry-run --json` then shows what is left.';
+  const holdsHint = 'gc left the staging directories that hold protected files: they may be the only copy of files that an interrupted end --execute moved out of its task. `betty gc --dry-run --json` lists them with holdsProtectedFiles true. For each, copy anything under protected-untracked/<repo>/ that is missing from that task\'s repos back to its path and anything under task-files/ that is missing from the task root back beside it, or confirm that it is not needed, then run `betty gc --delete-protected --json`.';
+  const lockedHint = 'A directory skipped as task-locked belongs to a task whose workspace lock a live process holds, such as an end --execute that is still running: it is left until that process has finished, and `betty gc --dry-run --json` then shows what is left.';
 
   it('plain gc skips them and those of a locked task, gc --delete-protected removes them but not those of a locked task, each run idempotent', async () => {
-    const root = await makeTempDir('chora-gc-skip-');
-    const sources = await makeTempDir('chora-reclaim-src-');
+    const root = await makeTempDir('betty-gc-skip-');
+    const sources = await makeTempDir('betty-reclaim-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -462,7 +462,7 @@ describe('gc keeps the staging directories that hold protected files', () => {
     expect(unlocked.skipped).toEqual([{ path: lockedWithFiles, kind: 'archive-staging', reason: 'holds-protected-files', taskId: liveId }]);
     expect(unlocked.hint).toBe(holdsHint);
     // Every command the hint prints runs as printed: the dry run lists the directory, --delete-protected removes it.
-    const printed = [...unlocked.hint!.matchAll(/`chora ([^`]+)`/g)].map((match) => match[1].split(' '));
+    const printed = [...unlocked.hint!.matchAll(/`betty ([^`]+)`/g)].map((match) => match[1].split(' '));
     expect(printed).toEqual([['gc', '--dry-run', '--json'], ['gc', '--delete-protected', '--json']]);
     const listed = await runCli(['--root', root, ...printed[0]!]);
     expect(JSON.parse(listed.stdout).data.sentinels).toEqual([expect.objectContaining({ path: lockedWithFiles, holdsProtectedFiles: true, skipReason: 'holds-protected-files' })]);
@@ -476,7 +476,7 @@ describe('gc keeps the staging directories that hold protected files', () => {
 
 describe('gc and the locks that do not belong to a running end --execute', () => {
   it('a dead owner or a run lock does not make a staging task-locked: gc still keeps what holds protected files and removes the rest, --delete-protected removes both', async () => {
-    const root = await makeTempDir('chora-gc-stale-locks-');
+    const root = await makeTempDir('betty-gc-stale-locks-');
     const archive = rootPaths(root).archive;
     const deadWithFiles = path.join(archive, 'dddd4444.terminating-1700000000000-cafef00d');
     const deadEmpty = path.join(archive, 'dddd4444.terminating-1700000000001-cafef00d');
@@ -516,7 +516,7 @@ describe('gc and a staging directory it cannot look into', () => {
   // protected files, so plain gc leaves it (and end refuses on it), and only --delete-protected removes it.
   // Root ignores modes, so the test is skipped there.
   (process.getuid?.() === 0 ? it.skip : it)('skips a staging directory that holds protected files but cannot be searched', async () => {
-    const root = await makeTempDir('chora-gc-unsearchable-');
+    const root = await makeTempDir('betty-gc-unsearchable-');
     const staging = path.join(rootPaths(root).archive, 'ffff6666.terminating-1700000000000-cafef00d');
     await tree(staging, { 'protected-untracked/repo-a/.env.local': 'SECRET=1\n' });
     await fs.chmod(staging, 0o600);

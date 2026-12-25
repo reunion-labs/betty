@@ -41,11 +41,11 @@ let root = '';
 let sources = '';
 
 beforeEach(async () => {
-  base = await makeTempDir('chora-pool-admin-');
+  base = await makeTempDir('betty-pool-admin-');
   root = path.join(base, 'root');
   sources = path.join(base, 'sources');
-  vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
-  vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
+  vi.stubEnv('BETTY_CONFIG_HOME', path.join(base, 'config'));
+  vi.stubEnv('BETTY_POOL_AUTOFILL', '0');
   await initRoot(root);
 });
 
@@ -103,7 +103,7 @@ async function cli(...args: string[]) {
   const out: string[] = [];
   const err: string[] = [];
   let code = 0;
-  await runCli(['node', 'chora', '--root', root, '--json', ...args], {
+  await runCli(['node', 'betty', '--root', root, '--json', ...args], {
     stdout: (value) => out.push(value),
     stderr: (value) => err.push(value),
     setExitCode: (value) => {
@@ -152,12 +152,12 @@ describe('pool status', () => {
     const mirror = mirrorPath(root, 'alpha');
     const state = await readPoolState(paths);
     const near = await advance(repo, 4);
-    git(['--git-dir', mirror, 'fetch', '-q', repo, '+main:refs/chora/test']);
+    git(['--git-dir', mirror, 'fetch', '-q', repo, '+main:refs/betty/test']);
     await writePoolState(paths, { ...state, followed: { baseRef: 'main', sha: near, resolvedAt: new Date().toISOString() } });
     expect((await poolStatus(root, ['alpha'])).repos[0].entries.ready[0]).toMatchObject({ behindPaths: 4, claimable: true });
 
     const far = await advance(repo, 20);
-    git(['--git-dir', mirror, 'fetch', '-q', repo, '+main:refs/chora/test']);
+    git(['--git-dir', mirror, 'fetch', '-q', repo, '+main:refs/betty/test']);
     await writePoolState(paths, { ...state, followed: { baseRef: 'main', sha: far, resolvedAt: new Date().toISOString() } });
     expect((await poolStatus(root, ['alpha'])).repos[0].entries.ready[0]).toMatchObject({ behindPaths: null, claimable: false });
   });
@@ -320,7 +320,7 @@ describe('pool set', () => {
     await sourceRepo('alpha');
     await scanRepos(root, sources, true);
     const spawn = vi.spyOn(shell, 'spawnDetached').mockImplementation(() => undefined);
-    vi.stubEnv('CHORA_POOL_AUTOFILL', '1');
+    vi.stubEnv('BETTY_POOL_AUTOFILL', '1');
 
     const first = await setPool(root, 'alpha', { depth: '2', maxSize: '10g' }, { fill: true });
     expect(first).toEqual({
@@ -335,10 +335,10 @@ describe('pool set', () => {
     expect(spawn).toHaveBeenCalledTimes(1);
 
     // Automatic dispatch off: nothing starts.
-    vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
+    vi.stubEnv('BETTY_POOL_AUTOFILL', '0');
     expect((await setPool(root, 'alpha', { depth: '1' }, { fill: true })).fillDispatched).toBe(false);
     // A worker that already runs is not started twice.
-    vi.stubEnv('CHORA_POOL_AUTOFILL', '1');
+    vi.stubEnv('BETTY_POOL_AUTOFILL', '1');
     const lock = await acquirePoolLock(poolPaths(root, 'alpha'));
     expect((await setPool(root, 'alpha', { depth: '1' }, { fill: true })).fillDispatched).toBe(false);
     await lock!.release();

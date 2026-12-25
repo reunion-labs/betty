@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ChoraBusinessAddCommandResult",
+  "title": "BettyBusinessAddCommandResult",
   "description": "Business registration changes checkout selection metadata. It does not run or authorize lifecycle Hooks; workspace start/add-repo emits their events separately.",
   "type": "object",
   "required": ["ok", "command", "data"],

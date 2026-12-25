@@ -26,7 +26,7 @@ import { makeTempDir } from './testing/index.js';
 let taskRoot = '';
 
 beforeEach(async () => {
-  taskRoot = await makeTempDir('chora-restore-points-');
+  taskRoot = await makeTempDir('betty-restore-points-');
 });
 
 afterEach(async () => {
@@ -230,7 +230,7 @@ describe('restorePointHints', () => {
         restorePointId: ID_1,
         removedAt: '2026-11-14T00:00:01.000Z',
         path: `context/restore-points/repo-a/${ID_1}`,
-        hint: expect.stringContaining(`\`chora restore-repo ${path.basename(taskRoot)} --repo repo-a --restore-point ${ID_1}\``)
+        hint: expect.stringContaining(`\`betty restore-repo ${path.basename(taskRoot)} --repo repo-a --restore-point ${ID_1}\``)
       }
     ]);
   });
@@ -287,7 +287,7 @@ const CLONE_POINT = {
   ],
   bundle: {
     file: 'repo.bundle',
-    refs: ['refs/heads/task/example/app/0a1b2c3d', 'refs/heads/user/extra', 'refs/chora/stash/0'],
+    refs: ['refs/heads/task/example/app/0a1b2c3d', 'refs/heads/user/extra', 'refs/betty/stash/0'],
     commits: 3
   },
   snapshot: { indexPatch: 'snapshot/index.patch', worktreePatch: null, files: ['notes/todo.txt'], intentToAdd: [] },

@@ -12,18 +12,18 @@ const LEGACY: ProductIdentity = { ...DEFAULT_IDENTITY, legacyNames: ['old-tool']
 
 describe('product identity derivation', () => {
   it('has the public name as the default identity and no legacy name', () => {
-    expect(DEFAULT_IDENTITY).toEqual({ name: 'chora', displayName: 'Chora', packageName: '@reunion-labs/chora', legacyNames: [] });
+    expect(DEFAULT_IDENTITY).toEqual({ name: 'betty', displayName: 'Betty', packageName: '@reunion-labs/betty', legacyNames: [] });
     expect(identityNames(DEFAULT_IDENTITY)).toEqual({
-      name: 'chora', displayName: 'Chora', binName: 'chora', envPrefix: 'CHORA_', envPrefixes: ['CHORA_'],
-      skillName: 'chora', skillDir: 'skills/chora', backupInfix: '.chora-backup-', userConfigDirName: 'chora',
-      packageName: '@reunion-labs/chora', packageScope: '@reunion-labs', registryConfigKey: '@reunion-labs:registry',
-      installSegments: ['lib', 'node_modules', '@reunion-labs', 'chora'], lockPackageKey: 'node_modules/@reunion-labs/chora', slugs: ['chora']
+      name: 'betty', displayName: 'Betty', binName: 'betty', envPrefix: 'BETTY_', envPrefixes: ['BETTY_'],
+      skillName: 'betty', skillDir: 'skills/betty', backupInfix: '.betty-backup-', userConfigDirName: 'betty',
+      packageName: '@reunion-labs/betty', packageScope: '@reunion-labs', registryConfigKey: '@reunion-labs:registry',
+      installSegments: ['lib', 'node_modules', '@reunion-labs', 'betty'], lockPackageKey: 'node_modules/@reunion-labs/betty', slugs: ['betty']
     });
-    expect(identityNames(LEGACY)).toMatchObject({ envPrefixes: ['CHORA_', 'OLD_TOOL_'], slugs: ['chora', 'old-tool'] });
-    expect(storageNames('chora')).toEqual({
-      slug: 'chora', configDirName: '.chora', mirrorRemote: 'chora-source', refNamespace: 'refs/chora/',
-      runLogPrefix: 'chora-', startFailureBegin: '<!-- chora:start-failure -->', startFailureEnd: '<!-- /chora:start-failure -->',
-      lockReasonPrefix: 'chora pool', restoredInfix: '.chora-restored-'
+    expect(identityNames(LEGACY)).toMatchObject({ envPrefixes: ['BETTY_', 'OLD_TOOL_'], slugs: ['betty', 'old-tool'] });
+    expect(storageNames('betty')).toEqual({
+      slug: 'betty', configDirName: '.betty', mirrorRemote: 'betty-source', refNamespace: 'refs/betty/',
+      runLogPrefix: 'betty-', startFailureBegin: '<!-- betty:start-failure -->', startFailureEnd: '<!-- /betty:start-failure -->',
+      lockReasonPrefix: 'betty pool', restoredInfix: '.betty-restored-'
     });
   });
 
@@ -58,11 +58,11 @@ describe('storage slug detection', () => {
   const present = (...names: string[]) => (dirName: string) => names.includes(dirName);
   it('prefers the primary directory, then the first legacy one, then the primary name', () => {
     const multi = { ...LEGACY, legacyNames: ['old-tool', 'old-name'] };
-    expect(detectStorageSlug(multi, present('.chora', '.old-tool'))).toBe('chora');
+    expect(detectStorageSlug(multi, present('.betty', '.old-tool'))).toBe('betty');
     expect(detectStorageSlug(multi, present('.old-tool', '.old-name'))).toBe('old-tool');
     expect(detectStorageSlug(multi, present('.old-name'))).toBe('old-name');
-    expect(detectStorageSlug(multi, present())).toBe('chora');
-    expect(detectStorageSlug(SCOPED, present('.chora'))).toBe('old-tool');
+    expect(detectStorageSlug(multi, present())).toBe('betty');
+    expect(detectStorageSlug(SCOPED, present('.betty'))).toBe('old-tool');
   });
 });
 
@@ -71,20 +71,20 @@ describe('environment lookup', () => {
     expect(readEnvVar(DEFAULT_IDENTITY, 'ROOT', {})).toBeUndefined();
     expect(readEnvVar(DEFAULT_IDENTITY, 'ROOT', { OLD_TOOL_ROOT: 'legacy' })).toBeUndefined();
     expect(readEnvVar(LEGACY, 'ROOT', { OLD_TOOL_ROOT: 'legacy' })).toBe('legacy');
-    expect(readEnvVar(LEGACY, 'ROOT', { OLD_TOOL_ROOT: 'legacy', CHORA_ROOT: 'new' })).toBe('new');
-    expect(readEnvVar(SCOPED, 'ROOT', { CHORA_ROOT: 'new' })).toBeUndefined();
+    expect(readEnvVar(LEGACY, 'ROOT', { OLD_TOOL_ROOT: 'legacy', BETTY_ROOT: 'new' })).toBe('new');
+    expect(readEnvVar(SCOPED, 'ROOT', { BETTY_ROOT: 'new' })).toBeUndefined();
   });
 
   it('writes a variable under every prefix', () => {
-    expect(envForAllPrefixes(DEFAULT_IDENTITY, 'AUTO_UPDATE', '0')).toEqual({ CHORA_AUTO_UPDATE: '0' });
-    expect(envForAllPrefixes(LEGACY, 'AUTO_UPDATE', '0')).toEqual({ CHORA_AUTO_UPDATE: '0', OLD_TOOL_AUTO_UPDATE: '0' });
+    expect(envForAllPrefixes(DEFAULT_IDENTITY, 'AUTO_UPDATE', '0')).toEqual({ BETTY_AUTO_UPDATE: '0' });
+    expect(envForAllPrefixes(LEGACY, 'AUTO_UPDATE', '0')).toEqual({ BETTY_AUTO_UPDATE: '0', OLD_TOOL_AUTO_UPDATE: '0' });
     expect(envForAllPrefixes(SCOPED, 'AUTO_UPDATE', '0')).toEqual({ OLD_TOOL_AUTO_UPDATE: '0' });
   });
 });
 
 describe('default agent root', () => {
   it('is ~/<name> unless the identity names one', () => {
-    expect(identityDefaultRoot(DEFAULT_IDENTITY)).toBe('~/chora');
+    expect(identityDefaultRoot(DEFAULT_IDENTITY)).toBe('~/betty');
     expect(identityDefaultRoot(SCOPED)).toBe('~/old-tool');
     expect(identityDefaultRoot({ ...SCOPED, defaultRoot: '~/code/old' })).toBe('~/code/old');
   });

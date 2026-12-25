@@ -20,8 +20,8 @@ import { makeTempDir } from './testing/index.js';
 
 let base: string, root: string, taskRoot: string;
 beforeEach(async () => {
-  base = await makeTempDir('chora-add-recovery-'); root = path.join(base, 'root');
-  vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
+  base = await makeTempDir('betty-add-recovery-'); root = path.join(base, 'root');
+  vi.stubEnv('BETTY_CONFIG_HOME', path.join(base, 'config'));
   for (const name of ['one', 'two', 'three']) {
     const dir = path.join(base, 'sources', name); await fs.mkdir(dir, { recursive: true }); await fs.writeFile(path.join(dir, 'README.md'), name);
     git(['init', '-b', 'main'], dir); git(['config', 'user.name', 'Fixture'], dir); git(['config', 'user.email', 'fixture@example.local'], dir); git(['add', '.'], dir); git(['commit', '-m', 'fixture'], dir);

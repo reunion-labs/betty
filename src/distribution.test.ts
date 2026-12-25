@@ -28,15 +28,15 @@ describe('distribution context', () => {
     expect(corePackageRoot()).toBe(repoRoot);
     expect(getDistribution()).toEqual({ identity: DEFAULT_IDENTITY, text: DEFAULT_TEXT, packageRoot: repoRoot, version });
     expect(currentIdentity()).toBe(DEFAULT_IDENTITY);
-    expect(cliName()).toBe('chora');
-    expect(displayName()).toBe('Chora');
-    expect(currentNames().packageName).toBe('@reunion-labs/chora');
+    expect(cliName()).toBe('betty');
+    expect(displayName()).toBe('Betty');
+    expect(currentNames().packageName).toBe('@reunion-labs/betty');
   });
 
   it('takes identity, root and version from the distribution that sets it', () => {
     const root = makeTempDirSync('distribution-');
     temporaries.push(root);
-    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: '@reunion-labs/chora', version: '9.8.7' }));
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: '@reunion-labs/betty', version: '9.8.7' }));
     expect(setDistribution({ identity: OTHER, packageRoot: root })).toEqual({ identity: OTHER, text: DEFAULT_TEXT, packageRoot: root, version: '9.8.7' });
     expect(getDistribution().version).toBe('9.8.7');
     expect(cliName()).toBe('old-tool');
@@ -47,12 +47,12 @@ describe('distribution context', () => {
   it('reads and writes environment variables under every prefix of the identity: the default one has no earlier name', () => {
     expect(readProductEnv('ROOT', {})).toBeUndefined();
     expect(readProductEnv('ROOT', { OLD_TOOL_ROOT: 'other' })).toBeUndefined();
-    vi.stubEnv('CHORA_ROOT', 'from-process');
+    vi.stubEnv('BETTY_ROOT', 'from-process');
     expect(readProductEnv('ROOT')).toBe('from-process');
-    expect(productEnv('AUTO_UPDATE', '0')).toEqual({ CHORA_AUTO_UPDATE: '0' });
+    expect(productEnv('AUTO_UPDATE', '0')).toEqual({ BETTY_AUTO_UPDATE: '0' });
     setDistribution({ identity: { ...DEFAULT_IDENTITY, legacyNames: ['old-tool'] } });
     expect(readProductEnv('ROOT', { OLD_TOOL_ROOT: 'legacy' })).toBe('legacy');
-    expect(productEnv('AUTO_UPDATE', '0')).toEqual({ CHORA_AUTO_UPDATE: '0', OLD_TOOL_AUTO_UPDATE: '0' });
+    expect(productEnv('AUTO_UPDATE', '0')).toEqual({ BETTY_AUTO_UPDATE: '0', OLD_TOOL_AUTO_UPDATE: '0' });
   });
 
   it('is never handed to a child process through the environment: a worker starts through its distribution entry', () => {
@@ -69,19 +69,19 @@ describe('runDistribution', () => {
     const root = makeTempDirSync('distribution-run-');
     temporaries.push(root);
     fs.mkdirSync(path.join(root, 'dist'));
-    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: '@reunion-labs/chora', version: '4.5.6', type: 'module' }));
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: '@reunion-labs/betty', version: '4.5.6', type: 'module' }));
     const capture = path.join(root, 'calls.jsonl');
     fs.writeFileSync(path.join(root, 'dist/index.js'), `import fs from 'node:fs';
-export async function runCli(args) { fs.appendFileSync(${JSON.stringify(capture)}, JSON.stringify({ operation: 'run', args, 'chora': process.env.CHORA_UPDATE_ROOT, legacy: process.env.OLD_TOOL_UPDATE_ROOT }) + '\\n'); }
+export async function runCli(args) { fs.appendFileSync(${JSON.stringify(capture)}, JSON.stringify({ operation: 'run', args, 'betty': process.env.BETTY_UPDATE_ROOT, legacy: process.env.OLD_TOOL_UPDATE_ROOT }) + '\\n'); }
 `);
     fs.writeFileSync(path.join(root, 'dist/update.js'), `import fs from 'node:fs';
 export function scheduleUpdate(args, updateRoot) { fs.appendFileSync(${JSON.stringify(capture)}, JSON.stringify({ operation: 'schedule', args, root: updateRoot }) + '\\n'); }
 `);
     // The launcher exports the update root; stubbing restores the variables afterwards.
-    vi.stubEnv('CHORA_UPDATE_ROOT', '');
+    vi.stubEnv('BETTY_UPDATE_ROOT', '');
     vi.stubEnv('OLD_TOOL_UPDATE_ROOT', '');
     // Unset for the first run: it must export only the prefixes of its identity.
-    delete process.env.CHORA_UPDATE_ROOT;
+    delete process.env.BETTY_UPDATE_ROOT;
     delete process.env.OLD_TOOL_UPDATE_ROOT;
     const argv = ['node', 'tool', '--json', 'status'];
     await runDistribution({ packageRoot: root, identity: OTHER, argv });
@@ -95,7 +95,7 @@ export function scheduleUpdate(args, updateRoot) { fs.appendFileSync(${JSON.stri
       { operation: 'schedule', args: argv.slice(2), root },
       { operation: 'run', args: argv, legacy: root },
       { operation: 'schedule', args: argv.slice(2), root },
-      { operation: 'run', args: argv, 'chora': root }
+      { operation: 'run', args: argv, 'betty': root }
     ]);
     // Without an identity the default applies.
     await runDistribution({ packageRoot: root, argv });
@@ -144,14 +144,14 @@ describe('bundled plugins in the distribution context', () => {
     const root = makeTempDirSync('distribution-entry-');
     temporaries.push(root);
     fs.mkdirSync(path.join(root, 'dist'));
-    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: '@reunion-labs/chora', version: '1.0.0', type: 'module' }));
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: '@reunion-labs/betty', version: '1.0.0', type: 'module' }));
     const capture = path.join(root, 'calls.jsonl');
     fs.writeFileSync(path.join(root, 'dist/index.js'), `import fs from 'node:fs';
 export function setDistribution(input) { fs.appendFileSync(${JSON.stringify(capture)}, JSON.stringify({ operation: 'hand-over', input }) + '\\n'); }
 export async function runCli() { fs.appendFileSync(${JSON.stringify(capture)}, JSON.stringify({ operation: 'run' }) + '\\n'); }
 `);
     fs.writeFileSync(path.join(root, 'dist/update.js'), 'export function scheduleUpdate() {}\n');
-    await runDistribution({ packageRoot: root, plugins: [profile], argv: ['node', 'chora', 'status'] });
+    await runDistribution({ packageRoot: root, plugins: [profile], argv: ['node', 'betty', 'status'] });
     expect(fs.readFileSync(capture, 'utf8').trim().split('\n').map((line) => JSON.parse(line))).toEqual([{ operation: 'run' }]);
   });
 });

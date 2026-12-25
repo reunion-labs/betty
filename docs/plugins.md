@@ -6,7 +6,7 @@ The core loads plugins through one small, versioned API. A plugin is an ES modul
 
 `PLUGIN_API_VERSION` is `1`. A plugin declares `apiVersion: 1`; any other value fails to load with `incompatible-api`. A breaking change to the plugin API bumps the version and the core major version.
 
-`@reunion-labs/chora/plugin` (the module `src/plugin-api.ts`) is the only part of the core a plugin may import; `@reunion-labs/chora/testing` may be used in plugin tests (see [Testing a plugin](#testing-a-plugin)). It exports:
+`@reunion-labs/betty/plugin` (the module `src/plugin-api.ts`) is the only part of the core a plugin may import; `@reunion-labs/betty/testing` may be used in plugin tests (see [Testing a plugin](#testing-a-plugin)). It exports:
 
 - the `Plugin`, `DistributionProfile`, `DistributionText` and `PluginExport` types, `PLUGIN_API_VERSION`, the checkout provider types (`CheckoutProvider`, `CheckoutPlan`, `CheckoutCliOption`, `CheckoutDoctorCheck`, `CheckoutRepoContext`, `CheckoutSourceContext`, `CheckoutRestore`) and the terminal launcher types (`TerminalLauncher`, `TerminalLaunchContext`, `TerminalLaunchOutcome`, `TerminalModeResolution`, `TerminalRunner`, `TerminalMode`, `UserConfigEnv`);
 - the error constructors (`validationError`, `blockingError`, `configError`, `gitError`, `unexpectedError`) and `CliError`;
@@ -31,19 +31,19 @@ interface Plugin {
 The module's `default` export is either the plugin object or a factory `(config) => Plugin | Promise<Plugin>`. A factory receives the `config` mapping of its `plugins.yaml` entry (`{}` when absent) and is what makes configuration possible; bundled plugins are plain objects.
 
 ```js
-// chora-plugin-example.mjs
-export default (config) => ({ apiVersion: 1, name: 'chora-plugin-example', version: '1.0.0', coreRange: '>=0.1.0 <1' });
+// betty-plugin-example.mjs
+export default (config) => ({ apiVersion: 1, name: 'betty-plugin-example', version: '1.0.0', coreRange: '>=0.2.0 <1' });
 ```
 
 ## Discovery and loading
 
 1. **Bundled plugins.** A distribution passes them, statically and ordered, to `runDistribution({ packageRoot, identity?, plugins?, argv? })` (or `setDistribution({ plugins })`; see [Distributions](#distributions)). The core bundles none: without a `plugins` list the distribution context has no plugins. This is the only way to supply a `profile`. When a bundled plugin carries a profile and the distribution passes no explicit `identity`, the profile's identity becomes the distribution identity; the identity is applied when the distribution context is set, before anything reads it. An explicit `identity` wins over a profile. At most one plugin may carry a profile; a second one fails with `duplicate`.
-2. **Configured plugins.** `<root>/<root config dir>/plugins.yaml` (for example `.chora/plugins.yaml`; the directory follows the root's storage slug, see [Architecture](architecture.md)):
+2. **Configured plugins.** `<root>/<root config dir>/plugins.yaml` (for example `.betty/plugins.yaml`; the directory follows the root's storage slug, see [Architecture](architecture.md)):
 
    ```yaml
    schema_version: 1
    plugins:
-     - module: chora-plugin-example     # package name or absolute path to an ES module file
+     - module: betty-plugin-example     # package name or absolute path to an ES module file
        enabled: true              # default true; false skips the entry (it is not listed)
        config: {}                 # passed to a factory export
    ```
@@ -69,7 +69,7 @@ interface ProductIdentity {
 }
 ```
 
-`defaultRoot` and `remoteKeyPrefix` are optional additions to API version 1 (a profile written before they existed stays valid): without `defaultRoot` the agent root defaults to `~/<name>` (`~/chora` for the core's own identity), and a present value that is not a `~/...` path, like a malformed `remoteKeyPrefix`, makes the profile `invalid-export`. With a `remoteKeyPrefix` such as `old_tool`, `launch.yaml` v2 remote targets accept `old_tool_root` and `old_tool_executable` as their primary keys next to the neutral `task_root` and `executable` (at most one of each pair), and messages and hints name the prefixed keys; without it only the neutral keys exist. See [Remote open](remote-open.md).
+`defaultRoot` and `remoteKeyPrefix` are optional additions to API version 1 (a profile written before they existed stays valid): without `defaultRoot` the agent root defaults to `~/<name>` (`~/betty` for the core's own identity), and a present value that is not a `~/...` path, like a malformed `remoteKeyPrefix`, makes the profile `invalid-export`. With a `remoteKeyPrefix` such as `old_tool`, `launch.yaml` v2 remote targets accept `old_tool_root` and `old_tool_executable` as their primary keys next to the neutral `task_root` and `executable` (at most one of each pair), and messages and hints name the prefixed keys; without it only the neutral keys exist. See [Remote open](remote-open.md).
 
 ## Profile text
 
@@ -89,13 +89,13 @@ interface DistributionText {
 A distribution is a package that wraps the core: it picks the identity, the package root (where `package.json`, `skills/<name>/` and the update store `.updates` live) and the bundled plugins, and exposes one `bin`. The core never infers who it is from its own file location, except for the default context (the core package itself, `DEFAULT_IDENTITY`, no plugins).
 
 ```ts
-import { enableCompileCache, runDistribution } from '@reunion-labs/chora/launch';
+import { enableCompileCache, runDistribution } from '@reunion-labs/betty/launch';
 import { IDENTITY } from './profile.js'; // no plugin API in this module
 enableCompileCache(IDENTITY.name, import.meta.url);
 await runDistribution({ packageRoot, identity: IDENTITY, argv: process.argv });
 ```
 
-This is the light form of a bin: it passes the package root and the identity, not the plugins. The generation's `dist/index.js` establishes the full distribution, with `plugins: [profilePlugin, otherPlugin]` (see the file contract below). Passing the plugins from the bin through the main entry `@reunion-labs/chora` works too, but it loads the CLI and the plugin API in the bin, and once a generation is selected the process loads the CLI twice.
+This is the light form of a bin: it passes the package root and the identity, not the plugins. The generation's `dist/index.js` establishes the full distribution, with `plugins: [profilePlugin, otherPlugin]` (see the file contract below). Passing the plugins from the bin through the main entry `@reunion-labs/betty` works too, but it loads the CLI and the plugin API in the bin, and once a generation is selected the process loads the CLI twice.
 
 `runDistribution` sets the process-wide context (`setDistribution`, also exported) and runs the launcher, which resolves the active generation under `<packageRoot>/.updates`, imports its entry and runs the CLI. A generation is a different file tree with its own module instances, and a worker is a different process, so **a distribution establishes itself in every entry it ships** instead of handing anything over. A distribution package provides these files (the core's own `dist/` is the default distribution and provides all of them, with the one exception noted below the table):
 
@@ -109,11 +109,11 @@ This is the light form of a bin: it passes the package root and the identity, no
 
 The core's own `dist/index.js` is the CLI itself and does not turn the compile cache on; its bin (`dist/launcher.js`) does that before importing it. The `dist/index.js` row describes a distribution's generation entry.
 
-The light entry API `@reunion-labs/chora/launch` exports what these entries call before the CLI: `launch`, `runDistribution`, `setDistribution`, `runWorker`, `enableCompileCache` (and the types `Distribution`, `DistributionInput`, `ProductIdentity`, `WorkerKind`). Its closure is seven small modules and loads no dependency package; `@reunion-labs/chora` itself, which `runCli`, `scheduleUpdate` and `runPostinstall` come from, loads the whole CLI. `runWorker` imports only the modules of the kind it runs, so an `update` worker never loads the CLI, the Hook runner or the pool.
+The light entry API `@reunion-labs/betty/launch` exports what these entries call before the CLI: `launch`, `runDistribution`, `setDistribution`, `runWorker`, `enableCompileCache` (and the types `Distribution`, `DistributionInput`, `ProductIdentity`, `WorkerKind`). Its closure is seven small modules and loads no dependency package; `@reunion-labs/betty` itself, which `runCli`, `scheduleUpdate` and `runPostinstall` come from, loads the whole CLI. `runWorker` imports only the modules of the kind it runs, so an `update` worker never loads the CLI, the Hook runner or the pool.
 
-The bin only resolves the active generation and imports its `dist/index.js`, which establishes the full distribution itself; `launch()` reads the package root and the identity (it passes the update root to the generation as `<PREFIX>_UPDATE_ROOT`, under the identity's environment prefix). So a bin that sets only `{ packageRoot, identity }` from a module that does not import the plugin API, and imports `launch` from `@reunion-labs/chora/launch`, loads no plugin and none of the CLI: otherwise, once a generation is selected, the process loads the CLI twice, the bin's copy and the generation's. A bin that passes no identity runs `launch()` under the default one and passes the update root under the wrong prefix. When the generation is the bin's own tree, the bin's `setDistribution` and the entry's share one context: the entry's, with the plugins, must replace the bin's, never the reverse. The `update` worker likewise needs no plugin.
+The bin only resolves the active generation and imports its `dist/index.js`, which establishes the full distribution itself; `launch()` reads the package root and the identity (it passes the update root to the generation as `<PREFIX>_UPDATE_ROOT`, under the identity's environment prefix). So a bin that sets only `{ packageRoot, identity }` from a module that does not import the plugin API, and imports `launch` from `@reunion-labs/betty/launch`, loads no plugin and none of the CLI: otherwise, once a generation is selected, the process loads the CLI twice, the bin's copy and the generation's. A bin that passes no identity runs `launch()` under the default one and passes the update root under the wrong prefix. When the generation is the bin's own tree, the bin's `setDistribution` and the entry's share one context: the entry's, with the plugins, must replace the bin's, never the reverse. The `update` worker likewise needs no plugin.
 
-`enableCompileCache(name, import.meta.url)` turns on Node's compile cache in the per-user directory of the CLI `name` (see [Compile cache](auto-update.md#compile-cache)); it does nothing when `import.meta.url` ends in `.ts`, so a test that imports the entry from source never writes a cache. Static imports load before any statement of a module runs, so an entry imports only `@reunion-labs/chora/launch` (and modules as light) statically, calls it first and imports the CLI and the plugins with `await import()` after it. `dist/index.js` turns it on too because a launcher of an earlier release, which does not, imports it.
+`enableCompileCache(name, import.meta.url)` turns on Node's compile cache in the per-user directory of the CLI `name` (see [Compile cache](auto-update.md#compile-cache)); it does nothing when `import.meta.url` ends in `.ts`, so a test that imports the entry from source never writes a cache. Static imports load before any statement of a module runs, so an entry imports only `@reunion-labs/betty/launch` (and modules as light) statically, calls it first and imports the CLI and the plugins with `await import()` after it. `dist/index.js` turns it on too because a launcher of an earlier release, which does not, imports it.
 
 Every detached process the core starts is a **worker** and runs through `<packageRoot>/dist/worker.js` of the distribution that started it: `update` (the background update check and install), `pool <root> <repo>` (a worktree pool refill) and `hooks <root> <run id>` (an asynchronous or queued Hook run). `workerCommand(kind)` builds the command from the current distribution's package root (the source tree under test runs `src/worker.ts` through `tsx` instead). So a worker sees the same identity, package root and bundled plugins as its parent without any environment variable. `node dist/worker.js describe` prints that distribution as JSON (`identity`, `packageRoot`, `version`, `plugins`), which a distribution test can use to check its entry. A distribution that lacks `dist/worker.js` cannot run the update, pool or Hook workers.
 
@@ -164,10 +164,10 @@ A core error is recognised by `instanceof CliError` **or** by a brand, so the `v
   "command": "plugins list",
   "data": {
     "apiVersion": 1,
-    "core": { "name": "chora", "version": "0.1.0" },
+    "core": { "name": "@reunion-labs/betty", "version": "0.2.0" },
     "distribution": { "name": "my-distribution", "version": "1.0.0" },
     "plugins": [
-      { "name": "chora-plugin-example", "version": "1.0.0", "apiVersion": 1, "source": "config", "module": "/abs/chora-plugin-example.mjs",
+      { "name": "betty-plugin-example", "version": "1.0.0", "apiVersion": 1, "source": "config", "module": "/abs/betty-plugin-example.mjs",
         "status": "loaded", "provides": { "profile": false, "checkoutProviders": [], "terminalLaunchers": [] }, "error": null }
     ]
   }
@@ -180,7 +180,7 @@ A core error is recognised by `instanceof CliError` **or** by a brand, so the `v
 
 ## Checkout providers
 
-The core knows one checkout type, `full` (a worktree of the shared mirror, or the deprecated `dangerously-cursor-source`). Any other `--checkout` value, `checkout.type` in the business registry and `runtime.checkout.type` in the manifest belongs to a **checkout provider** that a plugin supplies in `checkoutProviders`. A fake provider for tests lives in `@reunion-labs/chora/testing` (`fakeCheckoutProvider`) and shows the whole shape. `full` is native and cannot be provided or overridden; neither can `worktree` and `dangerously-cursor-source`, the materialization types of the core (a restore point records `worktree` for a worktree, and a provider's `type` is also the materialization type of its repositories); a type is provided at most once across all loaded plugins.
+The core knows one checkout type, `full` (a worktree of the shared mirror, or the deprecated `dangerously-cursor-source`). Any other `--checkout` value, `checkout.type` in the business registry and `runtime.checkout.type` in the manifest belongs to a **checkout provider** that a plugin supplies in `checkoutProviders`. A fake provider for tests lives in `@reunion-labs/betty/testing` (`fakeCheckoutProvider`) and shows the whole shape. `full` is native and cannot be provided or overridden; neither can `worktree` and `dangerously-cursor-source`, the materialization types of the core (a restore point records `worktree` for a worktree, and a provider's `type` is also the materialization type of its repositories); a type is provided at most once across all loaded plugins.
 
 ```ts
 interface CheckoutProvider {
@@ -241,7 +241,7 @@ Everything that is plain Git for a standalone clone is done by the core, so a pr
 - `clone({ repoName, repo, repoPath })` (synchronous, or asynchronous and then awaited: its result type is `void | Promise<void>`) creates a fresh clone of the repository's recorded `base_ref` at `repoPath` and applies the recorded selection (`repo.runtime[runtimeKey]`). The parent directory exists and `repoPath` does not. It creates no task branch and does nothing else: the commits, branches, stashes and sparse-checkout scope are recovered by the core afterwards.
 - `checkoutBranch({ repoName, repo, repoPath }, branch, sha)` (also `void | Promise<void>`, awaited) points `branch` at `sha` and checks it out with `git checkout -B` semantics, and may use the provider's own tooling when that keeps the provider's selection in step with the checkout. The core calls it once, for the branch that was checked out when the repository was removed (a detached HEAD is restored with `git checkout --detach` and does not call it); the other recorded branches are moved with `git branch -f`.
 
-The restore sequence for a clone is therefore: `preflight` (`restore-repo`, real run only), `clone`, the bundle, when the point has one, is verified and unbundled (with a single `git fetch origin +refs/heads/*:refs/remotes/origin/*` as the fallback when a recorded commit is still missing; otherwise `GIT_CACHE_ERROR` "The recorded commits cannot be recovered in a fresh clone."), HEAD (`git checkout --detach`, else `checkoutBranch`), the other branches, the stashes (oldest first, `git stash store`), the sparse-checkout file and `git sparse-checkout reapply` when it differs from what the clone has, re-application of a kept snapshot, and verification against the point. If a step fails, whether it throws or returns a promise that rejects, the core removes only the clone it created and leaves the point restorable; the final `doctor` runs the provider's checks as for any repository. Temporary refs used while building a bundle live under the root's ref namespace (`<ref namespace>stash/<n>`, for example `refs/chora/stash/0`) and are deleted afterwards.
+The restore sequence for a clone is therefore: `preflight` (`restore-repo`, real run only), `clone`, the bundle, when the point has one, is verified and unbundled (with a single `git fetch origin +refs/heads/*:refs/remotes/origin/*` as the fallback when a recorded commit is still missing; otherwise `GIT_CACHE_ERROR` "The recorded commits cannot be recovered in a fresh clone."), HEAD (`git checkout --detach`, else `checkoutBranch`), the other branches, the stashes (oldest first, `git stash store`), the sparse-checkout file and `git sparse-checkout reapply` when it differs from what the clone has, re-application of a kept snapshot, and verification against the point. If a step fails, whether it throws or returns a promise that rejects, the core removes only the clone it created and leaves the point restorable; the final `doctor` runs the provider's checks as for any repository. Temporary refs used while building a bundle live under the root's ref namespace (`<ref namespace>stash/<n>`, for example `refs/betty/stash/0`) and are deleted afterwards.
 
 `preflight` is called with `command: 'restore-repo'` for the targets of a provider that has `restore`, in a real run only (not in `--dry-run`), before the check for live Hook runs and before anything is changed, so a missing required executable fails the command the way it fails `start`. A `restore-repo --dry-run` does not call it.
 
@@ -263,7 +263,7 @@ Every function of a provider runs behind `wrapPluginError`: an `CliError` keeps 
 
 ## Terminal launchers
 
-`chora open` knows the static-argv terminals (`gnome-terminal`, `iterm2`, ...), which are templates, and **terminal launchers**: imperative, multi-step flows against a terminal multiplexer's own CLI. cmux is a launcher built into the core; further launchers come from plugins in `terminalLaunchers`. Both use the same interface; the core has no knowledge of any plugin launcher.
+`betty open` knows the static-argv terminals (`gnome-terminal`, `iterm2`, ...), which are templates, and **terminal launchers**: imperative, multi-step flows against a terminal multiplexer's own CLI. cmux is a launcher built into the core; further launchers come from plugins in `terminalLaunchers`. Both use the same interface; the core has no knowledge of any plugin launcher.
 
 ```ts
 interface TerminalLauncher {
@@ -297,13 +297,13 @@ The local `open` result carries `[resultKey]` for **every registered launcher**:
 
 ## Testing a plugin
 
-`@reunion-labs/chora/testing` is shipped and documented for plugin and distribution tests. It runs the CLI in-process against isolated temporary roots and never touches the real home directory or agent root:
+`@reunion-labs/betty/testing` is shipped and documented for plugin and distribution tests. It runs the CLI in-process against isolated temporary roots and never touches the real home directory or agent root:
 
 - `runCli(args, { root?, name? })` runs `<name> --root <root> --no-auto-update <args>` with captured output and returns `{ stdout, stderr, exitCode }`;
 - `useDistribution({ plugins, identity? })` and `resetTestDistribution()` set and drop the distribution context of the test process; `makeTestRoot()`, `makeTempDir()`, `makeTempDirSync()`, `removeTemporaries()`, `makeSourceRepo()` and `writeExecutable()` build isolated roots, Git sources and fake executables; `makeTempDir()` and `makeTempDirSync()` register what they create, and `removeTemporaries()` removes all of it (best effort: it retries a directory still being written and makes a tree writable first), which a test setup file calls in the `afterAll` of every file, so no test needs a cleanup hook of its own;
 - `externalTimeout(ms)` is the time budget of a test that starts a real external process (Git, npm, a shell script, a child Node process): it returns `ms` unchanged, or `ms` times `TEST_EXTERNAL_TIMEOUT_SCALE` (rounded up) when that variable holds a number of at least 1, so a slow CI runner can stretch every such budget with one setting while a developer machine keeps the tight default; an unset or empty variable means 1 and any other value throws. `externalTimeoutScale()` returns the multiplier. Use it for an explicit `it(..., ms)` timeout, a `timeout` given to a spawned command or a `waitFor` limit on a background process, not for a budget that is the behavior under test; it is not a retry;
-- `isolateSessionEnvironment()` removes the caller's session environment from a test process and returns the function that restores it: proxy variables in both cases and `NODE_USE_ENV_PROXY` (and sets `NO_PROXY` and `no_proxy` to `*`), injected Git configuration (`GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_VALUE_<n>`), host session variables (`SSH_CONNECTION`, `SSH_CLIENT`, `SSH_TTY`, every `ORCA_*`, `CMUX_CLI_COMMAND`, `NPM_CONFIG_REGISTRY`) and every variable that starts with an environment prefix of the core identity (`CHORA_`) or of an optional `extraPrefixes` argument (for a package whose tests run with an identity of another name, such as `['OLD_TOOL_']`); `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM` and `GIT_AUTHOR_*` / `GIT_COMMITTER_*` stay for the fixture identity (`isolateGitConfig()` below fills them in only when the caller set none);
-- `isolateGitConfig()` points `GIT_CONFIG_GLOBAL` at a new temporary file with the identity `Chora Test <test@example.local>` and `init.defaultBranch=main` and sets `GIT_CONFIG_NOSYSTEM=1`, unless the caller already set `GIT_CONFIG_GLOBAL` (CI and release workers do), in which case it changes nothing; it returns the function that puts the variables back and removes the file, and a test never reads the developer's `~/.gitconfig` or `/etc/gitconfig`;
+- `isolateSessionEnvironment()` removes the caller's session environment from a test process and returns the function that restores it: proxy variables in both cases and `NODE_USE_ENV_PROXY` (and sets `NO_PROXY` and `no_proxy` to `*`), injected Git configuration (`GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_VALUE_<n>`), host session variables (`SSH_CONNECTION`, `SSH_CLIENT`, `SSH_TTY`, every `ORCA_*`, `CMUX_CLI_COMMAND`, `NPM_CONFIG_REGISTRY`) and every variable that starts with an environment prefix of the core identity (`BETTY_`) or of an optional `extraPrefixes` argument (for a package whose tests run with an identity of another name, such as `['OLD_TOOL_']`); `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM` and `GIT_AUTHOR_*` / `GIT_COMMITTER_*` stay for the fixture identity (`isolateGitConfig()` below fills them in only when the caller set none);
+- `isolateGitConfig()` points `GIT_CONFIG_GLOBAL` at a new temporary file with the identity `Betty Test <test@example.local>` and `init.defaultBranch=main` and sets `GIT_CONFIG_NOSYSTEM=1`, unless the caller already set `GIT_CONFIG_GLOBAL` (CI and release workers do), in which case it changes nothing; it returns the function that puts the variables back and removes the file, and a test never reads the developer's `~/.gitconfig` or `/etc/gitconfig`;
 - `isolateTemporaryDirectory()` sets `TMPDIR` to `os.tmpdir()` resolved through `realpath` and returns the function that puts it back, so a `TMPDIR` behind a symlink (the default on macOS) does not make a path a test builds differ from the one Git or a child process reports for the same directory; call it before `isolateUserConfig()`;
 - `isolateUserConfig(extraPrefixes?)` points the user config directory (the config-home variable of the core prefix and of each extra prefix, `XDG_CONFIG_HOME` and `APPDATA`) at a new empty temporary directory and returns the function that undoes it; a test that sets its own `*_CONFIG_HOME` still wins, so a test never reads the real `hooks.json` or `launch.yaml`;
 - the four isolations are plain functions with no test framework behind them. The setup file the package's own tests use, `src/testing/isolate-user-config.ts`, lives in the core's source tree and is **not** part of the published package (only `dist/` ships), so a plugin author does not name it in `setupFiles`; write a setup file of your own that calls them in this order and undoes them in Vitest's `afterAll` (the same calls work with any runner that has a per-file hook):
@@ -311,7 +311,7 @@ The local `open` result carries `[resultKey]` for **every registered launcher**:
   ```ts
   // test-setup.ts, listed in `setupFiles` of your vitest.config.ts
   import { afterAll } from 'vitest';
-  import { isolateGitConfig, isolateSessionEnvironment, isolateTemporaryDirectory, isolateUserConfig, removeTemporaries } from '@reunion-labs/chora/testing';
+  import { isolateGitConfig, isolateSessionEnvironment, isolateTemporaryDirectory, isolateUserConfig, removeTemporaries } from '@reunion-labs/betty/testing';
 
   const restoreSession = isolateSessionEnvironment();
   const restoreTemporary = isolateTemporaryDirectory();
@@ -330,6 +330,6 @@ The local `open` result carries `[resultKey]` for **every registered launcher**:
 - `fakeCheckoutProvider()`, `fakeTerminalLauncher(id)` and `fakePlugin(name, parts)` are fixtures that stand in for a plugin without any real binary; the fake provider is a plain-Git standalone clone (`usesMirror: false`) and carries a `restore` block, and `fakeCheckoutProvider({ restore: undefined })` makes a provider that `remove-repo` and `restore-repo` refuse;
 - the library entry points the CLI calls (`startTask`, `addReposToTask`, `removeReposFromTask`, `restoreReposToTask`, `doctorTask`, `endTask`, `statusTask`, `addBusinessRepo`, `readManifest`, `openTask`, hook planning, ...) and `jsonSchemaDirectory()` for validating output against the core's JSON Schemas.
 
-The identity helpers (`cliName`, `currentIdentity`, `displayName`, `productEnv`, ...) a plugin imports from `@reunion-labs/chora/plugin` reflect the core copy that import resolves to. A plugin that is not part of the distribution's own dependency tree (a configured plugin that resolves its own `@reunion-labs/chora`) therefore sees the default identity, unless that copy is the distribution's own; code that must follow the running product's identity should use the objects the core hands to the plugin's functions rather than these helpers. A single-file plugin that lives outside a package cannot `import '@reunion-labs/chora/plugin'` at all, because there is nothing to resolve it from: use the objects the core hands over, or ship the plugin as a package that depends on `@reunion-labs/chora`.
+The identity helpers (`cliName`, `currentIdentity`, `displayName`, `productEnv`, ...) a plugin imports from `@reunion-labs/betty/plugin` reflect the core copy that import resolves to. A plugin that is not part of the distribution's own dependency tree (a configured plugin that resolves its own `@reunion-labs/betty`) therefore sees the default identity, unless that copy is the distribution's own; code that must follow the running product's identity should use the objects the core hands to the plugin's functions rather than these helpers. A single-file plugin that lives outside a package cannot `import '@reunion-labs/betty/plugin'` at all, because there is nothing to resolve it from: use the objects the core hands over, or ship the plugin as a package that depends on `@reunion-labs/betty`.
 
-A plugin package imports only `@reunion-labs/chora/plugin` in its shipped code and may add `@reunion-labs/chora/testing` and `@reunion-labs/chora` in its tests; a test in each package enforces it.
+A plugin package imports only `@reunion-labs/betty/plugin` in its shipped code and may add `@reunion-labs/betty/testing` and `@reunion-labs/betty` in its tests; a test in each package enforces it.

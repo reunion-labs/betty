@@ -38,7 +38,7 @@ async function makeSourceRepo(parent: string, name: string): Promise<string> {
   await fs.writeFile(path.join(repo, 'README.md'), `# ${name}\n`);
   git(['init', '-b', 'main'], repo, true);
   git(['config', 'user.email', 'test@example.local'], repo);
-  git(['config', 'user.name', 'Chora Runs Test'], repo);
+  git(['config', 'user.name', 'Betty Runs Test'], repo);
   git(['add', '.'], repo);
   git(['commit', '-m', 'init'], repo);
   return repo;
@@ -48,7 +48,7 @@ async function runCli(args: string[]): Promise<{ stdout: string; stderr: string;
   const stdout: string[] = [];
   const stderr: string[] = [];
   let exitCode = 0;
-  await runCliEntrypoint(['node', 'chora', ...args], {
+  await runCliEntrypoint(['node', 'betty', ...args], {
     stdout: (value) => stdout.push(value),
     stderr: (value) => stderr.push(value),
     stdin: Readable.from(['']),
@@ -67,8 +67,8 @@ interface CliTask {
 }
 
 async function startCliTask(slug: string): Promise<CliTask> {
-  const root = await makeTempDir('chora-runs-root-');
-  const sources = await makeTempDir('chora-runs-src-');
+  const root = await makeTempDir('betty-runs-root-');
+  const sources = await makeTempDir('betty-runs-src-');
   await makeSourceRepo(sources, 'repo-a');
   await makeSourceRepo(sources, 'repo-b');
   expect((await runCli(['--root', root, '--json', 'init'])).exitCode).toBe(0);
@@ -108,7 +108,7 @@ async function readConsistentRunIndex(runsDir: string): Promise<RunIndexLine[]> 
   expect(lines.map((line) => line.dir).sort()).toEqual(runDirs);
   for (const line of lines) {
     expectSchemaValid('run-index-entry.schema.json', `run index line ${line.dir}`, line);
-    expect(line.dir).toMatch(new RegExp(`^chora-${line.command.replace(/ /g, '-')}-\\d+$`));
+    expect(line.dir).toMatch(new RegExp(`^betty-${line.command.replace(/ /g, '-')}-\\d+$`));
     const result = JSON.parse(await fs.readFile(path.join(runsDir, line.dir, 'command-result.json'), 'utf8'));
     expectSchemaValid('command-result.schema.json', `command-result.json in ${line.dir}`, result);
     expect(result).toMatchObject({ ok: line.ok, command: line.command, loggedAt: line.loggedAt });
@@ -238,7 +238,7 @@ describe('task run logs', () => {
   it('writes only command-result.json to an explicit --log-dir, for read-only and mutating commands alike', async () => {
     const task = await startCliTask('runs-log-dir');
     const before = await snapshotRuns(task.runsDir);
-    const logParent = await makeTempDir('chora-runs-log-dir-');
+    const logParent = await makeTempDir('betty-runs-log-dir-');
 
     const cases: Array<{ name: string; args: string[]; schema: string }> = [
       { name: 'status', args: ['status', task.taskName], schema: 'command-result.schema.json' },
@@ -275,7 +275,7 @@ describe('task run logs', () => {
     const repoPath = path.join(task.taskRoot, 'repos', 'repo-a');
     await fs.writeFile(path.join(repoPath, 'work.txt'), 'work\n');
     git(['add', 'work.txt'], repoPath);
-    git(['-c', 'user.email=test@example.local', '-c', 'user.name=Chora Runs Test', 'commit', '--quiet', '-m', 'unpushed work'], repoPath);
+    git(['-c', 'user.email=test@example.local', '-c', 'user.name=Betty Runs Test', 'commit', '--quiet', '-m', 'unpushed work'], repoPath);
     const sha = git(['rev-parse', 'HEAD'], repoPath).stdout.trim();
 
     const refused = await runCli(['--root', task.root, '--json', 'end', task.taskName, '--execute', '--reclaim-sync']);

@@ -21,25 +21,25 @@ let sources: string;
 let eventLog: string;
 
 beforeEach(async () => {
-  base = await makeTempDir('chora-hooks-');
+  base = await makeTempDir('betty-hooks-');
   root = path.join(base, 'root'); configHome = path.join(base, 'config'); sources = path.join(base, 'sources');
   eventLog = path.join(base, 'events.jsonl');
   await fs.mkdir(configHome); await fs.mkdir(sources);
-  vi.stubEnv('CHORA_CONFIG_HOME', configHome);
+  vi.stubEnv('BETTY_CONFIG_HOME', configHome);
   await initRoot(root);
 });
 afterEach(async () => { vi.restoreAllMocks(); vi.unstubAllEnvs(); await fs.rm(base, { recursive: true, force: true }); });
 
 const recorder = `import fs from 'node:fs';
-const context = JSON.parse(fs.readFileSync(process.env.CHORA_HOOK_CONTEXT, 'utf8'));
+const context = JSON.parse(fs.readFileSync(process.env.BETTY_HOOK_CONTEXT, 'utf8'));
 fs.appendFileSync(process.argv[2], JSON.stringify({context, cwd: process.cwd(), args: process.argv.slice(3),
   repoExists: context.repo ? fs.existsSync(context.repo.path) : null,
   workspaceExists: fs.existsSync(context.workspace.taskRoot)}) + '\\n');
 `;
 async function writeConfig(owner: string, scope: 'repo' | 'global', hooks: Array<Record<string, unknown>>, script = recorder) {
-  await fs.mkdir(path.join(owner, '.chora'), { recursive: true });
+  await fs.mkdir(path.join(owner, '.betty'), { recursive: true });
   await fs.writeFile(path.join(owner, 'hook.mjs'), script);
-  const config = path.join(owner, scope === 'repo' ? '.chora/hooks.json' : 'hooks.json');
+  const config = path.join(owner, scope === 'repo' ? '.betty/hooks.json' : 'hooks.json');
   await fs.writeFile(config, JSON.stringify({ schema_version: 1, hooks }));
   return (await readHookConfig(owner, scope))!;
 }
@@ -154,7 +154,7 @@ describe('workspace lifecycle Hook integration', () => {
     expect((await scanRepos(root, sources, true)).registry!.repos.a.hooks).toBe(false);
     await initRoot(root, { repoDir: sources, repoNames: ['a'] });
     expect((await readRegistry(root)).repos.a.hooks).toBe(false);
-    await fs.writeFile(path.join(taskRoot, manifest.repos.a.path, '.chora/hooks.json'), '{invalid');
+    await fs.writeFile(path.join(taskRoot, manifest.repos.a.path, '.betty/hooks.json'), '{invalid');
     expect(await planHooks(root, taskRoot, manifest, 'workspace.create.after')).toEqual([]);
     expect(await endTask(root, taskRoot, false)).toMatchObject({ hooks: { before: [], after: [], failure: [] } });
     await expect(retryHook(root, run.id, 'approval', false)).rejects.toMatchObject({ code: 'BLOCKING_STATE', details: { repo: 'a' } });
@@ -192,8 +192,8 @@ describe('workspace lifecycle Hook integration', () => {
     const dry = await startTask(root, 'dry', ['a'], {}, { dryRun: true });
     expect(dry).toMatchObject({ dryRun: true, repoHooks: 'unavailable-until-materialization' });
     await expect(fs.stat(dry.taskRoot as string)).rejects.toMatchObject({ code: 'ENOENT' });
-    await fs.mkdir(path.join(a.source, '.chora'));
-    await fs.writeFile(path.join(a.source, '.chora/hooks.json'), '{invalid');
+    await fs.mkdir(path.join(a.source, '.betty'));
+    await fs.writeFile(path.join(a.source, '.betty/hooks.json'), '{invalid');
     git(['add', '.'], a.source); git(['commit', '-m', 'invalid config'], a.source);
     const started = await startTask(root, 'post-invalid', ['a'], {}, { refreshLocal: false });
     expect(started).toMatchObject({ mainOperation: 'succeeded', hooks: [expect.anything(), { event: 'workspace.create.after', error: expect.any(String) }] });
@@ -266,7 +266,7 @@ describe('workspace lifecycle Hook integration', () => {
     await fs.unlink(path.join(taskRoot, manifest.repos.a.path, 'hook.mjs'));
     await expect(endTask(root, taskRoot, true)).rejects.toThrow('blocking repository state');
     git(['checkout', '--', 'hook.mjs'], path.join(taskRoot, manifest.repos.a.path));
-    const config = path.join(taskRoot, manifest.repos.a.path, '.chora/hooks.json');
+    const config = path.join(taskRoot, manifest.repos.a.path, '.betty/hooks.json');
     const value = JSON.parse(await fs.readFile(config, 'utf8')); value.hooks[0].resources = ['missing.txt'];
     await fs.writeFile(config, JSON.stringify(value));
     git(['add', '.'], path.join(taskRoot, manifest.repos.a.path)); git(['-c', 'user.email=hooks@example.local', '-c', 'user.name=Hook test', 'commit', '-m', 'missing closure'], path.join(taskRoot, manifest.repos.a.path));

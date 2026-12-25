@@ -190,7 +190,7 @@ describe('init --repo-dir', () => {
   });
 
   it('has no repoActions without --repo-dir', async () => {
-    const plain = await initRoot(await makeTempDir('chora-init-plain-'));
+    const plain = await initRoot(await makeTempDir('betty-init-plain-'));
     expect(plain).not.toHaveProperty('repoActions');
     expectValid('init-result.schema.json', plain);
   });

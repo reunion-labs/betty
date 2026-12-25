@@ -38,7 +38,7 @@ function fetchSource(): void {
 }
 
 beforeEach(async () => {
-  base = await makeTempDir('chora-worktree-');
+  base = await makeTempDir('betty-worktree-');
   vi.stubEnv('GIT_CONFIG_GLOBAL', path.join(base, 'user.gitconfig'));
   vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
   await fs.writeFile(path.join(base, 'user.gitconfig'), '');
@@ -211,8 +211,8 @@ describe('locks on worktrees', () => {
     await fs.chmod(path.join(bin, 'git'), 0o755);
     vi.stubEnv('PATH', `${bin}${path.delimiter}${process.env.PATH ?? ''}`);
 
-    moveWorktree(mirror, pooled, moved, 'chora pool alpha/aaaa0001 pid 1 at 2');
-    expect(await fs.readFile(seen, 'utf8')).toContain('locked chora pool alpha/aaaa0001 pid 1 at 2');
+    moveWorktree(mirror, pooled, moved, 'betty pool alpha/aaaa0001 pid 1 at 2');
+    expect(await fs.readFile(seen, 'utf8')).toContain('locked betty pool alpha/aaaa0001 pid 1 at 2');
     expect(lockedWorktrees(mirror)).toEqual([]);
     expect(worktreeHead(moved).commit).toBe(first);
   });
@@ -307,11 +307,11 @@ async function registeredWorktrees(): Promise<string[]> {
 describe('the origin check after a worktree checkout under url.<base>.insteadOf', () => {
   const https = 'https://code.example/org/alpha.git';
 
-  // As in a task mirror (cache.ts), the mirror's own remote is chora-source:
+  // As in a task mirror (cache.ts), the mirror's own remote is betty-source:
   // an `origin` left in the shared config would be the one a worktree reports first.
   beforeEach(() => {
     git(['--git-dir', mirror, 'config', '--replace-all', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*']);
-    git(['--git-dir', mirror, 'remote', 'rename', 'origin', 'chora-source']);
+    git(['--git-dir', mirror, 'remote', 'rename', 'origin', 'betty-source']);
   });
 
   function addTaskWorktree(origin: string, name = 'task-repo'): string {

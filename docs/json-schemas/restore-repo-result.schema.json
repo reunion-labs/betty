@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ChoraRestoreRepoCommandResult",
+  "title": "BettyRestoreRepoCommandResult",
   "description": "restore-repo result. Dry run (dryRun=true) changes nothing and lists, for every target, the restore point it would use and its steps; repos is the manifest repos plus the ones that would be restored. Execution (dryRun=false) has verification (HEAD sha, branch and git status entries of each restored checkout, observed after the restore; for a repo restored from a point whose checkout was not present they are the fresh checkout's) and doctor. alreadyRestoredRepos had a restored latest point and a manifest entry already (no-op). recovered=true marks a restore that finished an interrupted run. Fields other than the ones listed may be added later.",
   "type": "object",
   "required": [
@@ -84,7 +84,7 @@
                 "parent_id": {
                   "type": "string",
                   "minLength": 1,
-                  "description": "Present only on child tasks (chora child create): the id of the parent task."
+                  "description": "Present only on child tasks (betty child create): the id of the parent task."
                 }
               },
               "additionalProperties": false
@@ -434,7 +434,7 @@
                 "parent_id": {
                   "type": "string",
                   "minLength": 1,
-                  "description": "Present only on child tasks (chora child create): the id of the parent task."
+                  "description": "Present only on child tasks (betty child create): the id of the parent task."
                 }
               },
               "additionalProperties": false

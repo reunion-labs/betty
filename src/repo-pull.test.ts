@@ -21,7 +21,7 @@ async function cloneFromUpstream(parent: string, upstream: string, name: string)
   const local = path.join(parent, name);
   git(['clone', upstream, local]);
   git(['config', 'user.email', 'test@example.local'], local);
-  git(['config', 'user.name', 'Chora Repo Pull Test'], local);
+  git(['config', 'user.name', 'Betty Repo Pull Test'], local);
   await fs.writeFile(path.join(local, 'README.md'), `# ${name}\n`);
   git(['add', '.'], local);
   git(['commit', '-m', 'init'], local);
@@ -33,7 +33,7 @@ async function commitAndPushFromAnotherClone(parent: string, upstream: string, l
   const sidecar = path.join(parent, `sidecar-${label}`);
   git(['clone', upstream, sidecar]);
   git(['config', 'user.email', 'test@example.local'], sidecar);
-  git(['config', 'user.name', 'Chora Repo Pull Sidecar'], sidecar);
+  git(['config', 'user.name', 'Betty Repo Pull Sidecar'], sidecar);
   await fs.writeFile(path.join(sidecar, `${label}.txt`), `${label}\n`);
   git(['add', '.'], sidecar);
   git(['commit', '-m', label], sidecar);
@@ -42,7 +42,7 @@ async function commitAndPushFromAnotherClone(parent: string, upstream: string, l
 }
 
 async function makeWorkspaceRoot(): Promise<string> {
-  const root = await makeTempDir('chora-repo-pull-root-');
+  const root = await makeTempDir('betty-repo-pull-root-');
   await initRoot(root);
   return root;
 }
@@ -50,8 +50,8 @@ async function makeWorkspaceRoot(): Promise<string> {
 describe('pullRegisteredRepos', () => {
   it('classifies every documented local-pull outcome and refreshes mirrors', async () => {
     const root = await makeWorkspaceRoot();
-    const upstreams = await makeTempDir('chora-repo-pull-upstream-');
-    const workdirs = await makeTempDir('chora-repo-pull-local-');
+    const upstreams = await makeTempDir('betty-repo-pull-upstream-');
+    const workdirs = await makeTempDir('betty-repo-pull-local-');
 
     // happy: clean worktree with a new upstream commit -> pulled with before != after
     const happyUpstream = await makeUpstreamRepo(upstreams, 'happy');
@@ -190,8 +190,8 @@ describe('pullRegisteredRepos', () => {
 
   it('filters by name and rejects unknown repos', async () => {
     const root = await makeWorkspaceRoot();
-    const upstreams = await makeTempDir('chora-repo-pull-upstream-');
-    const workdirs = await makeTempDir('chora-repo-pull-local-');
+    const upstreams = await makeTempDir('betty-repo-pull-upstream-');
+    const workdirs = await makeTempDir('betty-repo-pull-local-');
     const alphaUpstream = await makeUpstreamRepo(upstreams, 'alpha');
     const alphaLocal = await cloneFromUpstream(workdirs, alphaUpstream, 'alpha');
     const bravoUpstream = await makeUpstreamRepo(upstreams, 'bravo');
@@ -230,8 +230,8 @@ describe('pullRegisteredRepos', () => {
 
   it('demotes unexpected non-CliError throws from ensureMirror to a failed entry', async () => {
     const root = await makeWorkspaceRoot();
-    const upstreams = await makeTempDir('chora-repo-pull-upstream-');
-    const workdirs = await makeTempDir('chora-repo-pull-local-');
+    const upstreams = await makeTempDir('betty-repo-pull-upstream-');
+    const workdirs = await makeTempDir('betty-repo-pull-local-');
     const upstream = await makeUpstreamRepo(upstreams, 'unexpected');
     const local = await cloneFromUpstream(workdirs, upstream, 'unexpected');
     await addRepo(root, 'unexpected', { localPath: local });
@@ -250,8 +250,8 @@ describe('pullRegisteredRepos', () => {
     // A git_url-only entry exercises the git-url-first branch of resolveRepoSource
     // through the batch path so mirror initialization without local_path is covered.
     const root = await makeWorkspaceRoot();
-    const upstreams = await makeTempDir('chora-repo-pull-upstream-');
-    const workdirs = await makeTempDir('chora-repo-pull-local-');
+    const upstreams = await makeTempDir('betty-repo-pull-upstream-');
+    const workdirs = await makeTempDir('betty-repo-pull-local-');
     const upstream = await makeUpstreamRepo(upstreams, 'remote-pref');
     await cloneFromUpstream(workdirs, upstream, 'remote-pref-seed');
 

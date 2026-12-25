@@ -36,10 +36,10 @@ function rawTemporaryDirectories(files: Record<string, string>): string[] {
 describe('temporary directories in tests', () => {
   it('flags a raw mkdtemp under the system temporary directory, in either form, however it is imported and over several lines', () => {
     const files = {
-      'a.test.ts': "const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-a-'));\nconst ok = await makeTempDir('chora-b-');",
+      'a.test.ts': "const root = await fs.mkdtemp(path.join(os.tmpdir(), 'betty-a-'));\nconst ok = await makeTempDir('betty-b-');",
       'b.test.ts': "const sync = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), `x-${n}`)));",
-      'c.test.ts': "const inside = fs.mkdtempSync(path.join(work, 'run-')), other = os.tmpdir();\nconst ok = makeTempDirSync('chora-c-');",
-      'd.ts': "const base = await fs.mkdtemp(\n  path.join(\n    os.tmpdir(),\n    'chora-d-'\n  )\n);",
+      'c.test.ts': "const inside = fs.mkdtempSync(path.join(work, 'run-')), other = os.tmpdir();\nconst ok = makeTempDirSync('betty-c-');",
+      'd.ts': "const base = await fs.mkdtemp(\n  path.join(\n    os.tmpdir(),\n    'betty-d-'\n  )\n);",
       'e.ts': 'const unclosed = fs.mkdtemp(path.join(os.tmpdir()'
     };
     expect(rawTemporaryDirectories(files)).toEqual(['a.test.ts:1', 'b.test.ts:1', 'd.ts:1', 'e.ts:1']);

@@ -17,12 +17,12 @@ let base: string, root: string, taskRoot: string, repoRoot: string, configHome: 
 let projects: Array<{ packageName: string; projectFolder: string }>;
 beforeEach(async () => {
   useDistribution({ plugins: [fakePlugin('fake', { checkoutProviders: [fakeCheckoutProvider()] })] });
-  base = await makeTempDir('chora-monorepo-hooks-');
+  base = await makeTempDir('betty-monorepo-hooks-');
   root = path.join(base, 'root'); taskRoot = path.join(root, 'tasks/fixture'); repoRoot = path.join(taskRoot, 'repos/one');
   configHome = path.join(base, 'config'); log = path.join(base, 'executions.jsonl');
   await fs.mkdir(repoRoot, { recursive: true }); await fs.mkdir(configHome);
   projects = [];
-  vi.stubEnv('CHORA_CONFIG_HOME', configHome);
+  vi.stubEnv('BETTY_CONFIG_HOME', configHome);
   manifest = { schema_version: 3, task: { id: 'mono-task', slug: 'fixture', workspace_name: null, created_at: new Date().toISOString() },
     defaults: { freshness_window_seconds: 300 }, repos: { one: {
       source: { canonical: 'local:monorepo', value: repoRoot, type: 'local_path', preference: 'local-first', git_url: null, local_path: repoRoot },
@@ -32,14 +32,14 @@ beforeEach(async () => {
     } } };
 });
 afterEach(async () => { resetDistribution(); vi.restoreAllMocks(); vi.unstubAllEnvs(); await fs.rm(base, { recursive: true, force: true }); });
-const recorder = "import fs from 'node:fs';\nconst context = JSON.parse(fs.readFileSync(process.env.CHORA_HOOK_CONTEXT, 'utf8'));\nfs.appendFileSync(process.argv[2], JSON.stringify({context,cwd:process.cwd(),label:process.argv[3]})+'\\n');\n";
+const recorder = "import fs from 'node:fs';\nconst context = JSON.parse(fs.readFileSync(process.env.BETTY_HOOK_CONTEXT, 'utf8'));\nfs.appendFileSync(process.argv[2], JSON.stringify({context,cwd:process.cwd(),label:process.argv[3]})+'\\n');\n";
 const hook = (id = 'same', extra: Record<string, unknown> = {}) => ({ id, events: ['workspace.create.after'], enabled: true,
   script: 'hook.mjs', interpreter: process.execPath, args: [log, id], ...extra });
 async function config(subdirectory: string, hooks?: Record<string, unknown>[], extra: Record<string, unknown> = {}, script = recorder) {
-  const dir = path.join(repoRoot, subdirectory); await fs.mkdir(path.join(dir, '.chora'), { recursive: true });
+  const dir = path.join(repoRoot, subdirectory); await fs.mkdir(path.join(dir, '.betty'), { recursive: true });
   await fs.writeFile(path.join(dir, 'hook.mjs'), script); await fs.writeFile(path.join(dir, 'prompt.md'), 'Inspect only this package.');
-  await fs.writeFile(path.join(dir, '.chora/hooks.json'), JSON.stringify({ schema_version: 1, ...(hooks ? { hooks } : {}), ...extra }));
-  if (subdirectory && !subdirectory.split('/').some((part) => ['.git', '.chora', 'node_modules'].includes(part)) && !projects.some((project) => project.projectFolder === subdirectory)) {
+  await fs.writeFile(path.join(dir, '.betty/hooks.json'), JSON.stringify({ schema_version: 1, ...(hooks ? { hooks } : {}), ...extra }));
+  if (subdirectory && !subdirectory.split('/').some((part) => ['.git', '.betty', 'node_modules'].includes(part)) && !projects.some((project) => project.projectFolder === subdirectory)) {
     projects.push({ packageName: '@fixture/' + subdirectory.replaceAll('/', '-'), projectFolder: subdirectory });
     // The fake checkout provider selects exactly the directories it was given.
     manifest.repos.one.runtime = { checkout: { type: 'fake' }, materialization: { type: 'fake' }, fake: { selectors: projects.map((project) => project.projectFolder) } };
@@ -54,7 +54,7 @@ async function records(): Promise<Array<{context: HookRun['context']; cwd: strin
 }
 async function cli(...args: string[]) {
   const out: string[] = [], err: string[] = []; let code = 0;
-  await runCli(['node', 'chora', '--root', root, '--json', '--no-auto-update', ...args], {
+  await runCli(['node', 'betty', '--root', root, '--json', '--no-auto-update', ...args], {
     stdout: (value) => out.push(value), stderr: (value) => err.push(value), setExitCode: (value) => { code = value; }
   });
   return { code, output: out.length ? JSON.parse(out.join('\n')) : null, error: err.length ? JSON.parse(err.join('\n')) : null };
@@ -80,9 +80,9 @@ it('discovers actual nested configurations without a root config in deterministi
 
 it('excludes metadata, dependency trees and symlink directories while scanning only a sparse checkout actual tree', async () => {
   await config('checked-out/package', [hook('present')]);
-  for (const subdirectory of ['.git/hidden', 'node_modules/hidden', '.chora/hidden', 'nested/node_modules/hidden', 'nested/.git/hidden']) {
+  for (const subdirectory of ['.git/hidden', 'node_modules/hidden', '.betty/hidden', 'nested/node_modules/hidden', 'nested/.git/hidden']) {
     await config(subdirectory, [hook('excluded')]);
-    await fs.writeFile(path.join(repoRoot, subdirectory, '.chora/hooks.json'), '{malformed excluded data');
+    await fs.writeFile(path.join(repoRoot, subdirectory, '.betty/hooks.json'), '{malformed excluded data');
   }
   await fs.symlink(path.join(repoRoot, 'checked-out'), path.join(repoRoot, 'alias'));
   await fs.symlink(path.join(base, 'missing'), path.join(repoRoot, 'broken-link'));
@@ -98,7 +98,7 @@ it('limits an explicit checkout directory list to exact projects without recursi
   await config('packages/selected/nested', [hook('nested')]); await config('packages/dependency', [hook('dependency')]);
   await config('packages/unselected', [hook('unselected')]);
   // Unselected stale/malformed content must not participate in discovery.
-  await fs.writeFile(path.join(repoRoot, 'packages/unselected/.chora/hooks.json'), '{malformed');
+  await fs.writeFile(path.join(repoRoot, 'packages/unselected/.betty/hooks.json'), '{malformed');
   const found = await readRepoHookConfigs(repoRoot, ['packages/selected', 'not-checked-out']);
   expect(found.map((item) => item.subdirectory ?? null)).toEqual(['packages/selected']);
   expect((await readRepoHookConfigs(repoRoot, [])).map((item) => item.subdirectory ?? null)).toEqual([]);
@@ -144,7 +144,7 @@ it('runs only selected same-ID children with root repo identity and child cwd an
   expect(rows.every((row) => row.context.repo?.path === repoRoot)).toBe(true); expect(rows[1].cwd).toBe(path.join(repoRoot, 'packages/b'));
   const child = await readRun(root, event.runIds[0]); expect(rows[0].cwd).toBe(child.snapshotRoot);
   expect((await readHookConfig(child.snapshotRoot, 'repo', 'packages/a'))?.digest).toBe(child.digest);
-  await fs.access(path.join(child.snapshotRoot, '.chora/hooks.json'));
+  await fs.access(path.join(child.snapshotRoot, '.betty/hooks.json'));
   await valid('hook-run', child); await valid('hook-context', child.context);
 });
 
@@ -252,9 +252,9 @@ it.each(['unknown', 'abandoned'] as const)('does not make a child depend on sele
 });
 
 it.each(['file', 'symlink'])('surfaces invalid selected config directory of type %s', async (kind) => {
-  await config('a', [hook()]); await fs.rm(path.join(repoRoot, 'a/.chora'), { recursive: true });
-  if (kind === 'file') await fs.writeFile(path.join(repoRoot, 'a/.chora'), 'not directory');
-  else { await fs.writeFile(path.join(base, 'hooks.json'), '{}'); await fs.symlink(base, path.join(repoRoot, 'a/.chora')); }
+  await config('a', [hook()]); await fs.rm(path.join(repoRoot, 'a/.betty'), { recursive: true });
+  if (kind === 'file') await fs.writeFile(path.join(repoRoot, 'a/.betty'), 'not directory');
+  else { await fs.writeFile(path.join(base, 'hooks.json'), '{}'); await fs.symlink(base, path.join(repoRoot, 'a/.betty')); }
   expect(await selectedHookDirectories(repoRoot, manifest.repos.one)).toEqual(['a']);
   await expect(planHooks(root, taskRoot, manifest, 'workspace.create.after')).rejects.toThrow();
 });

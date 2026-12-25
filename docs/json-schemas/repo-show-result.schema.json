@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ChoraRepoShowCommandResult",
+  "title": "BettyRepoShowCommandResult",
   "description": "`repo show <name>`: one registered repo, the fields of `repo ls` plus the mirror path and the pool configuration. A name that is not registered is CONFIG_ERROR with details.repo and details.registered.",
   "type": "object",
   "required": [

@@ -33,7 +33,7 @@ function expectSchemaValid(schemaName: string, label: string, value: unknown): v
 }
 
 const NOTE_PATTERN =
-  /## Current State\n\n<!-- chora:start-failure -->\n- Workspace creation failed at (\S+): ([A-Z_]+) — (.+)\n- Repos may be missing\. Re-run `chora start` with the same slug and repos to resume; this note is removed when start succeeds\.\n<!-- \/chora:start-failure -->\n\n<!-- Rewrite in place as work moves/;
+  /## Current State\n\n<!-- betty:start-failure -->\n- Workspace creation failed at (\S+): ([A-Z_]+) — (.+)\n- Repos may be missing\. Re-run `betty start` with the same slug and repos to resume; this note is removed when start succeeds\.\n<!-- \/betty:start-failure -->\n\n<!-- Rewrite in place as work moves/;
 
 async function makeSourceRepo(parent: string, name: string): Promise<string> {
   const repo = path.join(parent, name);
@@ -41,15 +41,15 @@ async function makeSourceRepo(parent: string, name: string): Promise<string> {
   await fs.writeFile(path.join(repo, 'README.md'), `# ${name}\n`);
   git(['init', '-b', 'main'], repo, true);
   git(['config', 'user.email', 'test@example.local'], repo);
-  git(['config', 'user.name', 'Chora Start Failure Test'], repo);
+  git(['config', 'user.name', 'Betty Start Failure Test'], repo);
   git(['add', '.'], repo);
   git(['commit', '-m', 'init'], repo);
   return repo;
 }
 
 async function makeRoot(): Promise<{ root: string; source: string }> {
-  const root = await makeTempDir('chora-start-failure-root-');
-  const sources = await makeTempDir('chora-start-failure-src-');
+  const root = await makeTempDir('betty-start-failure-root-');
+  const sources = await makeTempDir('betty-start-failure-src-');
   await initRoot(root);
   const source = await makeSourceRepo(sources, 'repo-a');
   await scanRepos(root, sources, true);
@@ -63,7 +63,7 @@ async function runCli(
   const stdout: string[] = [];
   const stderr: string[] = [];
   let exitCode = 0;
-  await entrypoint(['node', 'chora', ...args], {
+  await entrypoint(['node', 'betty', ...args], {
     stdout: (value) => stdout.push(value),
     stderr: (value) => stderr.push(value),
     stdin: Readable.from(['']),
@@ -138,7 +138,7 @@ describe('failed start of a new task', () => {
     const [, failedAt, code, message] = note as RegExpMatchArray;
     expect(new Date(failedAt).toISOString()).toBe(failedAt);
     expect({ code, message }).toEqual({ code: 'GIT_CACHE_ERROR', message: error.message });
-    expect(failed.split('chora:start-failure -->')).toHaveLength(3);
+    expect(failed.split('betty:start-failure -->')).toHaveLength(3);
 
     // A resumed start that fails again keeps the first note as it was.
     const again = await caught(startTask(root, 'start-fails', ['repo-a'], seed, startOptions));
@@ -149,15 +149,15 @@ describe('failed start of a new task', () => {
     const resumed = await startTask(root, 'start-fails', ['repo-a'], seed, startOptions);
     expect(resumed).toMatchObject({ taskRoot, resumed: true, doctor: { ok: true } });
     const cleared = await fs.readFile(currentTaskPath, 'utf8');
-    expect(cleared).not.toContain('chora:start-failure');
-    expect(cleared).toBe(failed.replace(/<!-- chora:start-failure -->[\s\S]*?<!-- \/chora:start-failure -->\n\n/, ''));
+    expect(cleared).not.toContain('betty:start-failure');
+    expect(cleared).toBe(failed.replace(/<!-- betty:start-failure -->[\s\S]*?<!-- \/betty:start-failure -->\n\n/, ''));
     expect(cleared).toContain('## Current State\n\n<!-- Rewrite in place as work moves');
     expect(await taskDirs(root)).toEqual([path.basename(taskRoot)]);
   }, externalTimeout(60_000));
 
   it('reports the kept taskRoot from the CLI and logs the failed and resumed start into that task', async () => {
-    const root = await makeTempDir('chora-start-failure-cli-root-');
-    const sources = await makeTempDir('chora-start-failure-cli-src-');
+    const root = await makeTempDir('betty-start-failure-cli-root-');
+    const sources = await makeTempDir('betty-start-failure-cli-src-');
     const source = await makeSourceRepo(sources, 'repo-a');
     expect((await runCli(['--root', root, '--json', 'init'])).exitCode).toBe(0);
     expect((await runCli(['--root', root, '--json', 'repo', 'scan', sources, '--write'])).exitCode).toBe(0);
@@ -194,7 +194,7 @@ describe('failed start of a new task', () => {
         command: 'start',
         ok: false,
         error: { code: 'GIT_CACHE_ERROR', message: envelope.error.message },
-        dir: expect.stringMatching(/^chora-start-\d+$/),
+        dir: expect.stringMatching(/^betty-start-\d+$/),
         durationMs: expect.any(Number)
       }
     ]);
@@ -215,7 +215,7 @@ describe('failed start of a new task', () => {
     const resumed = await runCli(startArgs);
     expect(resumed).toMatchObject({ exitCode: 0, stderr: '' });
     expect(JSON.parse(resumed.stdout).data).toMatchObject({ taskRoot, resumed: true });
-    await expect(fs.readFile(path.join(taskRoot, 'context', 'current-task.md'), 'utf8')).resolves.not.toContain('chora:start-failure');
+    await expect(fs.readFile(path.join(taskRoot, 'context', 'current-task.md'), 'utf8')).resolves.not.toContain('betty:start-failure');
     const lines = await readRunIndex(taskRoot);
     expect(lines.map(({ command, ok, error }) => ({ command, ok, error }))).toEqual([
       { command: 'start', ok: false, error: { code: 'GIT_CACHE_ERROR', message: envelope.error.message } },

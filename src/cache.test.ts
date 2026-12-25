@@ -31,7 +31,7 @@ async function makeSourceRepo(parent: string, name: string): Promise<string> {
   await fs.writeFile(path.join(repo, 'README.md'), `# ${name}\n`);
   git(['init', '-b', 'main'], repo, true);
   git(['config', 'user.email', 'test@example.local'], repo);
-  git(['config', 'user.name', 'Chora Cache Test'], repo);
+  git(['config', 'user.name', 'Betty Cache Test'], repo);
   git(['add', '.'], repo);
   git(['commit', '-m', 'init'], repo);
   return repo;
@@ -113,8 +113,8 @@ afterEach(() => {
 
 describe('mirror cache behavior', () => {
   it('reports fresh, fetched, failed, corrupt, and locked mirror states', async () => {
-    const root = await makeTempDir('chora-cache-root-');
-    const sources = await makeTempDir('chora-cache-src-');
+    const root = await makeTempDir('betty-cache-root-');
+    const sources = await makeTempDir('betty-cache-src-');
     const source = await makeSourceRepo(sources, 'repo-a');
     await initRoot(root);
 
@@ -155,9 +155,9 @@ describe('mirror cache behavior', () => {
     });
   });
 
-  it('converges normalizeMirrorRemote when a mirror carries both origin and chora-source remotes', async () => {
-    const root = await makeTempDir('chora-cache-root-');
-    const sources = await makeTempDir('chora-cache-src-');
+  it('converges normalizeMirrorRemote when a mirror carries both origin and betty-source remotes', async () => {
+    const root = await makeTempDir('betty-cache-root-');
+    const sources = await makeTempDir('betty-cache-src-');
     const source = await makeSourceRepo(sources, 'both-remotes');
     await initRoot(root);
 
@@ -169,20 +169,20 @@ describe('mirror cache behavior', () => {
 
     // Simulate the (practically unreachable) both-remotes state left by an
     // interrupted initialization or manual edit: a stray `origin` alongside the
-    // canonical `chora-source`.
+    // canonical `betty-source`.
     git(['-C', mirror, 'remote', 'add', 'origin', source]);
-    expect(git(['-C', mirror, 'remote'], undefined, true).stdout.trim().split('\n').sort()).toEqual(['origin', 'chora-source'].sort());
+    expect(git(['-C', mirror, 'remote'], undefined, true).stdout.trim().split('\n').sort()).toEqual(['origin', 'betty-source'].sort());
 
     // normalizeMirrorRemote (via ensureMirror) must converge without throwing:
-    // drop the stray origin and keep a single canonical chora-source remote.
+    // drop the stray origin and keep a single canonical betty-source remote.
     await expect(ensureMirror(root, 'both-remotes', localSource(source), 0)).resolves.toMatchObject({
       status: 'fetched'
     });
-    expect(git(['-C', mirror, 'remote'], undefined, true).stdout.trim()).toBe('chora-source');
-    expect(git(['-C', mirror, 'config', '--get-all', 'remote.chora-source.fetch'], undefined, true).stdout.trim()).toBe(
-      '+refs/heads/*:refs/remotes/chora-source/*'
+    expect(git(['-C', mirror, 'remote'], undefined, true).stdout.trim()).toBe('betty-source');
+    expect(git(['-C', mirror, 'config', '--get-all', 'remote.betty-source.fetch'], undefined, true).stdout.trim()).toBe(
+      '+refs/heads/*:refs/remotes/betty-source/*'
     );
-    expect(git(['-C', mirror, 'config', '--get', 'remote.chora-source.mirror'], undefined, true).stdout.trim()).toBe(
+    expect(git(['-C', mirror, 'config', '--get', 'remote.betty-source.mirror'], undefined, true).stdout.trim()).toBe(
       'false'
     );
 
@@ -190,36 +190,36 @@ describe('mirror cache behavior', () => {
     await expect(ensureMirror(root, 'both-remotes', localSource(source), 0)).resolves.toMatchObject({
       status: 'fetched'
     });
-    expect(git(['-C', mirror, 'remote'], undefined, true).stdout.trim()).toBe('chora-source');
+    expect(git(['-C', mirror, 'remote'], undefined, true).stdout.trim()).toBe('betty-source');
   });
 
   it('points Git LFS at the mirror\'s own remote when it creates a mirror and whenever it normalizes one', async () => {
-    const root = await makeTempDir('chora-cache-root-');
-    const sources = await makeTempDir('chora-cache-src-');
+    const root = await makeTempDir('betty-cache-root-');
+    const sources = await makeTempDir('betty-cache-src-');
     const source = await makeSourceRepo(sources, 'lfs-default');
     await initRoot(root);
     const mirror = mirrorPath(root, 'lfs-default');
 
     await expect(ensureMirror(root, 'lfs-default', localSource(source), 0)).resolves.toMatchObject({ status: 'initialized' });
-    expect(remoteLfsDefault(mirror)).toEqual(['chora-source']);
+    expect(remoteLfsDefault(mirror)).toEqual(['betty-source']);
 
-    // A mirror that a chora without this setting normalized gets it on the next call,
+    // A mirror that a betty without this setting normalized gets it on the next call,
     // also when that call finds the mirror fresh and fetches nothing.
     git(['-C', mirror, 'config', '--unset', 'remote.lfsdefault']);
     expect(remoteLfsDefault(mirror)).toEqual([]);
     await expect(ensureMirror(root, 'lfs-default', localSource(source))).resolves.toMatchObject({ status: 'fresh' });
-    expect(remoteLfsDefault(mirror)).toEqual(['chora-source']);
+    expect(remoteLfsDefault(mirror)).toEqual(['betty-source']);
 
     // Another value is put back, and the setting stays one value however often it is written.
     git(['-C', mirror, 'config', 'remote.lfsdefault', 'origin']);
     await expect(ensureMirror(root, 'lfs-default', localSource(source), 0)).resolves.toMatchObject({ status: 'fetched' });
     await expect(ensureMirror(root, 'lfs-default', localSource(source), 0)).resolves.toMatchObject({ status: 'fetched' });
-    expect(remoteLfsDefault(mirror)).toEqual(['chora-source']);
+    expect(remoteLfsDefault(mirror)).toEqual(['betty-source']);
   });
 
   it('sets it while renaming the origin remote that git clone --mirror leaves, and while dropping a stray one', async () => {
-    const root = await makeTempDir('chora-cache-root-');
-    const sources = await makeTempDir('chora-cache-src-');
+    const root = await makeTempDir('betty-cache-root-');
+    const sources = await makeTempDir('betty-cache-src-');
     const source = await makeSourceRepo(sources, 'legacy');
     await initRoot(root);
     // A mirror from before the remote was renamed: plain `git clone --mirror`, nothing else done to it.
@@ -229,19 +229,19 @@ describe('mirror cache behavior', () => {
     expect(remoteLfsDefault(mirror)).toEqual([]);
 
     await expect(ensureMirror(root, 'legacy', localSource(source), 0)).resolves.toMatchObject({ status: 'fetched' });
-    expect(git(['-C', mirror, 'remote']).stdout.trim()).toBe('chora-source');
-    expect(remoteLfsDefault(mirror)).toEqual(['chora-source']);
+    expect(git(['-C', mirror, 'remote']).stdout.trim()).toBe('betty-source');
+    expect(remoteLfsDefault(mirror)).toEqual(['betty-source']);
 
     // The both-remotes state: the stray origin goes, and the setting is there afterwards.
     git(['-C', mirror, 'remote', 'add', 'origin', source]);
     git(['-C', mirror, 'config', '--unset', 'remote.lfsdefault']);
     await expect(ensureMirror(root, 'legacy', localSource(source), 0)).resolves.toMatchObject({ status: 'fetched' });
-    expect(git(['-C', mirror, 'remote']).stdout.trim()).toBe('chora-source');
-    expect(remoteLfsDefault(mirror)).toEqual(['chora-source']);
+    expect(git(['-C', mirror, 'remote']).stdout.trim()).toBe('betty-source');
+    expect(remoteLfsDefault(mirror)).toEqual(['betty-source']);
   });
 
   it('invents neither a remote nor an LFS default for a mirror directory that has no remote', async () => {
-    const root = await makeTempDir('chora-cache-root-');
+    const root = await makeTempDir('betty-cache-root-');
     await initRoot(root);
     const mirror = mirrorPath(root, 'no-remote');
     git(['init', '--bare', mirror]);
@@ -255,7 +255,7 @@ describe('mirror cache behavior', () => {
   });
 
   it('handles missing mirror directories and lock creation errors', async () => {
-    const root = await makeTempDir('chora-cache-root-');
+    const root = await makeTempDir('betty-cache-root-');
     await expect(inspectCache(root)).resolves.toEqual([]);
 
     await initRoot(root);
@@ -270,8 +270,8 @@ describe('mirror cache behavior', () => {
   });
 
   it('inspects active references and rebuilds inactive mirrors', async () => {
-    const root = await makeTempDir('chora-cache-root-');
-    const sources = await makeTempDir('chora-cache-src-');
+    const root = await makeTempDir('betty-cache-root-');
+    const sources = await makeTempDir('betty-cache-src-');
     await initRoot(root);
     const source = await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -313,7 +313,7 @@ describe('mirror cache behavior', () => {
 
   it('collects worktree manifests and unknown types, and ignores source and provider-backed materializations that need no mirror', async () => {
     useFakeCheckoutProvider();
-    const root = await makeTempDir('chora-cache-root-');
+    const root = await makeTempDir('betty-cache-root-');
     await initRoot(root);
     const worktreeTask = path.join(rootPaths(root).tasks, 'task-worktree');
     const sourceTask = path.join(rootPaths(root).tasks, 'task-source');
@@ -336,7 +336,7 @@ describe('mirror cache behavior', () => {
   });
 
   it('reaps stale cache locks, refuses live locks without force, and isolates corrupted manifests', async () => {
-    const root = await makeTempDir('chora-cache-root-');
+    const root = await makeTempDir('betty-cache-root-');
     await initRoot(root);
 
     await expect(unlockCache(root, 'no-lock')).resolves.toMatchObject({ removed: false, reason: 'no-lock' });
@@ -375,7 +375,7 @@ describe('mirror cache behavior', () => {
       forced: true
     });
 
-    const sources = await makeTempDir('chora-cache-src-');
+    const sources = await makeTempDir('betty-cache-src-');
     const reapSource = await makeSourceRepo(sources, 'reap-target');
     const staleLockDir = path.join(rootPaths(root).locks, 'reap-target.lock');
     await fs.mkdir(staleLockDir, { recursive: true });
@@ -422,7 +422,7 @@ describe('mirror cache behavior', () => {
       code: 'GIT_CACHE_ERROR',
       message: expect.stringContaining('Timed out'),
       // The owner of this lock is this very process, so it is alive: the hint tells the agent to wait, not to unlock.
-      hint: expect.stringMatching(/^Another chora command \(pid \d+, since .+\) holds this lock while it clones, fetches, rebuilds or maintains \(cache gc --execute\) the mirror.* Run the command again once that command ends; .* Do not force the lock while it is running\.$/),
+      hint: expect.stringMatching(/^Another betty command \(pid \d+, since .+\) holds this lock while it clones, fetches, rebuilds or maintains \(cache gc --execute\) the mirror.* Run the command again once that command ends; .* Do not force the lock while it is running\.$/),
       details: { lockDir: busyLockDir, owner: { pid: process.pid }, ownerAlive: true, retryable: true }
     });
     nowSpy.mockRestore();
@@ -444,12 +444,12 @@ const lfsVersion = run('git', ['lfs', 'version'], { allowFailure: true });
 const lfsMajor = lfsVersion.status === 0 ? Number(/git-lfs\/(\d+)\./.exec(lfsVersion.stdout)?.[1] ?? 0) : 0;
 
 describe.skipIf(lfsMajor < 3)('a repository that keeps files in Git LFS', () => {
-  const content = Buffer.alloc(4096, 'chora keeps this in Git LFS\n');
+  const content = Buffer.alloc(4096, 'betty keeps this in Git LFS\n');
   let base = '';
   let root = '';
 
   beforeEach(async () => {
-    base = await makeTempDir('chora-lfs-');
+    base = await makeTempDir('betty-lfs-');
     root = path.join(base, 'root');
     // The Git configuration of a developer who uses Git LFS and has a push default. Git LFS counts every
     // `remote.<name>.*` key as a remote, `remote.pushDefault` included, and picks the only remote on its own
@@ -461,8 +461,8 @@ describe.skipIf(lfsMajor < 3)('a repository that keeps files in Git LFS', () => 
     );
     vi.stubEnv('GIT_CONFIG_GLOBAL', gitconfig);
     vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
-    vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
-    vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
+    vi.stubEnv('BETTY_CONFIG_HOME', path.join(base, 'config'));
+    vi.stubEnv('BETTY_POOL_AUTOFILL', '0');
     run('git', ['lfs', 'install', '--skip-repo']);
     await initRoot(root);
   });
@@ -507,7 +507,7 @@ describe.skipIf(lfsMajor < 3)('a repository that keeps files in Git LFS', () => 
 
     const taskRoot = started.taskRoot as string;
     await expectLfsFile(path.join(taskRoot, (await readManifest(taskRoot)).repos['lfs-start'].path));
-    expect(remoteLfsDefault(mirrorPath(root, 'lfs-start'))).toEqual(['chora-source']);
+    expect(remoteLfsDefault(mirrorPath(root, 'lfs-start'))).toEqual(['betty-source']);
     expect(started).toMatchObject({ doctor: { ok: true } });
   }, externalTimeout(60_000));
 
@@ -552,7 +552,7 @@ describe.skipIf(lfsMajor < 3)('a repository that keeps files in Git LFS', () => 
   it('checks out its LFS files from the local clone that the mirror was made from', async () => {
     const { origin, work, checkout } = await startLocalFirstTask();
 
-    expect(git(['--git-dir', mirrorPath(root, 'lfs-local'), 'remote', 'get-url', 'chora-source']).stdout.trim()).toBe(work);
+    expect(git(['--git-dir', mirrorPath(root, 'lfs-local'), 'remote', 'get-url', 'betty-source']).stdout.trim()).toBe(work);
     expect(git(['remote', 'get-url', 'origin'], checkout).stdout.trim()).toBe(origin);
     await expectLfsFile(checkout);
   }, externalTimeout(60_000));
@@ -585,14 +585,14 @@ describe('a reused mirror whose source a url.<base>.insteadOf rule rewrites', ()
   let gitconfig = '';
 
   beforeEach(async () => {
-    base = await makeTempDir('chora-cache-insteadof-');
+    base = await makeTempDir('betty-cache-insteadof-');
     root = path.join(base, 'root');
     sources = path.join(base, 'sources');
     gitconfig = path.join(base, 'user.gitconfig');
     await fs.writeFile(gitconfig, '');
     vi.stubEnv('GIT_CONFIG_GLOBAL', gitconfig);
     vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
-    vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
+    vi.stubEnv('BETTY_CONFIG_HOME', path.join(base, 'config'));
     await initRoot(root);
   });
 
@@ -609,7 +609,7 @@ describe('a reused mirror whose source a url.<base>.insteadOf rule rewrites', ()
     return { canonical: url, value: url, type: 'git_url' as const, preference: 'git-url-first' as const, git_url: url, local_path: null };
   }
 
-  const remoteUrl = (mirror: string) => git(['-C', mirror, 'remote', 'get-url', 'chora-source']).stdout.trim();
+  const remoteUrl = (mirror: string) => git(['-C', mirror, 'remote', 'get-url', 'betty-source']).stdout.trim();
 
   it('fetches into a mirror of an https source that the rule sends to another URL, instead of calling it a different source', async () => {
     const source = await makeSourceRepo(sources, 'repo-a');
@@ -618,7 +618,7 @@ describe('a reused mirror whose source a url.<base>.insteadOf rule rewrites', ()
 
     await expect(ensureMirror(root, 'repo-a', https, 0)).resolves.toMatchObject({ status: 'initialized' });
     const mirror = mirrorPath(root, 'repo-a');
-    expect(git(['-C', mirror, 'config', '--get', 'remote.chora-source.url']).stdout.trim()).toBe(https.value);
+    expect(git(['-C', mirror, 'config', '--get', 'remote.betty-source.url']).stdout.trim()).toBe(https.value);
     expect(remoteUrl(mirror)).toBe(source);
 
     await fs.writeFile(path.join(source, 'CHANGE.md'), 'change\n');
@@ -626,7 +626,7 @@ describe('a reused mirror whose source a url.<base>.insteadOf rule rewrites', ()
     git(['commit', '-m', 'change'], source);
     const head = git(['rev-parse', 'HEAD'], source).stdout.trim();
     await expect(ensureMirror(root, 'repo-a', https, 0)).resolves.toMatchObject({ status: 'fetched' });
-    expect(git(['--git-dir', mirror, 'rev-parse', 'refs/remotes/chora-source/main']).stdout.trim()).toBe(head);
+    expect(git(['--git-dir', mirror, 'rev-parse', 'refs/remotes/betty-source/main']).stdout.trim()).toBe(head);
     await expect(ensureMirror(root, 'repo-a', https)).resolves.toMatchObject({ status: 'fresh' });
   });
 
@@ -651,7 +651,7 @@ describe('a reused mirror whose source a url.<base>.insteadOf rule rewrites', ()
       await expect(ensureMirror(root, 'repo-a', value, 0)).rejects.toMatchObject({
         code: 'GIT_CACHE_ERROR',
         message: 'Mirror source does not match registry entry.',
-        hint: `End the tasks that use this mirror (\`chora cache inspect --json\` lists them under activeTasks) and run \`chora cache rebuild repo-a --execute\`, or point the mirror at the registered source with \`git -C ${mirror} remote set-url chora-source ${expected}\`, and rerun the command (Skill reference: skills/chora/references/task-creation.md, origin checks).`,
+        hint: `End the tasks that use this mirror (\`betty cache inspect --json\` lists them under activeTasks) and run \`betty cache rebuild repo-a --execute\`, or point the mirror at the registered source with \`git -C ${mirror} remote set-url betty-source ${expected}\`, and rerun the command (Skill reference: skills/betty/references/task-creation.md, origin checks).`,
         details: { repo: 'repo-a', mirror, expected, actual: source }
       });
     }
@@ -668,7 +668,7 @@ describe('a reused mirror whose source a url.<base>.insteadOf rule rewrites', ()
     await expect(ensureMirror(spaced, 'repo-a', gitUrlSource(expected), 0)).rejects.toMatchObject({
       code: 'GIT_CACHE_ERROR',
       hint: expect.stringContaining(
-        `with \`git -C '${mirror}' remote set-url chora-source 'https://code.example/org/it'\\''s a repo'\`, and rerun`
+        `with \`git -C '${mirror}' remote set-url betty-source 'https://code.example/org/it'\\''s a repo'\`, and rerun`
       )
     });
   });
@@ -684,7 +684,7 @@ describe('a reused mirror whose source a url.<base>.insteadOf rule rewrites', ()
     await expect(ensureMirror(root, 'repo-a', { ...localSource(source), canonical: gitUrl, git_url: gitUrl }, 0)).rejects.toMatchObject({
       code: 'GIT_CACHE_ERROR',
       message: 'Mirror source does not match registry entry.',
-      hint: expect.stringContaining(`with \`git -C ${mirror} remote set-url chora-source ${gitUrl}\`, and rerun`),
+      hint: expect.stringContaining(`with \`git -C ${mirror} remote set-url betty-source ${gitUrl}\`, and rerun`),
       details: { repo: 'repo-a', mirror, expected: source }
     });
   });

@@ -8,7 +8,7 @@ The CLI core is implemented; native App behavior remains a separate GUI gate.
 Direction matters: this branch runs **on the graphical client** and reaches the
 remote host over a configured SSH connection. The inverse situation — the agent
 already runs on the remote host inside a Cursor Remote-SSH integrated terminal —
-uses a separate branch, `chora open <task> --ide cursor`, which posts back
+uses a separate branch, `betty open <task> --ide cursor`, which posts back
 to the connected desktop window over the terminal's inherited
 `VSCODE_IPC_HOOK_CLI` channel without SSH. Neither branch substitutes for the
 other; a plain SSH session without an IDE channel has neither capability and
@@ -23,8 +23,8 @@ meaning; v1 remains accepted and files are never automatically migrated.
 There is no task/root override, remote default target or remote default App.
 
 ```bash
-chora open exact-task-id --target dev --app cursor-remote --dry-run --json
-chora open exact-task-id --target dev --app cursor-remote --json
+betty open exact-task-id --target dev --app cursor-remote --dry-run --json
+betty open exact-task-id --target dev --app cursor-remote --json
 ```
 
 Both flags are mandatory for the remote branch. `--agent`, `--terminal` and
@@ -40,7 +40,7 @@ The global `--root` is not a remote target override; the selected target's
 See the [checkout-only three-App configuration](../examples/remote-open/launch-v2.yaml)
 and [protocol demonstration](../examples/remote-open/README.md). These examples
 are source-repository assets, not files installed by the npm package. Replace
-example aliases/paths yourself; Chora does not edit user configuration.
+example aliases/paths yourself; Betty does not edit user configuration.
 
 Target/App config keys and explicit CLI selections share one ID validator:
 nonempty, not whitespace-only, valid Unicode, no ASCII control characters or
@@ -61,7 +61,7 @@ Each `remote_targets.<id>` accepts only:
 - `task_root`: normalized absolute Linux path; a
   configured root symlink may resolve to its canonical root, but `tasks/` and task
   entries cannot be symlinks. A root is required.
-- `executable`: executable name or path, default is the CLI name (`chora`).
+- `executable`: executable name or path, default is the CLI name (`betty`).
   A distribution whose product identity sets `remoteKeyPrefix` (see
   [Plugins](plugins.md)) also accepts `<prefix>_root` and `<prefix>_executable`
   as its primary keys, with at most one of each pair; every spelling normalizes
@@ -96,14 +96,14 @@ Invalid Unicode and control characters in protocol identity/path/argv text fail.
 The only remote lookup is a fixed, POSIX-quoted command:
 
 ```text
-CHORA_AUTO_UPDATE=0 <executable> --root <task_root> --no-auto-update --json locate -- <selector>
+BETTY_AUTO_UPDATE=0 <executable> --root <task_root> --no-auto-update --json locate -- <selector>
 ```
 
-The remote shell receives an `CHORA_AUTO_UPDATE=0` prefix, and locate CLIs
+The remote shell receives an `BETTY_AUTO_UPDATE=0` prefix, and locate CLIs
 new enough to support the flag additionally receive `--no-auto-update`: the
 read-only probe must never schedule a detached update check or install on the
 remote machine. The env prefix is the switch understood by older CLIs, so the
-fixed `--version` diagnostic uses only it (`CHORA_AUTO_UPDATE=0 <exe>
+fixed `--version` diagnostic uses only it (`BETTY_AUTO_UPDATE=0 <exe>
 --version`) and stays compatible with releases that predate the flag.
 
 `locate` shares the local exact-active resolver: exact directory takes precedence;
@@ -123,9 +123,9 @@ Locate, version-probe and driver output limits are checked before generic
 nonzero-exit handling, for both stdout and stderr; a locate overflow returns a
 size-limit error immediately and never triggers the version probe. This also
 handles children killed at the buffer limit with a null process exit status.
-For a nonzero result it first recognizes structured Chora JSON errors.
+For a nonzero result it first recognizes structured Betty JSON errors.
 Only if absent, a fixed `--version` probe diagnoses older CLIs.
-It carries the same remote-shell `CHORA_AUTO_UPDATE=0` prefix and no other
+It carries the same remote-shell `BETTY_AUTO_UPDATE=0` prefix and no other
 flag, so it never schedules remote background work and remains runnable on CLIs
 older than `--no-auto-update`.
 It never parses human-language errors for business decisions, lists tasks as a
@@ -140,7 +140,7 @@ an id typo; a missing local ssh/App executable reports `sshFound`/`appFound`.
 Locate failures split into three structured cases keyed by
 `details.diagnosis`:
 
-- `remote-cli-error`: the remote Chora CLI returned its own structured
+- `remote-cli-error`: the remote Betty CLI returned its own structured
   error. `details.remoteCode` plus `remoteCommand`, the exact POSIX-quoted
   locate command, are enough to rerun it on that host. `NODE_UNSUPPORTED`
   means the Node.js running the CLI in the non-interactive SSH environment is
@@ -168,7 +168,7 @@ non-interactive login (a copyable `ssh <full real options> -- <alias> 'true'`
 line — install a key only after an interactive `ssh <alias>` run confirms an
 authentication failure), host-key trust, network reachability, and the remote
 executable on the non-interactive PATH (a copyable
-`ssh <full real options> -- <alias> 'CHORA_AUTO_UPDATE=0 <exe> --version'`
+`ssh <full real options> -- <alias> 'BETTY_AUTO_UPDATE=0 <exe> --version'`
 line, carrying the same read-only env prefix as the production probe; an
 interactive shell is not evidence because it may load a different PATH). Each copyable line
 has its **entire outer argv** POSIX-quoted, including the last argument, which
@@ -264,7 +264,7 @@ inheritance. `argv-v1` always returns `planned` or `accepted-unverified`, never
 `verified`. Native-new-Terminal and reconnect capabilities are independently
 `unverified`, `verified` or `unsupported`. Claiming native-new-Terminal verification
 requires matching `native-terminal-probe` evidence; reconnect requires its own
-`app-readback` evidence. A created terminal through a Chora driver is not
+`app-readback` evidence. A created terminal through a Betty driver is not
 an App-native new-Terminal probe. Schemas describe shape; runtime additionally
 enforces these binding/state/evidence invariants.
 

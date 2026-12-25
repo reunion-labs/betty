@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "skill-install-result.schema.json",
-  "title": "Chora skill install result",
+  "title": "Betty skill install result",
   "type": "object",
   "additionalProperties": false,
   "required": ["skill", "source", "command", "dryRun", "installed"],

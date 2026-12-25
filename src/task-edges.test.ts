@@ -18,7 +18,7 @@ async function makeSourceRepo(parent: string, name: string): Promise<string> {
   await fs.writeFile(path.join(repo, 'README.md'), `# ${name}\n`);
   git(['init', '-b', 'main'], repo, true);
   git(['config', 'user.email', 'test@example.local'], repo);
-  git(['config', 'user.name', 'Chora Edge Test'], repo);
+  git(['config', 'user.name', 'Betty Edge Test'], repo);
   git(['add', '.'], repo);
   git(['commit', '-m', 'init'], repo);
   return repo;
@@ -51,13 +51,13 @@ afterEach(() => {
 
 describe('task lifecycle edge branches', () => {
   it('covers missing task dirs, list skips, and worktree resume compatibility', async () => {
-    const rootWithoutTasks = await makeTempDir('chora-no-tasks-');
-    const sources = await makeTempDir('chora-edge-src-');
+    const rootWithoutTasks = await makeTempDir('betty-no-tasks-');
+    const sources = await makeTempDir('betty-edge-src-');
     const source = await makeSourceRepo(sources, 'repo-a');
     await writeRegistry(rootWithoutTasks, { repos: { 'repo-a': { local_path: source, source_preference: 'local-first', read_only: false } } });
     await expect(startTask(rootWithoutTasks, 'first-task', ['repo-a'], {})).resolves.toMatchObject({ resumed: false });
 
-    const root = await makeTempDir('chora-edge-root-');
+    const root = await makeTempDir('betty-edge-root-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-b');
     await scanRepos(root, sources, true);
@@ -77,8 +77,8 @@ describe('task lifecycle edge branches', () => {
   });
 
   it('repairs unhealthy worktrees and recognizes every supported Git mid-state marker', async () => {
-    const root = await makeTempDir('chora-health-root-');
-    const sources = await makeTempDir('chora-health-src-');
+    const root = await makeTempDir('betty-health-root-');
+    const sources = await makeTempDir('betty-health-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -128,8 +128,8 @@ describe('task lifecycle edge branches', () => {
   }, externalTimeout(90000));
 
   it('classifies tracked, archived, deleted, ignored, and default untracked paths during end planning', async () => {
-    const root = await makeTempDir('chora-end-root-');
-    const sources = await makeTempDir('chora-end-src-');
+    const root = await makeTempDir('betty-end-root-');
+    const sources = await makeTempDir('betty-end-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -148,7 +148,7 @@ describe('task lifecycle edge branches', () => {
       ['packages/*/dist/', 'common/temp/', 'apps/*/common/temp/', ''].join('\n')
     );
     git(['config', 'user.email', 'test@example.local'], repoPath);
-    git(['config', 'user.name', 'Chora Test'], repoPath);
+    git(['config', 'user.name', 'Betty Test'], repoPath);
     git(['add', '.'], repoPath);
     git(['commit', '-m', 'baseline'], repoPath);
 
@@ -181,8 +181,8 @@ describe('task lifecycle edge branches', () => {
   });
 
   it('rejects resume drift, archives task tool-surface files, and removes the task root via terminating rename', async () => {
-    const root = await makeTempDir('chora-resume-checks-');
-    const sources = await makeTempDir('chora-resume-src-');
+    const root = await makeTempDir('betty-resume-checks-');
+    const sources = await makeTempDir('betty-resume-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -245,7 +245,7 @@ describe('task lifecycle edge branches', () => {
 describe('task lifecycle mocked rare branches', () => {
   it('keeps private source-branch status parsing total beyond the strict manifest boundary', async () => {
     vi.resetModules();
-    const sources = await makeTempDir('chora-private-source-status-');
+    const sources = await makeTempDir('betty-private-source-status-');
     const source = await makeSourceRepo(sources, 'repo-a');
     const baseRepo = {
       source: localSource(source),
@@ -320,8 +320,8 @@ describe('task lifecycle mocked rare branches', () => {
   });
 
   it('rechecks unreadable and mismatched origins when mirror refresh has no config side effect', async () => {
-    const root = await makeTempDir('chora-origin-health-root-');
-    const sources = await makeTempDir('chora-origin-health-src-');
+    const root = await makeTempDir('betty-origin-health-root-');
+    const sources = await makeTempDir('betty-origin-health-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -393,7 +393,7 @@ describe('task lifecycle mocked rare branches', () => {
       })
     }));
     const { startTask: mockedStartTask } = await import('./task.js');
-    const root = await makeTempDir('chora-mocked-origin-');
+    const root = await makeTempDir('betty-mocked-origin-');
 
     await expect(mockedStartTask(root, 'origin-mismatch', ['repo-a'], {})).rejects.toMatchObject({
       code: 'CONFIG_ERROR',
@@ -432,7 +432,7 @@ describe('task lifecycle mocked rare branches', () => {
           return { stdout: '', stderr: '', status: 0 };
         }
         // The ref is the last argument: `rev-parse --verify --quiet <ref>^{commit}` resolves a base to a commit.
-        if (args[0] === '--git-dir' && args[2] === 'rev-parse' && args[args.length - 1].startsWith('refs/chora/base/')) {
+        if (args[0] === '--git-dir' && args[2] === 'rev-parse' && args[args.length - 1].startsWith('refs/betty/base/')) {
           return { stdout: 'masterheadsha\n', stderr: '', status: 0 };
         }
         // rewrittenRemoteUrl: no url.<base>.insteadOf rule applies in these fakes.
@@ -447,7 +447,7 @@ describe('task lifecycle mocked rare branches', () => {
     }));
     const { startTask: mockedStartTask } = await import('./task.js');
     const { readManifest: mockedReadManifest } = await import('./manifest.js');
-    const root = await makeTempDir('chora-mocked-worktree-fallback-');
+    const root = await makeTempDir('betty-mocked-worktree-fallback-');
     await expect(mockedStartTask(root, 'worktree-main-fallback', ['repo-a'], {})).rejects.toMatchObject({
       code: 'VALIDATION_ERROR'
     });
@@ -461,8 +461,8 @@ describe('task lifecycle mocked rare branches', () => {
   });
 
   it('accepts the same explicit --base-ref main on resume and add-repo after provisioning fell back to master', async () => {
-    const root = await makeTempDir('chora-edge-root-');
-    const sources = await makeTempDir('chora-edge-src-');
+    const root = await makeTempDir('betty-edge-root-');
+    const sources = await makeTempDir('betty-edge-src-');
     const source = path.join(sources, 'repo-a');
     await fs.mkdir(source, { recursive: true });
     await fs.writeFile(path.join(source, 'README.md'), '# repo-a\n');
@@ -488,8 +488,8 @@ describe('task lifecycle mocked rare branches', () => {
   // The check cannot tell whether a fallback happened, so with both branches present an explicit main and master still
   // match each other on resume and add-repo, and the recorded branch is kept (cli-contract.md, manifest-schema.md).
   it('treats an explicit main and master as the same request for a worktree repo even when no fallback happened, and keeps the recorded branch', async () => {
-    const root = await makeTempDir('chora-edge-root-');
-    const sources = await makeTempDir('chora-edge-src-');
+    const root = await makeTempDir('betty-edge-root-');
+    const sources = await makeTempDir('betty-edge-src-');
     const source = path.join(sources, 'repo-a');
     await fs.mkdir(source, { recursive: true });
     await fs.writeFile(path.join(source, 'README.md'), '# repo-a\n');
@@ -546,7 +546,7 @@ describe('task lifecycle mocked rare branches', () => {
       };
     });
     const { startTask: mockedStartTask } = await import('./task.js');
-    const root = await makeTempDir('chora-mocked-worktree-fallback-fail-');
+    const root = await makeTempDir('betty-mocked-worktree-fallback-fail-');
 
     await expect(mockedStartTask(root, 'worktree-fallback-fail', ['repo-a'], {})).rejects.toMatchObject({
       code: 'GIT_CACHE_ERROR',
@@ -592,7 +592,7 @@ describe('task lifecycle mocked rare branches', () => {
       })
     }));
     const { startTask: mockedStartTask } = await import('./task.js');
-    const root = await makeTempDir('chora-mocked-doctor-');
+    const root = await makeTempDir('betty-mocked-doctor-');
 
     await expect(mockedStartTask(root, 'bad-doctor', ['repo-a'], {})).rejects.toMatchObject({
       code: 'VALIDATION_ERROR'
@@ -644,7 +644,7 @@ describe('task lifecycle mocked rare branches', () => {
       })
     }));
     const { doctorTask: mockedDoctorTask } = await import('./task.js');
-    const root = await makeTempDir('chora-doctor-worktree-hooks-');
+    const root = await makeTempDir('betty-doctor-worktree-hooks-');
     const taskRoot = path.join(rootPaths(root).tasks, 'task-hooks-missing');
     repoPath = path.join(taskRoot, 'repos', 'repo-a');
     const manifest: Manifest = {
@@ -722,7 +722,7 @@ describe('task lifecycle mocked rare branches', () => {
     vi.doMock('./shell.js', () => ({ git: gitMock, run: runMock }));
     const { endTask: mockedEndTask } = await import('./task.js');
     const { writeManifest: mockedWriteManifest } = await import('./manifest.js');
-    const root = await makeTempDir('chora-mocked-end-');
+    const root = await makeTempDir('betty-mocked-end-');
     const taskRoot = path.join(rootPaths(root).tasks, 'task-end-race');
     const manifest: Manifest = {
       schema_version: 3,

@@ -7,7 +7,7 @@ import { fetchBaseRef } from './base-ref.js';
 import { ensureMirror, fetchRegisteredCache, mirrorPath } from './cache.js';
 import { externalTimeout } from './testing/external-timeout.js';
 
-const MIRROR_REMOTE = 'chora-source';
+const MIRROR_REMOTE = 'betty-source';
 import { CliError } from './errors.js';
 import { runCli as runCliEntrypoint } from './index.js';
 import { initRoot } from './init.js';
@@ -24,7 +24,7 @@ import { makeTempDir } from './testing/index.js';
 // that replaces shell.git for the code under test.
 const git = shell.git;
 
-const DEST_REF = 'refs/chora/base/task/frozen-commit';
+const DEST_REF = 'refs/betty/base/task/frozen-commit';
 
 // What Git reports when a protocol v0 server refuses a commit that is not the
 // tip of a ref: the client gives up before asking when the server does not offer
@@ -37,7 +37,7 @@ let root = '';
 let counter = 0;
 
 beforeEach(async () => {
-  base = await makeTempDir('chora-base-ref-');
+  base = await makeTempDir('betty-base-ref-');
   root = path.join(base, 'root');
   // No user or system Git config. `protocol.version = 0` is what makes the
   // origins below really refuse: the `uploadpack.*` policy is enforced by
@@ -48,8 +48,8 @@ beforeEach(async () => {
   );
   vi.stubEnv('GIT_CONFIG_GLOBAL', path.join(base, 'user.gitconfig'));
   vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
-  vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
-  vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
+  vi.stubEnv('BETTY_CONFIG_HOME', path.join(base, 'config'));
+  vi.stubEnv('BETTY_POOL_AUTOFILL', '0');
 });
 
 afterEach(async () => {
@@ -257,7 +257,7 @@ describe('fetchBaseRef with a full commit SHA', () => {
     expect(traced.fetches[1]).not.toContain('--prune');
     expect(refTarget(mirror, `refs/remotes/${MIRROR_REMOTE}/develop`)).toBe(tip);
     expect(refTarget(mirror, `refs/remotes/${MIRROR_REMOTE}/retired`)).toBe(initial);
-    expect(refNames(mirror, 'refs/chora')).toEqual([]);
+    expect(refNames(mirror, 'refs/betty')).toEqual([]);
 
     // The refresh keeps the commit: asking again needs no network at all.
     const again = traceGit(() => fetchBaseRef(mirror, hosting.origin, frozen, DEST_REF));
@@ -291,7 +291,7 @@ describe('fetchBaseRef with a full commit SHA', () => {
     expect(error.hint).toContain('The server may not allow fetching a commit by SHA when it is not a branch head.');
     expect(error.hint).toMatch(serverMessage);
     expect(String(error.details?.stderr)).toMatch(serverMessage);
-    expect(refNames(mirror, 'refs/chora')).toEqual([]);
+    expect(refNames(mirror, 'refs/betty')).toEqual([]);
     expect(refNames(mirror, 'refs/heads')).toEqual(heads);
   });
 
@@ -364,7 +364,7 @@ describe('fetchBaseRef with a full commit SHA', () => {
 
     expectNotACommit(failure(traced));
     expect(traced.fetches).toHaveLength(1);
-    expect(refNames(mirror, 'refs/chora')).toEqual([]);
+    expect(refNames(mirror, 'refs/betty')).toEqual([]);
   });
 
   it.each(['tree', 'blob'] as const)('rejects the id of a %s that the origin serves, and clears the temporary ref', async (kind) => {
@@ -378,7 +378,7 @@ describe('fetchBaseRef with a full commit SHA', () => {
 
     expectNotACommit(failure(traced));
     expect(hasObject(mirror, id)).toBe(true);
-    expect(refNames(mirror, 'refs/chora')).toEqual([]);
+    expect(refNames(mirror, 'refs/betty')).toEqual([]);
   });
 
   it('resolves an annotated tag, by name or by object id, to the commit it tags', async () => {
@@ -391,7 +391,7 @@ describe('fetchBaseRef with a full commit SHA', () => {
     expect(tagObject).not.toBe(tagged);
 
     expect(fetchBaseRef(mirror, hosting.origin, 'v1.0', DEST_REF)).toEqual({ sha: tagged, baseRef: 'v1.0' });
-    expect(refNames(mirror, 'refs/chora')).toEqual([]);
+    expect(refNames(mirror, 'refs/betty')).toEqual([]);
     // The tag object came along with the tag, so its id is now a local lookup.
     expect(hasObject(mirror, tagObject)).toBe(true);
     expect(fetchBaseRef(mirror, hosting.origin, tagObject, DEST_REF)).toEqual({ sha: tagged, baseRef: tagObject });
@@ -410,7 +410,7 @@ describe('fetchBaseRef with a full commit SHA', () => {
     expect(traced.fetches).toHaveLength(1);
     expect(traced.fetches[0]).toContain(`+${frozen}:${DEST_REF}`);
     expect(hasObject(mirror, frozen)).toBe(true);
-    expect(refNames(mirror, 'refs/chora')).toEqual([]);
+    expect(refNames(mirror, 'refs/betty')).toEqual([]);
     // Nothing else moved: the branch refresh is for fetches that failed.
     expect(refTarget(mirror, `refs/remotes/${MIRROR_REMOTE}/develop`)).toBeNull();
   });
@@ -427,7 +427,7 @@ describe('fetchBaseRef with a full commit SHA', () => {
     expect(resolved(traced)).toEqual({ sha: tip, baseRef: tip });
     expect(traced.fetches).toHaveLength(1);
     expect(hasObject(mirror, tip)).toBe(true);
-    expect(refNames(mirror, 'refs/chora')).toEqual([]);
+    expect(refNames(mirror, 'refs/betty')).toEqual([]);
   });
 
   it('clears a leftover temporary ref when the commit is fetched', async () => {
@@ -438,7 +438,7 @@ describe('fetchBaseRef with a full commit SHA', () => {
     const frozen = await publish(hosting, 'frozen');
 
     expect(fetchBaseRef(mirror, hosting.origin, frozen, DEST_REF)).toEqual({ sha: frozen, baseRef: frozen });
-    expect(refNames(mirror, 'refs/chora')).toEqual([]);
+    expect(refNames(mirror, 'refs/betty')).toEqual([]);
   });
 });
 
@@ -454,7 +454,7 @@ describe('fetchBaseRef with a branch name', () => {
     expect(resolved(traced)).toEqual({ sha: tip, baseRef: 'develop' });
     expect(traced.fetches).toHaveLength(1);
     expect(traced.fetches[0]).toContain(`+develop:${DEST_REF}`);
-    expect(refNames(mirror, 'refs/chora')).toEqual([]);
+    expect(refNames(mirror, 'refs/betty')).toEqual([]);
     expect(refTarget(mirror, `refs/remotes/${MIRROR_REMOTE}/develop`)).toBeNull();
   });
 
@@ -469,7 +469,7 @@ describe('fetchBaseRef with a branch name', () => {
     const result = fetchBaseRef(mirror, hosting.origin, requested, DEST_REF);
 
     expect(result).toEqual({ sha: tip, baseRef: existing });
-    expect(refNames(mirror, 'refs/chora')).toEqual([]);
+    expect(refNames(mirror, 'refs/betty')).toEqual([]);
   });
 
   it('keeps the requested default branch when it exists', async () => {
@@ -493,7 +493,7 @@ describe('fetchBaseRef with a branch name', () => {
       expect(error.hint).not.toContain('Commit is not in the mirror');
       expect(traced.fetches.every((fetch) => !fetch.includes('refs/remotes'))).toBe(true);
     }
-    expect(refNames(mirror, 'refs/chora')).toEqual([]);
+    expect(refNames(mirror, 'refs/betty')).toEqual([]);
   });
 
   it('gives main and master no fallback when neither exists', async () => {
@@ -561,7 +561,7 @@ describe('start, add-repo and pool fill at a frozen commit', () => {
     const stdout: string[] = [];
     const stderr: string[] = [];
     let exitCode = 0;
-    await runCliEntrypoint(['node', 'chora', ...args], {
+    await runCliEntrypoint(['node', 'betty', ...args], {
       stdout: (value) => stdout.push(value),
       stderr: (value) => stderr.push(value),
       stdin: Readable.from(['']),
@@ -588,7 +588,7 @@ describe('start, add-repo and pool fill at a frozen commit', () => {
     expect(git(['rev-parse', 'HEAD'], worktree).stdout.trim()).toBe(frozen);
     expect(git(['branch', '--show-current'], worktree).stdout.trim()).toBe(repo.task_branch);
     expect(started).toMatchObject({ doctor: { ok: true } });
-    expect(refNames(mirrorPath(root, 'repo-a'), 'refs/chora')).toEqual([]);
+    expect(refNames(mirrorPath(root, 'repo-a'), 'refs/betty')).toEqual([]);
 
     // A resume that has to recreate the checkout resolves the same commit again.
     await fs.rm(worktree, { recursive: true, force: true });
@@ -667,10 +667,10 @@ describe('start, add-repo and pool fill at a frozen commit', () => {
     expect(failed.stdout).toBe('');
     const envelope = JSON.parse(failed.stderr);
     expect(envelope).toMatchObject({ ok: false, command: 'start', error: { code: 'GIT_CACHE_ERROR' } });
-    expect(envelope.error.message).toContain(`fetch ${hosting.origin} +${orphan}:refs/chora/base/`);
+    expect(envelope.error.message).toContain(`fetch ${hosting.origin} +${orphan}:refs/betty/base/`);
     expect(envelope.error.hint).toContain('Commit is not in the mirror after refreshing branches.');
     expect(envelope.error.hint).toMatch(UNADVERTISED);
-    expect(refNames(mirrorPath(root, 'repo-a'), 'refs/chora')).toEqual([]);
+    expect(refNames(mirrorPath(root, 'repo-a'), 'refs/betty')).toEqual([]);
   }, externalTimeout(60_000));
 
   it('lets a pool follow a commit pushed after the mirror was last refreshed', async () => {

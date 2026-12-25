@@ -3,7 +3,7 @@
     "ok": true,
     "command": "hooks inspect",
     "data": {
-      "configPath": "/source/web/.chora/hooks.json",
+      "configPath": "/source/web/.betty/hooks.json",
       "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "hooks": [
         {
@@ -24,7 +24,7 @@
       ],
       "resources": [
         {
-          "path": ".chora/hooks.json",
+          "path": ".betty/hooks.json",
           "bytes": 320,
           "mode": 420
         },

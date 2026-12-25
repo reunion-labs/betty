@@ -66,11 +66,11 @@ function addSubmodule(source: string): void {
 
 beforeEach(async () => {
   useFakeCheckoutProvider();
-  base = await makeTempDir('chora-end-submodules-');
+  base = await makeTempDir('betty-end-submodules-');
   root = path.join(base, 'root');
   sources = path.join(base, 'sources');
-  vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
-  vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
+  vi.stubEnv('BETTY_CONFIG_HOME', path.join(base, 'config'));
+  vi.stubEnv('BETTY_POOL_AUTOFILL', '0');
   await initRoot(root);
   sub = await makeSource('sub');
   appSource = await makeSource('app-source');

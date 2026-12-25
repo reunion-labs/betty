@@ -26,7 +26,7 @@ async function parseOnly(argv: string[]): Promise<unknown> {
   const exit = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => { throw new Error(`exit ${code}`); }) as never);
   const write = vi.spyOn(process.stderr, 'write').mockImplementation((() => true) as never);
   try {
-    return await program.parseAsync(['node', 'chora', ...argv], { from: 'node' }).then(() => null, (error: unknown) => error);
+    return await program.parseAsync(['node', 'betty', ...argv], { from: 'node' }).then(() => null, (error: unknown) => error);
   } finally {
     exit.mockRestore();
     write.mockRestore();
@@ -35,7 +35,7 @@ async function parseOnly(argv: string[]): Promise<unknown> {
 
 /** The commands in backticks of a hint that start with the CLI name, as argument lists. */
 function hintedCommands(hint: string): string[][] {
-  return [...hint.matchAll(/`chora ([^`]+)`/g)].map((match) => match[1]!.split(/\s+/));
+  return [...hint.matchAll(/`betty ([^`]+)`/g)].map((match) => match[1]!.split(/\s+/));
 }
 
 async function sourceFiles(dir: string): Promise<string[]> {
@@ -115,7 +115,7 @@ describe('commands in hints', () => {
   });
 
   it('a doctor whose only failing checks are repairable names the repair of that task, and the commands parse', async () => {
-    const root = await makeTempDir('chora-hints-');
+    const root = await makeTempDir('betty-hints-');
     await initRoot(root);
     const stdout: string[] = [];
     const stderr: string[] = [];
@@ -123,7 +123,7 @@ describe('commands in hints', () => {
       stdout.length = 0;
       stderr.length = 0;
       let exitCode = 0;
-      await runCliEntrypoint(['node', 'chora', '--no-auto-update', '--root', root, '--json', ...args], {
+      await runCliEntrypoint(['node', 'betty', '--no-auto-update', '--root', root, '--json', ...args], {
         stdout: (value) => stdout.push(value), stderr: (value) => stderr.push(value), stdin: Readable.from(['']), setExitCode: (value) => { exitCode = value; }
       });
       return exitCode;
@@ -135,7 +135,7 @@ describe('commands in hints', () => {
     expect(await run('doctor', task)).toBe(1);
     const repairable = JSON.parse(stderr.join('\n')).error;
     expect(repairable.details.summary).toMatchObject({ drift: 0, repairable: 1, error: 0 });
-    expect(repairable.hint).toBe(`Every failing check is repairable: preview with \`chora doctor ${task} --repair --dry-run --json\`, then run \`chora doctor ${task} --repair --execute --json\`.`);
+    expect(repairable.hint).toBe(`Every failing check is repairable: preview with \`betty doctor ${task} --repair --dry-run --json\`, then run \`betty doctor ${task} --repair --execute --json\`.`);
     const commands = hintedCommands(repairable.hint);
     expect(commands).toHaveLength(2);
     for (const argv of commands) expect(await parseOnly(argv)).toBeNull();
@@ -149,9 +149,9 @@ describe('commands in hints', () => {
   });
 
   it('a doctor with only drift says the workspace is usable, drift next to a repair names the repair, and an execute that leaves drift says so too', async () => {
-    const base = await makeTempDir('chora-hints-drift-');
+    const base = await makeTempDir('betty-hints-drift-');
     const root = path.join(base, 'root');
-    vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
+    vi.stubEnv('BETTY_POOL_AUTOFILL', '0');
     await initRoot(root);
     const source = await makeSourceRepo(path.join(base, 'sources'), 'app');
     await writeRegistry(root, { repos: { app: { local_path: source, source_preference: 'local-first', base_ref: 'main', read_only: false } } });
@@ -174,7 +174,7 @@ describe('commands in hints', () => {
     const mixedError = JSON.parse(mixed.stderr).error;
     expect(mixedError.details.summary).toMatchObject({ drift: 1, repairable: 1, error: 0 });
     expect(mixedError.hint).toBe(
-      `The workspace is usable. Fix the repairable checks: preview with \`chora doctor ${task} --repair --dry-run --json\`, then run \`chora doctor ${task} --repair --execute --json\`. The other failing checks are drift (such as uncommitted changes, another branch, a base commit that HEAD no longer contains, or a source checkout whose origin is not the registered remote), which no repair changes; do not discard work to clear them.`
+      `The workspace is usable. Fix the repairable checks: preview with \`betty doctor ${task} --repair --dry-run --json\`, then run \`betty doctor ${task} --repair --execute --json\`. The other failing checks are drift (such as uncommitted changes, another branch, a base commit that HEAD no longer contains, or a source checkout whose origin is not the registered remote), which no repair changes; do not discard work to clear them.`
     );
     const commands = hintedCommands(mixedError.hint);
     expect(commands).toHaveLength(2);
@@ -195,9 +195,9 @@ describe('commands in hints', () => {
     useFakeCheckoutProvider({
       doctorChecks: ({ repoName }) => [{ check: { repo: repoName, check: 'fake-selection' }, ok: selected, failureState: 'repairable', category: 'fake-materialization' }]
     });
-    const base = await makeTempDir('chora-hints-plugin-');
+    const base = await makeTempDir('betty-hints-plugin-');
     const root = path.join(base, 'root');
-    vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
+    vi.stubEnv('BETTY_POOL_AUTOFILL', '0');
     await initRoot(root);
     const source = await makeSourceRepo(path.join(base, 'sources'), 'app');
     const remote = path.join(base, 'sources', 'app.git');

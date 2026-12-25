@@ -105,7 +105,7 @@ describe('manifest header', () => {
 
   it('prints no YAML warning, so a manifest read in full still warns once and one ruled out does not', async () => {
     const text = YAML.stringify(manifest('w1'), { lineWidth: 0 }).replace('workspace_name: null', 'workspace_name: !custom tagged');
-    const taskRoot = await rawTask(path.join(await makeTempDir('chora-header-warn-'), 'tasks'), 'task-warn', text);
+    const taskRoot = await rawTask(path.join(await makeTempDir('betty-header-warn-'), 'tasks'), 'task-warn', text);
     const warn = vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
     try {
       expect(parseManifestHeader(text)).toMatchObject({ id: 'w1', workspace_name: 'tagged' });
@@ -132,7 +132,7 @@ describe('manifest header', () => {
 
 describe('readManifestIf', () => {
   it('skips the full read only when a readable header fails the test', async () => {
-    const tasks = path.join(await makeTempDir('chora-header-'), 'tasks');
+    const tasks = path.join(await makeTempDir('betty-header-'), 'tasks');
     const bad = await rawTask(tasks, 'task-bad', badRepos('b1'));
     await expect(readManifest(bad)).rejects.toMatchObject({ code: 'CONFIG_ERROR' });
     // The header rules it out, so the malformed repos are never read...
@@ -156,7 +156,7 @@ describe('readManifestIf', () => {
 
 describe('identity scans with manifest headers', () => {
   it('resolveTask matches only fully valid manifests and keeps the substring fallback', async () => {
-    const root = await makeTempDir('chora-header-resolve-');
+    const root = await makeTempDir('betty-header-resolve-');
     const tasks = path.join(root, 'tasks');
     const moved = await rawTask(tasks, 'task-moved-1111', reordered('m1'));
     const bad = await rawTask(tasks, 'task-bad-2222', badRepos('b1'));
@@ -169,7 +169,7 @@ describe('identity scans with manifest headers', () => {
   });
 
   it('relation scans count neither a valid task block with invalid repos nor a header-less non-match', async () => {
-    const root = await makeTempDir('chora-header-relations-');
+    const root = await makeTempDir('betty-header-relations-');
     const tasks = path.join(root, 'tasks');
     const parent = path.join(tasks, 'task-a-parent');
     await writeManifest(parent, manifest('p1'));
@@ -184,7 +184,7 @@ describe('identity scans with manifest headers', () => {
   });
 
   it('relation and identity scans find a task whose prompt holds a line separator before repos: or defaults:', async () => {
-    const root = await makeTempDir('chora-header-separator-');
+    const root = await makeTempDir('betty-header-separator-');
     const tasks = path.join(root, 'tasks');
     await writeManifest(path.join(tasks, 'task-par-p1aaaaaa'), manifest('p1aaaaaa', { slug: 'par' }));
     const block = path.join(tasks, 'task-kid-c1bbbbbb');
@@ -199,7 +199,7 @@ describe('identity scans with manifest headers', () => {
   });
 
   it('every id, slug and relation scan rules a non-matching manifest out from its header alone', async () => {
-    const root = await makeTempDir('chora-header-scans-');
+    const root = await makeTempDir('betty-header-scans-');
     const tasks = path.join(root, 'tasks');
     const target = path.join(tasks, 'task-target-t1');
     await writeManifest(target, manifest('t1', { slug: 'target' }));
@@ -223,7 +223,7 @@ describe('identity scans with manifest headers', () => {
   });
 
   it('locate takes the exact directory before reading any manifest and scans the rest by header', async () => {
-    const root = await makeTempDir('chora-header-locate-');
+    const root = await makeTempDir('betty-header-locate-');
     const tasks = path.join(root, 'tasks');
     const exact = path.join(tasks, 'task-exact-aaaa');
     await writeManifest(exact, manifest('aaaa', { slug: 'exact' }));
@@ -245,7 +245,7 @@ describe('manifest runtime schema', () => {
   afterEach(() => resetTestDistribution());
 
   it('is built again whenever the loaded checkout providers change', async () => {
-    const taskRoot = path.join(await makeTempDir('chora-runtime-schema-'), 'tasks', 'task-fake');
+    const taskRoot = path.join(await makeTempDir('betty-runtime-schema-'), 'tasks', 'task-fake');
     const value = manifest('f1');
     value.repos.web = {
       source: { canonical: 'git@example.com:web.git', value: 'git@example.com:web.git', type: 'git_url', preference: 'git-url-first', git_url: 'git@example.com:web.git', local_path: null },

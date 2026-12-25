@@ -77,7 +77,7 @@ describe('materialization and worktree boundaries', () => {
   });
 
   it('adds an existing mirror branch without resetting it', async () => {
-    const root = await makeTempDir('chora-worktree-existing-branch-');
+    const root = await makeTempDir('betty-worktree-existing-branch-');
     const source = path.join(root, 'source');
     const mirror = path.join(root, 'mirror.git');
     const repoPath = path.join(root, 'task-repo');

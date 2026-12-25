@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Chora gc result data",
+  "title": "Betty gc result data",
   "description": "`gc` removes the `*.terminating-*` sentinels under `tasks/` and `archive/` and lists what it removed, except the archive staging directories whose task is locked by a live process and, without `--delete-protected`, those that still hold protected files: it lists those in `skipped`. `gc --dry-run` removes nothing and lists every sentinel, saying for each archive staging directory whether it still holds protected files, whether its task is locked by a live process, and why `gc` with the same `--delete-protected` would leave it.",
   "oneOf": [
     {

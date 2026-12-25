@@ -10,7 +10,7 @@
 ## Checklist
 
 - [ ] `CHANGELOG.md` updated under `## Unreleased` (or the change is internal only)
-- [ ] `docs/cli-contract.md`, `docs/json-schemas/` and `skills/chora/` updated for behaviour changes
+- [ ] `docs/cli-contract.md`, `docs/json-schemas/` and `skills/betty/` updated for behaviour changes
 - [ ] Existing flags, JSON shapes and stored data stay compatible, or the break is explained below
 - [ ] Any new `c8 ignore` has an inline comment and a justification below
 

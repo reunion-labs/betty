@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ChoraBusinessListCommandResult",
+  "title": "BettyBusinessListCommandResult",
   "description": "Business listings describe registered checkout selections; they do not report Hook execution or dependency readiness.",
   "type": "object",
   "required": ["ok", "command", "data"],

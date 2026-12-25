@@ -20,12 +20,12 @@ let origin = '';
 let local = '';
 
 beforeEach(async () => {
-  base = await makeTempDir('chora-cache-source-');
+  base = await makeTempDir('betty-cache-source-');
   root = path.join(base, 'root');
   origin = path.join(base, 'origin.git');
   local = path.join(base, 'sources', 'repo-a');
-  vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
-  vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
+  vi.stubEnv('BETTY_CONFIG_HOME', path.join(base, 'config'));
+  vi.stubEnv('BETTY_POOL_AUTOFILL', '0');
   await initRoot(root);
   const author = path.join(base, 'author');
   git(['init', '-q', '--bare', '-b', 'main', origin]);
@@ -61,7 +61,7 @@ async function commitToLocal(file: string, clone = local): Promise<string> {
 
 const start = async (slug: string) => (await startTask(root, slug, ['repo-a'], {}, { deps: 'off', refreshLocal: false })).taskRoot as string;
 const recordedSource = async (taskRoot: string) => (await readManifest(taskRoot)).repos['repo-a'].source;
-const mirrorRemoteUrl = () => git(['--git-dir', mirrorPath(root, 'repo-a'), 'remote', 'get-url', 'chora-source']).stdout.trim();
+const mirrorRemoteUrl = () => git(['--git-dir', mirrorPath(root, 'repo-a'), 'remote', 'get-url', 'betty-source']).stdout.trim();
 const mirrorHasCommit = (sha: string) => git(['--git-dir', mirrorPath(root, 'repo-a'), 'cat-file', '-e', `${sha}^{commit}`], undefined, true).status === 0;
 
 describe('a local-first repo whose source flips between its local clone and its git_url', () => {

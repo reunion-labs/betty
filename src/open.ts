@@ -102,7 +102,7 @@ export interface SpawnOutcome {
 
 export type SpawnDetached = (executable: string, args: string[], cwd: string | null) => Promise<SpawnOutcome>;
 
-// Launch the terminal in a detached background process so `chora open`
+// Launch the terminal in a detached background process so `betty open`
 // returns immediately and the terminal outlives the CLI. Stdio is discarded. We
 // wait for the child's first lifecycle event: a `spawn` confirms the OS started
 // the process; an `error` (e.g. ENOENT/EACCES) rejects so the caller does not

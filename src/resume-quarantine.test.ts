@@ -40,9 +40,9 @@ let root = '';
 let taskRoot = '';
 
 beforeEach(async () => {
-  base = await makeTempDir('chora-quarantine-report-');
+  base = await makeTempDir('betty-quarantine-report-');
   root = path.join(base, 'root');
-  vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
+  vi.stubEnv('BETTY_CONFIG_HOME', path.join(base, 'config'));
   for (const name of ['one', 'two', 'three']) {
     const dir = path.join(base, 'sources', name);
     await fs.mkdir(dir, { recursive: true });
@@ -198,8 +198,8 @@ it('refuses to quarantine a worktree that holds submodule repositories instead o
     message: 'Cannot move the checkout of one into quarantine/: Git cannot move a worktree that holds submodule repositories.',
     details: { repo: 'one', path: one, reason: 'submodules-initialized', modules, submodules: [expect.stringMatching(/^ [0-9a-f]{40} vendor\/lib/)], gitlinks: ['vendor/lib'], taskRoot }
   });
-  expect(error.hint).toContain(`\`chora doctor ${task} --json\``);
-  expect(error.hint).toContain(`\`chora doctor ${task} --repair --execute --json\``);
+  expect(error.hint).toContain(`\`betty doctor ${task} --json\``);
+  expect(error.hint).toContain(`\`betty doctor ${task} --repair --execute --json\``);
   expect(error.hint).toContain(`\`git submodule deinit --all --force\` in ${one} for those that .gitmodules registers and delete ${modules}`);
   expect(error.details).not.toHaveProperty('quarantined');
   // Nothing moved and nothing stays locked; the checkout keeps its task branch and its submodule.
@@ -247,7 +247,7 @@ it('moves a checkout into quarantine under a worktree lock, so a prune of the mi
 
   const resumed = await startTask(root, 'report', ['one', 'two', 'three'], {}, { refreshLocal: false });
   const [moved] = resumed.quarantined as Array<{ path: string }>;
-  expect(await fs.readFile(seen, 'utf8')).toMatch(new RegExp(`locked chora quarantine one pid ${process.pid} at \\d+`));
+  expect(await fs.readFile(seen, 'utf8')).toMatch(new RegExp(`locked betty quarantine one pid ${process.pid} at \\d+`));
   // The quarantined checkout is still a worktree of the mirror, with its HEAD and files, and no lock is left.
   expect(git(['status', '--porcelain'], moved.path).stdout).toBe('?? work.txt\n');
   expect(git(['--git-dir', manifest.repos.one.cache, 'worktree', 'list', '--porcelain']).stdout).not.toContain('locked');
@@ -329,7 +329,7 @@ async function killInsideMove(repo: string, copyName: string): Promise<{ checkou
   const manifest = await readManifest(taskRoot);
   const checkout = path.join(taskRoot, manifest.repos[repo].path);
   const copy = path.join(taskRoot, 'quarantine', copyName);
-  git(['--git-dir', manifest.repos[repo].cache, 'worktree', 'lock', '--reason', `chora quarantine ${repo} pid 999999999 at ${Date.now()}`, checkout]);
+  git(['--git-dir', manifest.repos[repo].cache, 'worktree', 'lock', '--reason', `betty quarantine ${repo} pid 999999999 at ${Date.now()}`, checkout]);
   await fs.rename(checkout, copy);
   return { checkout, copy };
 }
@@ -357,7 +357,7 @@ it('a resume killed inside the quarantine move does not keep every later resume 
   await fs.copyFile(path.join(taskRoot, manifest.repos.one.path, '.git'), path.join(orphan, '.git'));
   const other = path.join(await fs.realpath(base), 'other-task-checkout');
   git(['--git-dir', mirror, 'worktree', 'add', '-q', '--detach', other]);
-  git(['--git-dir', mirror, 'worktree', 'lock', '--reason', 'chora quarantine one pid 1 at 1', other]);
+  git(['--git-dir', mirror, 'worktree', 'lock', '--reason', 'betty quarantine one pid 1 at 1', other]);
   const { checkout, copy } = await killInsideMove('one', 'one-1-deadbeef');
   const realCopy = await fs.realpath(copy);
 
@@ -371,7 +371,7 @@ it('a resume killed inside the quarantine move does not keep every later resume 
   expect(lockOf(mirror, realCopy)).toBeNull();
   expect(branchOf(checkout)).toBe(manifest.repos.one.task_branch);
   // The other task's lock is left alone, and so are the older copies.
-  expect(lockOf(mirror, other)).toBe('chora quarantine one pid 1 at 1');
+  expect(lockOf(mirror, other)).toBe('betty quarantine one pid 1 at 1');
   expect(await fs.readdir(plain)).toEqual([]);
 });
 
@@ -419,7 +419,7 @@ it('a resume killed inside the quarantine move finishes it when the records are 
   await writeManifest(taskRoot, manifest);
   await fs.writeFile(path.join(deep, 'work.txt'), 'kept');
   const copy = path.join(taskRoot, 'quarantine', 'one-1-deadbeef');
-  git(['--git-dir', mirror, 'worktree', 'lock', '--reason', `chora quarantine one pid 999999999 at ${Date.now()}`, deep]);
+  git(['--git-dir', mirror, 'worktree', 'lock', '--reason', `betty quarantine one pid 999999999 at ${Date.now()}`, deep]);
   await fs.rename(deep, copy);
   // Relative records as Git 2.48 wrote them for the checkout at its old place.
   const admin = await fs.realpath(/^gitdir: (.*)$/m.exec(await fs.readFile(path.join(copy, '.git'), 'utf8'))![1]!);
@@ -437,7 +437,7 @@ it('a resume killed after the quarantine move and before its unlock finishes it 
   const manifest = await readManifest(taskRoot);
   const checkout = path.join(taskRoot, manifest.repos.one.path);
   const moved = path.join(taskRoot, 'quarantine', 'one-2-cafebabe');
-  git(['--git-dir', manifest.repos.one.cache, 'worktree', 'lock', '--reason', `chora quarantine one pid 999999999 at ${Date.now()}`, checkout]);
+  git(['--git-dir', manifest.repos.one.cache, 'worktree', 'lock', '--reason', `betty quarantine one pid 999999999 at ${Date.now()}`, checkout]);
   git(['--git-dir', manifest.repos.one.cache, 'worktree', 'move', '-f', '-f', checkout, moved]);
   await relativeRecords(moved, moved);
 
@@ -457,7 +457,7 @@ it('a resume killed after the quarantine move and before its unlock finishes the
   for (const [repo, name] of [['one', 'one-2-cafebabe'], ['two', 'two-3-0badf00d']]) {
     const checkout = path.join(taskRoot, manifest.repos[repo].path);
     moved[repo] = path.join(taskRoot, 'quarantine', name);
-    git(['--git-dir', manifest.repos[repo].cache, 'worktree', 'lock', '--reason', `chora quarantine ${repo} pid 999999999 at ${Date.now()}`, checkout]);
+    git(['--git-dir', manifest.repos[repo].cache, 'worktree', 'lock', '--reason', `betty quarantine ${repo} pid 999999999 at ${Date.now()}`, checkout]);
     git(['--git-dir', manifest.repos[repo].cache, 'worktree', 'move', '-f', '-f', checkout, moved[repo]]);
   }
   git(['branch', '-m', 'quarantine/report/two/3-0badf00d'], moved.two);
@@ -497,7 +497,7 @@ it('gives a quarantined checkout its quarantine branch before it unlocks it, so 
   const [moved] = resumed.quarantined as Array<{ path: string; quarantineBranch: string }>;
   expect(moved.quarantineBranch).toMatch(/^quarantine\/report\/one\//);
   const copy = await fs.realpath(moved.path);
-  expect(lockIn(await fs.readFile(seen, 'utf8'), copy)).toMatch(new RegExp(`^chora quarantine one pid ${process.pid} at \\d+$`));
+  expect(lockIn(await fs.readFile(seen, 'utf8'), copy)).toMatch(new RegExp(`^betty quarantine one pid ${process.pid} at \\d+$`));
   expect(lockOf(manifest.repos.one.cache, copy)).toBeNull();
 });
 
@@ -523,7 +523,7 @@ it('a resume killed after the quarantine move and before the branch rename whose
   const foreign = path.join(taskRoot, 'quarantine', 'one-1-0000000b');
   git(['--git-dir', mirror, 'worktree', 'add', '-q', '--detach', foreign]);
   git(['--git-dir', mirror, 'worktree', 'lock', '--reason', 'kept by hand', foreign]);
-  git(['--git-dir', mirror, 'worktree', 'lock', '--reason', `chora quarantine one pid 999999999 at ${Date.now()}`, checkout]);
+  git(['--git-dir', mirror, 'worktree', 'lock', '--reason', `betty quarantine one pid 999999999 at ${Date.now()}`, checkout]);
   git(['--git-dir', mirror, 'worktree', 'move', '-f', '-f', checkout, copy]);
   // The moved copy still has the task branch, and its record holds it after the user empties quarantine/.
   expect(branchOf(copy)).toBe(manifest.repos.one.task_branch);

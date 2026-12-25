@@ -11,7 +11,7 @@ let root: string;
 let tasks: string;
 
 beforeEach(async () => {
-  base = await makeTempDir('chora-relations-');
+  base = await makeTempDir('betty-relations-');
   root = path.join(base, 'root');
   tasks = path.join(root, 'tasks');
 });

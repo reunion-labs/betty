@@ -38,7 +38,7 @@ describe('skill helpers', () => {
     await fs.mkdir(path.join(dir, 'skills', skillName()), { recursive: true });
     await fs.writeFile(path.join(dir, 'skills', skillName(), 'SKILL.md'), '# skill\n');
     const packageJsonPath = await writePackageJson(dir, {
-      name: '@reunion-labs/chora'
+      name: '@reunion-labs/betty'
     });
 
     expect(resolveSource(' explicit-source ', packageJsonPath)).toBe('explicit-source');
@@ -78,7 +78,7 @@ describe('skill helpers', () => {
 
   it('throws when the bundled source is missing and no source argument is provided', async () => {
     const dir = await makeTempDir('agent-skill-pkg-');
-    const packageJsonPath = await writePackageJson(dir, { name: '@reunion-labs/chora' });
+    const packageJsonPath = await writePackageJson(dir, { name: '@reunion-labs/betty' });
 
     expect(() => resolveSource(undefined, packageJsonPath)).toThrow(CliError);
     try {
@@ -91,7 +91,7 @@ describe('skill helpers', () => {
   it('builds install command and supports dry-run', async () => {
     expect(
       buildInstallCommand({
-        source: '/pkg/skills/chora',
+        source: '/pkg/skills/betty',
         skill: skillName(),
         skillsCliPath: '/pkg/node_modules/skills/bin/cli.mjs',
         nodePath: '/node'
@@ -100,7 +100,7 @@ describe('skill helpers', () => {
       '/node',
       '/pkg/node_modules/skills/bin/cli.mjs',
       'add',
-      '/pkg/skills/chora',
+      '/pkg/skills/betty',
       '--skill',
       skillName(),
       '--agent',
@@ -110,7 +110,7 @@ describe('skill helpers', () => {
     ]);
     expect(
       buildInstallCommand({
-        source: '/pkg/skills/chora',
+        source: '/pkg/skills/betty',
         skill: 'custom',
         agents: ['codex'],
         scope: 'project',
@@ -121,7 +121,7 @@ describe('skill helpers', () => {
       '/node',
       '/pkg/node_modules/skills/bin/cli.mjs',
       'add',
-      '/pkg/skills/chora',
+      '/pkg/skills/betty',
       '--skill',
       'custom',
       '--agent',
@@ -130,13 +130,13 @@ describe('skill helpers', () => {
     ]);
 
     const result = await installSkill({
-      source: '/pkg/skills/chora',
+      source: '/pkg/skills/betty',
       dryRun: true
     });
     expect(result).toMatchObject({
       dryRun: true,
       installed: false,
-      source: '/pkg/skills/chora',
+      source: '/pkg/skills/betty',
       skill: skillName()
     });
   });
@@ -144,7 +144,7 @@ describe('skill helpers', () => {
   it('installs through the skills CLI and surfaces failures', async () => {
     let installOptions: shell.RunOptions | undefined;
     const success = await installSkill({
-      source: '/pkg/skills/chora',
+      source: '/pkg/skills/betty',
       timeoutMs: 4242,
       run: (_command, _args, options) => {
         installOptions = options;
@@ -156,7 +156,7 @@ describe('skill helpers', () => {
 
     await expect(
       installSkill({
-        source: '/pkg/skills/chora',
+        source: '/pkg/skills/betty',
         run: () => ({ stdout: '', stderr: 'auth required', status: 1 })
       })
     ).rejects.toMatchObject({ code: 'VALIDATION_ERROR', exitCode: 1 });
@@ -190,7 +190,7 @@ describe('skill helpers', () => {
   it('builds the update command and supports dry-run with the default skill name', async () => {
     expect(
       buildUpdateCommand({
-        source: '/pkg/skills/chora',
+        source: '/pkg/skills/betty',
         skill: skillName(),
         agents: [...DEFAULT_SKILL_AGENTS],
         skillsCliPath: '/pkg/node_modules/skills/bin/cli.mjs',
@@ -200,7 +200,7 @@ describe('skill helpers', () => {
       '/node',
       '/pkg/node_modules/skills/bin/cli.mjs',
       'add',
-      '/pkg/skills/chora',
+      '/pkg/skills/betty',
       '--skill',
       skillName(),
       '--agent',
@@ -432,8 +432,8 @@ describe('skill helpers', () => {
       captured = error as CliError;
     }
     expect(captured).toMatchObject({ code: 'VALIDATION_ERROR', exitCode: 1 });
-    expect(captured?.hint).toContain('chora skill install <source>');
-    expect(captured?.hint).toContain('chora skill update`');
+    expect(captured?.hint).toContain('betty skill install <source>');
+    expect(captured?.hint).toContain('betty skill update`');
     expect(captured?.hint).not.toContain('--skill');
   });
 
@@ -549,7 +549,7 @@ describe('skill helpers', () => {
       });
     } catch (error) {
       expect(error).toMatchObject({ code: 'VALIDATION_ERROR', exitCode: 1 });
-      expect((error as CliError).hint).toContain('chora skill update other-skill --project');
+      expect((error as CliError).hint).toContain('betty skill update other-skill --project');
       return;
     } finally {
       process.chdir(originalCwd);
@@ -722,14 +722,14 @@ describe('skill helpers', () => {
       vi.unstubAllEnvs();
     }
     expect(captured?.hint).toContain('--skill other-skill');
-    expect(captured?.hint).toContain('chora skill update other-skill');
+    expect(captured?.hint).toContain('betty skill update other-skill');
   });
 
   it('tailors the install failure hint to a named skill', async () => {
     let captured: CliError | undefined;
     try {
       await installSkill({
-        source: '/pkg/skills/chora',
+        source: '/pkg/skills/betty',
         skill: 'other-skill',
         run: () => ({ stdout: '', stderr: 'boom', status: 1 })
       });
@@ -767,7 +767,7 @@ describe('skill helpers', () => {
   it('rejects an empty explicit agent list', () => {
     expect(() =>
       buildInstallCommand({
-        source: '/pkg/skills/chora',
+        source: '/pkg/skills/betty',
         skill: skillName(),
         agents: ['   '],
         skillsCliPath: '/pkg/node_modules/skills/bin/cli.mjs',
@@ -800,10 +800,10 @@ describe('sync-skill-version script', () => {
     await fs.mkdir(path.join(root, 'scripts'));
     await fs.copyFile(syncSkillVersionScript, path.join(root, 'scripts', 'sync-skill-version.mjs'));
     await fs.symlink(path.join(repoRoot, 'node_modules'), path.join(root, 'node_modules'), 'dir');
-    await writePackageJson(root, { version: '9.8.7', bin: { 'chora': 'dist/launcher.js' } });
-    const file = path.join(root, 'skills/chora/SKILL.md');
+    await writePackageJson(root, { version: '9.8.7', bin: { 'betty': 'dist/launcher.js' } });
+    const file = path.join(root, 'skills/betty/SKILL.md');
     await fs.mkdir(path.dirname(file), { recursive: true });
-    const before = `---\nname: chora\ndescription: A fixture skill with enough descriptive content.\nmetadata:\n  version: "1.2.3"\n---\n\n# Preserved body\n`;
+    const before = `---\nname: betty\ndescription: A fixture skill with enough descriptive content.\nmetadata:\n  version: "1.2.3"\n---\n\n# Preserved body\n`;
     await fs.writeFile(file, before);
     const result = spawnSync(process.execPath, [path.join(root, 'scripts', 'sync-skill-version.mjs'), ...(mode === 'apply' ? [] : [mode])], { cwd: root, encoding: 'utf8' });
     expect(result.status).toBe(mode === '--check' ? 1 : 0);
@@ -988,7 +988,7 @@ describe('validate-skill metadata.version check', () => {
 
   async function setupSkillDir(frontmatter: string) {
     const dir = await makeTempDir('agent-skill-validate-');
-    const skillDir = path.join(dir, 'chora');
+    const skillDir = path.join(dir, 'betty');
     await fs.mkdir(path.join(skillDir, 'agents'), { recursive: true });
     await fs.writeFile(
       path.join(skillDir, 'SKILL.md'),
@@ -997,15 +997,15 @@ describe('validate-skill metadata.version check', () => {
     await fs.writeFile(
       path.join(skillDir, 'agents', 'openai.yaml'),
       'interface:\n  display_name: Example\n  short_description: ' +
-        'An example skill that mentions $chora in its prompt for validation.\n' +
-        '  default_prompt: |\n    Hello $chora.\n'
+        'An example skill that mentions $betty in its prompt for validation.\n' +
+        '  default_prompt: |\n    Hello $betty.\n'
     );
     return skillDir;
   }
 
   it('fails when metadata is missing', async () => {
     const skillDir = await setupSkillDir(
-      'name: chora\ndescription: An example skill description that is long enough to pass validation.'
+      'name: betty\ndescription: An example skill description that is long enough to pass validation.'
     );
     const result = runValidate(skillDir);
     expect(result.status).toBe(1);
@@ -1014,7 +1014,7 @@ describe('validate-skill metadata.version check', () => {
 
   it('fails when metadata.version mismatches package.json', async () => {
     const skillDir = await setupSkillDir(
-      'name: chora\ndescription: An example skill description that is long enough to pass validation.\nmetadata:\n  version: "0.0.0"'
+      'name: betty\ndescription: An example skill description that is long enough to pass validation.\nmetadata:\n  version: "0.0.0"'
     );
     const result = runValidate(skillDir);
     expect(result.status).toBe(1);
@@ -1023,7 +1023,7 @@ describe('validate-skill metadata.version check', () => {
 
   it('fails when frontmatter contains an unexpected key', async () => {
     const skillDir = await setupSkillDir(
-      'name: chora\ndescription: An example skill description that is long enough to pass validation.\nmetadata:\n  version: "0.6.1"\nextra: nope'
+      'name: betty\ndescription: An example skill description that is long enough to pass validation.\nmetadata:\n  version: "0.6.1"\nextra: nope'
     );
     const result = runValidate(skillDir);
     expect(result.status).toBe(1);
@@ -1032,7 +1032,7 @@ describe('validate-skill metadata.version check', () => {
 
   it('fails when metadata.version is not a string', async () => {
     const skillDir = await setupSkillDir(
-      'name: chora\ndescription: An example skill description that is long enough to pass validation.\nmetadata:\n  version: 123'
+      'name: betty\ndescription: An example skill description that is long enough to pass validation.\nmetadata:\n  version: 123'
     );
     const result = runValidate(skillDir);
     expect(result.status).toBe(1);
@@ -1041,7 +1041,7 @@ describe('validate-skill metadata.version check', () => {
 
   it('fails when metadata is not a mapping', async () => {
     const skillDir = await setupSkillDir(
-      'name: chora\ndescription: An example skill description that is long enough to pass validation.\nmetadata: just-a-string'
+      'name: betty\ndescription: An example skill description that is long enough to pass validation.\nmetadata: just-a-string'
     );
     const result = runValidate(skillDir);
     expect(result.status).toBe(1);

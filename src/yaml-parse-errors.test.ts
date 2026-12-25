@@ -14,7 +14,7 @@ import { makeTempDir, removeTemporaries, rootPaths, runCli } from './testing/ind
 let root = '';
 
 beforeEach(async () => {
-  root = await makeTempDir('chora-yaml-errors-');
+  root = await makeTempDir('betty-yaml-errors-');
   await fs.mkdir(rootPaths(root).configDir, { recursive: true });
 });
 

@@ -11,7 +11,7 @@ import { makeTempDir } from './testing/index.js';
 
 // The default name with an earlier name still read, and a distribution's own identity: another name, no legacy names,
 // product-named launch.yaml keys.
-const WITH_LEGACY: ProductIdentity = { name: 'chora', displayName: 'Chora', packageName: '@reunion-labs/chora', legacyNames: ['old-tool'] };
+const WITH_LEGACY: ProductIdentity = { name: 'betty', displayName: 'Betty', packageName: '@reunion-labs/betty', legacyNames: ['old-tool'] };
 const OTHER_IDENTITY: ProductIdentity = { name: 'old-tool', displayName: 'Old Tool', packageName: '@acme/old-tool', legacyNames: [], remoteKeyPrefix: 'old_tool' };
 const temporaries: string[] = [];
 async function temp(): Promise<string> {
@@ -42,11 +42,11 @@ describe('user config directory with a legacy name', () => {
     ];
     for (const { platform, env, base } of cases) {
       const input = { platform, homedir: home, env };
-      expect(userConfigDir(input)).toBe(path.join(base, 'chora'));
+      expect(userConfigDir(input)).toBe(path.join(base, 'betty'));
       await fs.mkdir(path.join(base, 'old-tool'), { recursive: true });
       expect(userConfigDir(input)).toBe(path.join(base, 'old-tool'));
-      await fs.mkdir(path.join(base, 'chora'), { recursive: true });
-      expect(userConfigDir(input)).toBe(path.join(base, 'chora'));
+      await fs.mkdir(path.join(base, 'betty'), { recursive: true });
+      expect(userConfigDir(input)).toBe(path.join(base, 'betty'));
     }
   });
 
@@ -63,7 +63,7 @@ describe('user config directory with a legacy name', () => {
   it.skipIf(process.platform !== 'linux')('reads agent-runners.json from the legacy directory too', async () => {
     const config = await temp();
     vi.stubEnv('XDG_CONFIG_HOME', config);
-    vi.stubEnv('CHORA_CONFIG_HOME', '');
+    vi.stubEnv('BETTY_CONFIG_HOME', '');
     vi.stubEnv('OLD_TOOL_CONFIG_HOME', '');
     await fs.mkdir(path.join(config, 'old-tool'));
     const file = path.join(config, 'old-tool', 'agent-runners.json');
@@ -75,7 +75,7 @@ describe('user config directory with a legacy name', () => {
     const home = await temp();
     const input = (env: NodeJS.ProcessEnv) => ({ platform: 'linux' as const, homedir: home, env });
     expect(userConfigDir(input({ OLD_TOOL_CONFIG_HOME: '/legacy/home' }))).toBe('/legacy/home');
-    expect(userConfigDir(input({ OLD_TOOL_CONFIG_HOME: '/legacy/home', CHORA_CONFIG_HOME: '/new/home' }))).toBe('/new/home');
+    expect(userConfigDir(input({ OLD_TOOL_CONFIG_HOME: '/legacy/home', BETTY_CONFIG_HOME: '/new/home' }))).toBe('/new/home');
   });
 });
 
@@ -98,7 +98,7 @@ describe('launch.yaml v2 remote target keys', () => {
     });
 
     it('defaults the executable to the running CLI name', async () => {
-      expect(await target(remote({ task_root: '/srv/tasks' }))).toMatchObject({ executable: 'chora' });
+      expect(await target(remote({ task_root: '/srv/tasks' }))).toMatchObject({ executable: 'betty' });
     });
 
     it('requires a root, validates it and knows no product-named key', async () => {

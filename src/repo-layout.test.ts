@@ -31,7 +31,7 @@ async function makeSourceRepo(parent: string, name: string, origin?: string): Pr
   await fs.writeFile(path.join(repo, 'README.md'), `# ${name}\n`);
   git(['init', '-b', 'main'], repo);
   git(['config', 'user.email', 'test@example.local'], repo);
-  git(['config', 'user.name', 'Chora Repo Layout Test'], repo);
+  git(['config', 'user.name', 'Betty Repo Layout Test'], repo);
   git(['add', '.'], repo);
   git(['commit', '-m', 'init'], repo);
   if (origin) {
@@ -50,7 +50,7 @@ async function makeBehindTrackedSource(
   const source = path.join(parent, name);
   git(['clone', upstream, source]);
   git(['config', 'user.email', 'test@example.local'], source);
-  git(['config', 'user.name', 'Chora Repo Layout Test'], source);
+  git(['config', 'user.name', 'Betty Repo Layout Test'], source);
   await fs.writeFile(path.join(source, 'README.md'), `# ${name}\n`);
   git(['add', '.'], source);
   git(['commit', '-m', 'init'], source);
@@ -63,7 +63,7 @@ async function makeBehindTrackedSource(
   const sidecar = path.join(parent, `${name}-sidecar`);
   git(['clone', upstream, sidecar]);
   git(['config', 'user.email', 'test@example.local'], sidecar);
-  git(['config', 'user.name', 'Chora Repo Layout Sidecar'], sidecar);
+  git(['config', 'user.name', 'Betty Repo Layout Sidecar'], sidecar);
   await fs.writeFile(path.join(sidecar, 'upstream.txt'), 'upstream advance\n');
   git(['add', '.'], sidecar);
   git(['commit', '-m', 'upstream advance'], sidecar);
@@ -124,7 +124,7 @@ describe('repository task path derivation', () => {
   });
 
   it('discovers a remote from local_path when git_url is not registered', async () => {
-    const sources = await makeTempDir('chora-repo-layout-origin-');
+    const sources = await makeTempDir('betty-repo-layout-origin-');
     const source = await makeSourceRepo(
       sources,
       'service',
@@ -137,7 +137,7 @@ describe('repository task path derivation', () => {
   });
 
   it('falls back to the registry name for no-origin, local, file, and unsafe local origins', async () => {
-    const sources = await makeTempDir('chora-repo-layout-fallback-');
+    const sources = await makeTempDir('betty-repo-layout-fallback-');
     const cases = [
       ['no-origin', undefined],
       ['local-origin', path.join(sources, 'upstream.git')],
@@ -239,7 +239,7 @@ describe('repository task path derivation', () => {
 
 describe('nested manifest repository paths', () => {
   it('accepts safe nested paths, resolves them, and renders them into the workspace', async () => {
-    const root = await makeTempDir('chora-nested-manifest-');
+    const root = await makeTempDir('betty-nested-manifest-');
     const taskRoot = path.join(root, 'task-layout');
     const manifest = manifestForPaths({
       'repo-a': 'repos/division/platform/repo-a',
@@ -284,7 +284,7 @@ describe('nested manifest repository paths', () => {
     ['intermediate trailing dot', 'repos/division./repo-a'],
     ['terminal trailing dot', 'repos/division/repo-a.']
   ])('rejects %s in manifest and direct path resolution', async (_label, repoPath) => {
-    const root = await makeTempDir('chora-unsafe-manifest-');
+    const root = await makeTempDir('betty-unsafe-manifest-');
     const taskRoot = path.join(root, 'task-layout');
     const manifest = manifestForPaths({ 'repo-a': repoPath });
 
@@ -304,7 +304,7 @@ describe('nested manifest repository paths', () => {
     ['parent before child', { 'repo-a': 'repos/division/platform', 'repo-b': 'repos/division/platform/service' }],
     ['child before parent', { 'repo-a': 'repos/division/platform/service', 'repo-b': 'repos/division/platform' }]
   ])('rejects %s', async (_label, paths) => {
-    const root = await makeTempDir('chora-overlap-manifest-');
+    const root = await makeTempDir('betty-overlap-manifest-');
     const taskRoot = path.join(root, 'task-layout');
 
     await expect(writeManifest(taskRoot, manifestForPaths(paths))).rejects.toMatchObject({
@@ -315,7 +315,7 @@ describe('nested manifest repository paths', () => {
   });
 
   it('keeps existing case-only path differences readable for compatibility', async () => {
-    const root = await makeTempDir('chora-case-compatible-manifest-');
+    const root = await makeTempDir('betty-case-compatible-manifest-');
     const taskRoot = path.join(root, 'task-layout');
     const manifest = manifestForPaths({
       'repo-a': 'repos/Division/Platform/Service',
@@ -331,7 +331,7 @@ describe('nested manifest repository paths', () => {
     ['case-only parent before child', ['repos/Division/Platform', 'repos/division/platform/service']],
     ['case-only child before parent', ['repos/division/platform/service', 'repos/Division/Platform']]
   ])('rejects readable legacy %s when paths are used at runtime', (_label, repoPaths) => {
-    const taskRoot = path.join(os.tmpdir(), 'chora-case-runtime');
+    const taskRoot = path.join(os.tmpdir(), 'betty-case-runtime');
 
     expect(() => assertRepoPathsUsable(taskRoot, repoPaths)).toThrowError(
       expect.objectContaining({
@@ -343,7 +343,7 @@ describe('nested manifest repository paths', () => {
   });
 
   it('rejects a pre-existing symbolic-link ancestor during path resolution', async () => {
-    const root = await makeTempDir('chora-symlink-path-');
+    const root = await makeTempDir('betty-symlink-path-');
     const taskRoot = path.join(root, 'task-layout');
     const outside = path.join(root, 'outside');
     const linkedSegment = path.join(taskRoot, 'repos', 'division');
@@ -361,7 +361,7 @@ describe('nested manifest repository paths', () => {
   });
 
   it('detects a file replacement while creating nested repo parent directories', async () => {
-    const root = await makeTempDir('chora-file-path-');
+    const root = await makeTempDir('betty-file-path-');
     const taskRoot = path.join(root, 'task-layout');
     const fileSegment = path.join(taskRoot, 'repos', 'division');
     await fs.mkdir(path.dirname(fileSegment), { recursive: true });
@@ -404,8 +404,8 @@ describe('nested manifest repository paths', () => {
 
 describe('nested repository path lifecycle', () => {
   it('uses manifest paths across start, add-repo, status, doctor, workspace generation, and end', async () => {
-    const root = await makeTempDir('chora-nested-lifecycle-');
-    const sources = await makeTempDir('chora-nested-sources-');
+    const root = await makeTempDir('betty-nested-lifecycle-');
+    const sources = await makeTempDir('betty-nested-sources-');
     await initRoot(root);
 
     const sourceSpecs = {
@@ -513,8 +513,8 @@ describe('nested repository path lifecycle', () => {
   });
 
   it('rejects colliding remote layouts independently of selection order', async () => {
-    const root = await makeTempDir('chora-layout-planner-');
-    const sources = await makeTempDir('chora-layout-planner-sources-');
+    const root = await makeTempDir('betty-layout-planner-');
+    const sources = await makeTempDir('betty-layout-planner-sources-');
     await initRoot(root);
 
     const alpha = await makeSourceRepo(sources, 'alpha-source', 'git@example.test:org/team.git');
@@ -578,8 +578,8 @@ describe('nested repository path lifecycle', () => {
   }, externalTimeout(60_000));
 
   it('rejects readable legacy case aliases before lifecycle or Hook repo access', async () => {
-    const root = await makeTempDir('chora-case-runtime-');
-    const sources = await makeTempDir('chora-case-runtime-sources-');
+    const root = await makeTempDir('betty-case-runtime-');
+    const sources = await makeTempDir('betty-case-runtime-sources-');
     await initRoot(root);
 
     const first = await makeBehindTrackedSource(
@@ -663,8 +663,8 @@ describe('nested repository path lifecycle', () => {
   }, externalTimeout(60_000));
 
   it('rejects an identity-invalid add-repo name before parent, refresh, manifest, mirror, or checkout mutations', async () => {
-    const root = await makeTempDir('chora-invalid-repo-name-');
-    const sources = await makeTempDir('chora-invalid-repo-name-sources-');
+    const root = await makeTempDir('betty-invalid-repo-name-');
+    const sources = await makeTempDir('betty-invalid-repo-name-sources-');
     await initRoot(root);
 
     const base = await makeSourceRepo(sources, 'valid-base');
@@ -714,8 +714,8 @@ describe('nested repository path lifecycle', () => {
   });
 
   it('rejects a symlinked add-repo path before refresh, manifest, mirror, or source checkout mutations', async () => {
-    const root = await makeTempDir('chora-symlink-preflight-');
-    const sources = await makeTempDir('chora-symlink-preflight-sources-');
+    const root = await makeTempDir('betty-symlink-preflight-');
+    const sources = await makeTempDir('betty-symlink-preflight-sources-');
     await initRoot(root);
 
     const base = await makeSourceRepo(sources, 'base');
@@ -774,8 +774,8 @@ describe('nested repository path lifecycle', () => {
   });
 
   it('detects a symlink replacement while creating repo parents before mirror or checkout side effects', async () => {
-    const root = await makeTempDir('chora-symlink-race-');
-    const sources = await makeTempDir('chora-symlink-race-sources-');
+    const root = await makeTempDir('betty-symlink-race-');
+    const sources = await makeTempDir('betty-symlink-race-sources-');
     await initRoot(root);
     const base = await makeSourceRepo(sources, 'race-base');
     const racingSource = await makeSourceRepo(

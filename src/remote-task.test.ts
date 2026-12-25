@@ -6,7 +6,7 @@ import { run, type RunOptions, type RunResult } from './shell.js';
 import { externalTimeout } from './testing/external-timeout.js';
 import { makeTempDir } from './testing/index.js';
 
-const target = { ssh_host: 'dev-main', task_root: "/home/用户/Task Spaces/it's fine", executable: '/opt/Chora/bin/chora', connect_timeout_seconds: 10 };
+const target = { ssh_host: 'dev-main', task_root: "/home/用户/Task Spaces/it's fine", executable: '/opt/Betty/bin/betty', connect_timeout_seconds: 10 };
 const location: RemoteLocation = {
   schemaVersion: 1, selector: 'demo', platform: 'linux', agentRoot: '/canonical/agent', tasksRoot: '/canonical/agent/tasks',
   taskRoot: '/canonical/agent/tasks/task-demo-deadbeef', taskName: 'task-demo-deadbeef', task: { id: 'deadbeef', slug: 'demo', workspaceName: '任务' }
@@ -136,7 +136,7 @@ describe('remote locate transport', () => {
     // The final outer element wraps the env prefix AND the remote-shell-quoted
     // argument: the local shell must keep them as one argv element for ssh.
     expect(loginLine.endsWith(quotePosix(`${envPrefix} ${quotePosix('true')}`))).toBe(true);
-    expect(loginLine).toContain('CHORA_AUTO_UPDATE=');
+    expect(loginLine).toContain('BETTY_AUTO_UPDATE=');
     expect(checks[1]).toContain(`: "${loginLine}"`);
     for (const option of ['-T', 'BatchMode=yes', 'StrictHostKeyChecking=yes', 'UpdateHostKeys=no', 'ClearAllForwardings=yes', 'RemoteCommand=none', 'ControlMaster=no']) {
       expect(checks[1]).toContain(option);
@@ -151,7 +151,7 @@ describe('remote locate transport', () => {
     expect(checks[4]).toContain('RemoteCommand=none');
     // The PATH self-check must carry the same read-only env switch as the real
     // version probe, including for old CLIs that do not know --no-auto-update.
-    expect(versionLine).toContain('CHORA_AUTO_UPDATE=');
+    expect(versionLine).toContain('BETTY_AUTO_UPDATE=');
     expect(versionLine).not.toContain('--no-auto-update');
     expect(checks[4]).toContain('interactive shell is not evidence');
   });
@@ -202,7 +202,7 @@ describe('remote locate transport', () => {
   });
 
   it('says that a "~" executable is never expanded when SSH cannot run it', () => {
-    const tilde = { ...target, executable: '~/bin/chora' };
+    const tilde = { ...target, executable: '~/bin/betty' };
     const runner: RemoteRunner = () => ({ status: 127, stdout: '', stderr: 'not found' });
     let caught: { hint: string; details: { checks: string[]; remoteExecutable: string } } | undefined;
     try {
@@ -210,8 +210,8 @@ describe('remote locate transport', () => {
     } catch (error) {
       caught = error as typeof caught;
     }
-    expect(caught?.details.remoteExecutable).toBe('~/bin/chora');
-    expect(caught?.hint).toContain('"~/bin/chora" starts with "~", which is passed quoted and never expanded: set executable to an absolute path.');
+    expect(caught?.details.remoteExecutable).toBe('~/bin/betty');
+    expect(caught?.hint).toContain('"~/bin/betty" starts with "~", which is passed quoted and never expanded: set executable to an absolute path.');
     expect(caught?.details.checks[4]).toContain('starts with "~"');
   });
 
@@ -221,14 +221,14 @@ describe('remote locate transport', () => {
     'demo`printf BT_MARKER`',
     "任务 demo's spaced"
   ])('copied guidance survives a real local shell, fake SSH argv capture and simulated remote shell for selector %s', async (selector) => {
-    const work = await makeTempDir('chora-shell-roundtrip-');
+    const work = await makeTempDir('betty-shell-roundtrip-');
     const localBin = path.join(work, 'local-bin');
     const trace = path.join(work, 'ssh-argv.json');
-    const remoteExeDir = path.join(work, 'Chora', 'bin');
-    const remoteExe = path.join(remoteExeDir, 'chora');
+    const remoteExeDir = path.join(work, 'Betty', 'bin');
+    const remoteExe = path.join(remoteExeDir, 'betty');
     await fs.mkdir(localBin, { recursive: true });
     await fs.mkdir(remoteExeDir, { recursive: true });
-    await fs.writeFile(remoteExe, "#!/bin/sh\nprintf 'ENV=%s\\n' \"$CHORA_AUTO_UPDATE\"\nprintf 'REMOTE_STUB\\n'\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done\n");
+    await fs.writeFile(remoteExe, "#!/bin/sh\nprintf 'ENV=%s\\n' \"$BETTY_AUTO_UPDATE\"\nprintf 'REMOTE_STUB\\n'\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done\n");
     await fs.chmod(remoteExe, 0o755);
     // Fake SSH: capture exactly the argv the local shell delivered, then
     // simulate the SSH server by giving the final argument to a remote sh.
@@ -267,10 +267,10 @@ process.exit(r.status === null ? 1 : r.status);
   });
 
   it('the previous raw-join rendering really executes an injected marker through the two shells', async () => {
-    const work = await makeTempDir('chora-shell-rawjoin-');
+    const work = await makeTempDir('betty-shell-rawjoin-');
     const localBin = path.join(work, 'local-bin');
-    const remoteExeDir = path.join(work, 'Chora', 'bin');
-    const remoteExe = path.join(remoteExeDir, 'chora');
+    const remoteExeDir = path.join(work, 'Betty', 'bin');
+    const remoteExe = path.join(remoteExeDir, 'betty');
     await fs.mkdir(localBin, { recursive: true });
     await fs.mkdir(remoteExeDir, { recursive: true });
     await fs.writeFile(remoteExe, "#!/bin/sh\nprintf 'REMOTE_STUB\\n'\n");
@@ -282,7 +282,7 @@ process.stdout.write(r.stdout || ''); process.stderr.write(r.stderr || '');
 process.exit(0);
 `);
     await fs.chmod(path.join(localBin, 'ssh'), 0o755);
-    const rt = { ssh_host: 'dev-main', task_root: '/home/developer/chora', executable: remoteExe, connect_timeout_seconds: 10 };
+    const rt = { ssh_host: 'dev-main', task_root: '/home/developer/betty', executable: remoteExe, connect_timeout_seconds: 10 };
     const selector = 'demo; printf REMOTE_MARKER; #';
     const env = { ...process.env, PATH: `${localBin}:${process.env.PATH ?? ''}` };
     const rawJoin = `ssh ${buildSshArgs(rt, remoteLocateArgv(rt, selector)).join(' ')}`;
@@ -294,7 +294,7 @@ process.exit(0);
 
   it('bounds injected transport output and executes the default command runner against an isolated fake SSH', async () => {
     expect(() => discoverRemoteTask('/bin/ssh', target, 'demo', () => ok('x'.repeat(REMOTE_OUTPUT_LIMIT + 1)))).toThrowError('Remote locate output exceeds the size limit.');
-    const dir = await makeTempDir('chora-fake-ssh-');
+    const dir = await makeTempDir('betty-fake-ssh-');
     const executable = path.join(dir, 'ssh');
     await fs.writeFile(executable, `#!/usr/bin/env node\nprocess.stdout.write(${JSON.stringify(envelope())});\n`);
     await fs.chmod(executable, 0o755);
@@ -335,7 +335,7 @@ process.exit(0);
     { stage: 'version', channel: 'stdout', expectedCalls: 2 },
     { stage: 'version', channel: 'stderr', expectedCalls: 2 }
   ])('classifies real SSH $stage $channel overflow without an inappropriate version fallback', async ({ stage, channel, expectedCalls }) => {
-    const dir = await makeTempDir('chora-overflow-ssh-');
+    const dir = await makeTempDir('betty-overflow-ssh-');
     const executable = path.join(dir, 'ssh');
     const trace = path.join(dir, 'calls.jsonl');
     const script = `#!/usr/bin/env node

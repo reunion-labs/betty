@@ -24,10 +24,10 @@ let repoRoot: string;
 let configHome: string;
 let manifest: Manifest;
 beforeEach(async () => {
-  base = await makeTempDir('chora-hook-edges-');
+  base = await makeTempDir('betty-hook-edges-');
   root = path.join(base, 'root'); taskRoot = path.join(root, 'tasks', 'fixture'); repoRoot = path.join(taskRoot, 'repos', 'one'); configHome = path.join(base, 'config');
-  await fs.mkdir(path.join(repoRoot, '.chora'), { recursive: true }); await fs.mkdir(configHome);
-  vi.stubEnv('CHORA_CONFIG_HOME', configHome);
+  await fs.mkdir(path.join(repoRoot, '.betty'), { recursive: true }); await fs.mkdir(configHome);
+  vi.stubEnv('BETTY_CONFIG_HOME', configHome);
   manifest = { schema_version: 3, task: { id: 'edge-task', slug: 'fixture', workspace_name: null, created_at: new Date().toISOString() }, defaults: { freshness_window_seconds: 300 },
     repos: { one: { source: { canonical: 'local:edge', value: repoRoot, type: 'local_path', preference: 'local-first', git_url: null, local_path: repoRoot }, cache: path.join(base, 'mirror'), path: 'repos/one', base_ref: 'main', base_ref_resolved_sha: null,
       task_branch: 'task/edge', read_only: false, runtime: { checkout: { type: 'full' }, materialization: { type: 'worktree' } }, fetch: { last_at: null, last_status: 'unfetched' } } } };
@@ -35,7 +35,7 @@ beforeEach(async () => {
 afterEach(async () => { vi.restoreAllMocks(); vi.unstubAllEnvs(); await fs.rm(base, { recursive: true, force: true }); });
 async function configure(extra: Record<string, unknown> = {}, script: string | Buffer = 'process.exit(0);') {
   await fs.writeFile(path.join(repoRoot, 'script.mjs'), script); await fs.chmod(path.join(repoRoot, 'script.mjs'), 0o755);
-  await fs.writeFile(path.join(repoRoot, '.chora/hooks.json'), JSON.stringify({ schema_version: 1, hooks: [{ id: 'edge', events: ['workspace.create.after'], enabled: true, script: 'script.mjs', interpreter: process.execPath, ...extra }] }));
+  await fs.writeFile(path.join(repoRoot, '.betty/hooks.json'), JSON.stringify({ schema_version: 1, hooks: [{ id: 'edge', events: ['workspace.create.after'], enabled: true, script: 'script.mjs', interpreter: process.execPath, ...extra }] }));
 }
 async function prepared(extra: Record<string, unknown> = {}, script: string | Buffer = 'process.exit(0);') {
   await configure(extra, script);
@@ -67,7 +67,7 @@ async function absent(file: string) { await expect(fs.stat(file)).rejects.toMatc
 async function queued(run: HookRun, changes: Partial<HookRun> = {}) { await saveRun(root, { ...run, status: 'queued', ...changes }); return executeHookRun(root, run.id); }
 
 it('fails closed for a corrupt/missing execution snapshot and a corrupt disabled record', async () => {
-  const missing = await prepared(); await fs.unlink(path.join(missing.run.snapshotRoot, '.chora/hooks.json'));
+  const missing = await prepared(); await fs.unlink(path.join(missing.run.snapshotRoot, '.betty/hooks.json'));
   expect(await queued(missing.run)).toMatchObject({ status: 'failed', error: 'Hook snapshot integrity check failed.' });
   const changed = await prepared(); await fs.appendFile(path.join(changed.run.snapshotRoot, 'script.mjs'), '// changed');
   expect(await queued(changed.run)).toMatchObject({ status: 'failed', error: 'Hook snapshot integrity check failed.' });
@@ -106,7 +106,7 @@ it('records async worker spawn failure without veto, does not dispatch later syn
   const observed = await dispatchHookEvent(root, syncEvent, pendingHookResult);
   expect(observed).toMatchObject({ veto: true, runs: [{ status: 'failed' }, { status: 'abandoned' }] });
   const hint = (await rejection((async () => assertHooksAllowOperation(observed))())).hint;
-  expect(hint).toContain(`\`chora hooks status ${syncEvent.runIds[0]} --json\``);
+  expect(hint).toContain(`\`betty hooks status ${syncEvent.runIds[0]} --json\``);
   expect(hint).not.toContain(syncEvent.runIds[1]);
 });
 
@@ -116,7 +116,7 @@ it('falls back to the general veto hint for a summary that does not say which ru
   const summary: HookSummary = { eventId: newHookId(), event: 'workspace.create.before', runIds: [id], veto: true,
     runs: [{ id, hookId: 'gate', status: 'running', mode: 'sync', error: null, exitCode: null, stdoutPath: '/logs/stdout.log', stderrPath: '/logs/stderr.log' }] };
   expect(await rejection((async () => assertHooksAllowOperation(summary))())).toMatchObject({
-    code: 'BLOCKING_STATE', message: 'Synchronous before Hook blocked the workspace operation.', hint: 'Inspect the Hook runs with `chora hooks status --json` and their logs; retry is explicit.',
+    code: 'BLOCKING_STATE', message: 'Synchronous before Hook blocked the workspace operation.', hint: 'Inspect the Hook runs with `betty hooks status --json` and their logs; retry is explicit.',
     details: { hooks: summary, mainOperation: 'not-completed' }
   });
 });
@@ -187,7 +187,7 @@ it('does not hide filesystem errors while resolving durable state, claiming or l
   });
   await expect(claimRun(root, run.id)).rejects.toThrow('claim denied');
   await expect(dispatchHookEvent(root, event, successfulHookResult)).rejects.toThrow('claim denied'); claimFailure.mockRestore();
-  expect(await processes.spawnHookWorker('/chora-fixture-missing', [], base).catch((error: Error) => error.message)).toContain('ENOENT');
+  expect(await processes.spawnHookWorker('/betty-fixture-missing', [], base).catch((error: Error) => error.message)).toContain('ENOENT');
 });
 
 it('rejects retry tool disappearance and a changed interpreter link into the task', async () => {
@@ -195,7 +195,7 @@ it('rejects retry tool disappearance and a changed interpreter link into the tas
   const first = await prepared({ interpreter: tool }, 'process.exit(2);');
   await dispatchHookEvent(root, first.event, successfulHookResult);
   await fs.unlink(tool);
-  const configPath = path.join(repoRoot, '.chora/hooks.json');
+  const configPath = path.join(repoRoot, '.betty/hooks.json');
   await expect(retryHook(root, first.run.id, 'tool-gone', false)).rejects.toMatchObject({ code: 'VALIDATION_ERROR', message: expect.stringContaining('interpreter is unavailable'),
     details: { configPath, hookId: 'edge', interpreter: tool } });
   const inside = path.join(taskRoot, 'tool'); await fs.writeFile(inside, '#!/bin/sh\nexit 0'); await fs.chmod(inside, 0o755); await fs.symlink(inside, tool);
@@ -329,9 +329,9 @@ it('executes a native binary directly and rejects while planning an enabled scri
   expect((await dispatchHookEvent(root, direct.event, successfulHookResult)).runs[0].status).toBe('succeeded');
   for (const script of ['#!\nprintf implicit-empty-shebang', '#!/usr/bin/env node\nprocess.exit(0);']) {
     await expect(prepared({ interpreter: undefined }, script)).rejects.toMatchObject({ code: 'CONFIG_ERROR', message: expect.stringContaining('nonempty absolute shebang'),
-      hint: expect.stringContaining('"interpreter"'), details: { configPath: path.join(repoRoot, '.chora/hooks.json'), hookId: 'edge' } });
+      hint: expect.stringContaining('"interpreter"'), details: { configPath: path.join(repoRoot, '.betty/hooks.json'), hookId: 'edge' } });
   }
-  const marker = path.join(base, 'marker'), script = path.join(repoRoot, 'script.mjs'), configPath = path.join(repoRoot, '.chora/hooks.json');
+  const marker = path.join(base, 'marker'), script = path.join(repoRoot, 'script.mjs'), configPath = path.join(repoRoot, '.betty/hooks.json');
   const machine = process.arch === 'x64' ? 183 : 62, elf = Buffer.alloc(64);
   elf.set([0x7f, 0x45, 0x4c, 0x46, 2, os.endianness() === 'LE' ? 1 : 2, 1]);
   if (os.endianness() === 'LE') { elf.writeUInt16LE(2, 16); elf.writeUInt16LE(machine, 18); } else { elf.writeUInt16BE(2, 16); elf.writeUInt16BE(machine, 18); }
@@ -364,7 +364,7 @@ it('neither checks nor runs the program of a disabled Hook or of a repo whose Ho
 });
 
 it('accepts a native interpreter or a #! wrapper of one, and rejects any other interpreter while planning', async () => {
-  const marker = path.join(base, 'marker'), configPath = path.join(repoRoot, '.chora/hooks.json');
+  const marker = path.join(base, 'marker'), configPath = path.join(repoRoot, '.betty/hooks.json');
   const byName = await prepared({ interpreter: path.basename(process.execPath) });
   expect(byName.run.interpreterPath).toBe(await fs.realpath(process.execPath));
   expect((await dispatchHookEvent(root, byName.event, successfulHookResult)).runs[0].status).toBe('succeeded');
@@ -490,7 +490,7 @@ it('refuses ELF lookalikes and truncated binaries the kernel rejects with ENOEXE
 });
 
 it('refuses a FIFO, a directory or a device at once, as a #! interpreter while planning and as the program before spawning, without opening it', async () => {
-  const pipe = path.join(base, 'pipe'), configPath = path.join(repoRoot, '.chora/hooks.json'), targets = [pipe, base, '/dev/null'];
+  const pipe = path.join(base, 'pipe'), configPath = path.join(repoRoot, '.betty/hooks.json'), targets = [pipe, base, '/dev/null'];
   execFileSync('mkfifo', ['-m', '0755', pipe]);
   const open = vi.spyOn(fs, 'open');
   const options = { cwd: base, contextPath: path.join(base, 'context.json'), stdoutPath: path.join(base, 'irregular-out'), stderrPath: path.join(base, 'irregular-err'), timeoutMs: 1000 };
@@ -510,7 +510,7 @@ it('refuses a FIFO, a directory or a device at once, as a #! interpreter while p
 });
 
 it('starts a #! runner whose interpreter name ends within the first 127 bytes, and refuses one ending later while planning and before spawning', async () => {
-  const marker = path.join(base, 'marker'), configPath = path.join(repoRoot, '.chora/hooks.json');
+  const marker = path.join(base, 'marker'), configPath = path.join(repoRoot, '.betty/hooks.json');
   const within = await tool('within', `#!${'/bin/sh'.padStart(125, '/')}\nprintf within\n`);
   const past = await tool('past', `#!${'/bin/sh'.padStart(126, '/')}\ntouch ${marker}\n`), real = await fs.realpath(past);
   const options = (name: string) => ({ cwd: base, contextPath: path.join(base, 'context.json'), stdoutPath: path.join(base, `${name}-out`), stderrPath: path.join(base, `${name}-err`), timeoutMs: 5000 });
@@ -552,7 +552,7 @@ it('blocks start before creating a workspace, and end before teardown, while a g
   const hooks = (events: string[], enabled = true) => fs.writeFile(configPath, JSON.stringify({ schema_version: 1, hooks: [{ id: 'program', events, enabled, script: 'script.mjs', interpreter: plain }] }));
   async function cli(...args: string[]) {
     const out: string[] = [], err: string[] = []; let code = 0;
-    await runCli(['node', 'chora', '--root', cliRoot, '--json', ...args], { stdout: (value) => out.push(value), stderr: (value) => err.push(value), setExitCode: (value) => { code = value; } });
+    await runCli(['node', 'betty', '--root', cliRoot, '--json', ...args], { stdout: (value) => out.push(value), stderr: (value) => err.push(value), setExitCode: (value) => { code = value; } });
     return { code, output: out.length ? JSON.parse(out.join('\n')) : null, error: err.length ? JSON.parse(err.join('\n')) : null };
   }
   const rejected = { code: 'CONFIG_ERROR', message: `Hook executable cannot run directly: ${problem}.`, hint: executable.HOOK_EXECUTABLE_HINT, details: { configPath, hookId: 'program', problem } };

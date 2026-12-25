@@ -91,15 +91,15 @@ async function makeSource(name: string): Promise<string> {
 }
 
 beforeEach(async () => {
-  base = await makeTempDir('chora-remove-recovery-');
+  base = await makeTempDir('betty-remove-recovery-');
   root = path.join(base, 'root');
   sources = path.join(base, 'sources');
   const gitconfig = path.join(base, 'user.gitconfig');
   await fs.writeFile(gitconfig, '');
   vi.stubEnv('GIT_CONFIG_GLOBAL', gitconfig);
   vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
-  vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
-  vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
+  vi.stubEnv('BETTY_CONFIG_HOME', path.join(base, 'config'));
+  vi.stubEnv('BETTY_POOL_AUTOFILL', '0');
   await initRoot(root);
   for (const name of ['repo-a', 'repo-b', 'repo-c']) {
     await makeSource(name);
@@ -471,7 +471,7 @@ describe('remove-repo failure handling', () => {
     });
     const error = await caught(removeReposFromTask(root, fixture.taskRoot, ['repo-a']));
     expect(error).toMatchObject({ code: 'BLOCKING_STATE', details: { repo: 'repo-a', restorePoint: { state: 'restoring' } } });
-    expect(error.hint).toContain(`\`chora restore-repo ${path.basename(fixture.taskRoot)} --repo repo-a\``);
+    expect(error.hint).toContain(`\`betty restore-repo ${path.basename(fixture.taskRoot)} --repo repo-a\``);
     expect(existsSync(fixture.repoPath)).toBe(true);
   });
 
@@ -503,7 +503,7 @@ describe('remove-repo failure handling', () => {
     });
     expect(error.details.failingChecks.every((check: { repo?: string }) => check.repo === 'repo-b')).toBe(true);
     expect(error.hint).toContain('The removal is done');
-    expect(error.hint).toContain(`\`chora doctor ${path.basename(fixture.taskRoot)} --json\``);
+    expect(error.hint).toContain(`\`betty doctor ${path.basename(fixture.taskRoot)} --json\``);
     expect(error.hint).not.toContain('Fix the cause');
     // The removal stands, and a re-run reports it as already removed before failing the same gate.
     expect(existsSync(fixture.repoPath)).toBe(false);
@@ -527,8 +527,8 @@ describe('remove-repo failure handling', () => {
         { repo: 'repo-c', check: 'repo-path', state: 'error' }
       ])
     );
-    expect(error.hint).toContain(`These repos have no checkout directory: repo-b, repo-c. Take them all out in one call with \`chora remove-repo ${task} --repo repo-b --repo repo-c --json\`.`);
-    expect(error.hint).toMatch(/Run `chora doctor [^`]+ --json` for details before using this workspace\.$/);
+    expect(error.hint).toContain(`These repos have no checkout directory: repo-b, repo-c. Take them all out in one call with \`betty remove-repo ${task} --repo repo-b --repo repo-c --json\`.`);
+    expect(error.hint).toMatch(/Run `betty doctor [^`]+ --json` for details before using this workspace\.$/);
     // The command of the hint runs as printed and the task is healthy afterwards.
     const result = await removeReposFromTask(root, fixture.taskRoot, ['repo-b', 'repo-c']);
     expect(result.removedRepos).toEqual(['repo-b', 'repo-c']);
@@ -544,8 +544,8 @@ describe('remove-repo failure handling', () => {
     git(['remote', 'set-url', 'origin', 'git@example.com:other/repo-c.git'], path.join(fixture.taskRoot, 'repos', 'repo-c'));
     const error = await caught(removeReposFromTask(root, fixture.taskRoot, ['repo-a']));
     expect(error.details.failingChecks).toEqual(expect.arrayContaining([{ repo: 'repo-b', check: 'repo-path', state: 'error' }, { repo: 'repo-c', check: 'origin', state: 'repairable' }]));
-    expect(error.hint).not.toContain('chora remove-repo');
-    expect(error.hint).toContain(`Fix the repairable checks with \`chora doctor ${path.basename(fixture.taskRoot)} --repair --execute --json\`.`);
+    expect(error.hint).not.toContain('betty remove-repo');
+    expect(error.hint).toContain(`Fix the repairable checks with \`betty doctor ${path.basename(fixture.taskRoot)} --repair --execute --json\`.`);
   });
 
   it('keeps the old details and the bare hint for a doctor gate without progress or repos', async () => {
@@ -553,7 +553,7 @@ describe('remove-repo failure handling', () => {
     await fs.rm(path.join(fixture.taskRoot, 'repos', 'repo-b'), { recursive: true });
     const error = await caught(assertDoctorAllows(fixture.taskRoot, 'restore-repo'));
     expect(error).toMatchObject({ code: 'VALIDATION_ERROR', message: 'Task doctor failed after restore-repo.' });
-    expect(error.hint).toBe(`Run \`chora doctor ${path.basename(fixture.taskRoot)} --json\` for details before using this workspace.`);
+    expect(error.hint).toBe(`Run \`betty doctor ${path.basename(fixture.taskRoot)} --json\` for details before using this workspace.`);
     expect(error.details).toMatchObject({ taskRoot: fixture.taskRoot, failingChecks: [{ repo: 'repo-b', check: 'repo-path', state: 'error' }] });
     expect(error.details).not.toHaveProperty('removedRepos');
   });
@@ -564,7 +564,7 @@ describe('remove-repo failure handling', () => {
     const task = path.basename(fixture.taskRoot);
     const error = await caught(assertDoctorAllows(fixture.taskRoot, 'remove-repo'));
     expect(error.details.failingChecks).toEqual([{ check: 'file:AGENTS.md', state: 'repairable' }]);
-    expect(error.hint).toBe(`Fix the repairable checks with \`chora doctor ${task} --repair --execute --json\`. Run \`chora doctor ${task} --json\` for details before using this workspace.`);
+    expect(error.hint).toBe(`Fix the repairable checks with \`betty doctor ${task} --repair --execute --json\`. Run \`betty doctor ${task} --json\` for details before using this workspace.`);
   });
 
   it('blocks on a checkout whose status cannot be read or whose commit log fails, without allowing --force to override', async () => {
@@ -1246,7 +1246,7 @@ describe('review round 1 behaviours', () => {
     for (const dryRun of [true, false]) {
       const error = await caught(removeReposFromTask(root, fixture.taskRoot, ['repo-a'], { dryRun }));
       expect(error).toMatchObject({ code: 'BLOCKING_STATE', details: { repo: 'repo-a', restorePoint: { state: 'restoring' } } });
-      expect(error.hint).toContain(`\`chora restore-repo ${path.basename(fixture.taskRoot)} --repo repo-a\``);
+      expect(error.hint).toContain(`\`betty restore-repo ${path.basename(fixture.taskRoot)} --repo repo-a\``);
     }
     expect(await pointOf(fixture.taskRoot, 'repo-a')).toMatchObject({ state: 'restoring' });
   });

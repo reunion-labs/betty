@@ -25,7 +25,7 @@ async function runCli(
   const stdout: string[] = [];
   const stderr: string[] = [];
   let exitCode = 0;
-  await runCliEntrypoint(['node', 'chora', ...args], {
+  await runCliEntrypoint(['node', 'betty', ...args], {
     stdout: (value) => stdout.push(value),
     stderr: (value) => stderr.push(value),
     stdin: Readable.from([options.stdin ?? '']),
@@ -50,9 +50,9 @@ async function makeRoot(prefix: string): Promise<string> {
 
 describe('personal prompt module', () => {
   it('resolves the file under the agent root config directory', async () => {
-    const root = await makeRoot('chora-pp-path-');
+    const root = await makeRoot('betty-pp-path-');
     expect(PERSONAL_PROMPT_FILE).toBe('personal-prompt.md');
-    expect(personalPromptPath(root)).toBe(path.join(root, '.chora', PERSONAL_PROMPT_FILE));
+    expect(personalPromptPath(root)).toBe(path.join(root, '.betty', PERSONAL_PROMPT_FILE));
   });
 
   it('normalizes CRLF line endings and outer whitespace while keeping multiline Markdown and CJK text', () => {
@@ -66,7 +66,7 @@ describe('personal prompt module', () => {
   });
 
   it('reads a missing file as unconfigured and an existing or whitespace-only file with normalization', async () => {
-    const root = await makeRoot('chora-pp-read-');
+    const root = await makeRoot('betty-pp-read-');
     const filePath = personalPromptPath(root);
     await fs.mkdir(path.dirname(filePath), { recursive: true });
 
@@ -89,7 +89,7 @@ describe('personal prompt module', () => {
     if (process.getuid && process.getuid() === 0) {
       return;
     }
-    const root = await makeRoot('chora-pp-eacces-');
+    const root = await makeRoot('betty-pp-eacces-');
     const filePath = personalPromptPath(root);
     await fs.mkdir(path.dirname(filePath), { recursive: true });
     await fs.writeFile(filePath, 'secret\n');
@@ -106,7 +106,7 @@ describe('personal prompt module', () => {
   });
 
   it('creates parent directories, writes normalized content with one trailing newline, and overwrites', async () => {
-    const parent = await makeRoot('chora-pp-write-');
+    const parent = await makeRoot('betty-pp-write-');
     const root = path.join(parent, 'nested', 'root');
     const filePath = personalPromptPath(root);
 
@@ -125,8 +125,8 @@ describe('personal prompt module', () => {
   });
 
   it('wraps write IO failures as CONFIG_ERROR', async () => {
-    const blocker = await makeRoot('chora-pp-blocker-');
-    // A regular file standing in for the root makes creating .chora fail
+    const blocker = await makeRoot('betty-pp-blocker-');
+    // A regular file standing in for the root makes creating .betty fail
     // with ENOTDIR while ensuring the parent directories.
     const root = path.join(blocker, 'not-a-dir');
     await fs.writeFile(root, 'x');
@@ -140,7 +140,7 @@ describe('personal prompt module', () => {
   });
 
   it('clears idempotently when missing, removes when present, and wraps non-ENOENT failures', async () => {
-    const root = await makeRoot('chora-pp-clear-');
+    const root = await makeRoot('betty-pp-clear-');
     const filePath = personalPromptPath(root);
     await fs.mkdir(path.dirname(filePath), { recursive: true });
 
@@ -201,7 +201,7 @@ describe('personal prompt atomic write', () => {
   }
 
   it('lets a reader observe only the complete old file while parked at rename, then the complete new file', async () => {
-    const root = await makeRoot('chora-pp-atomic-');
+    const root = await makeRoot('betty-pp-atomic-');
     const filePath = personalPromptPath(root);
     const configDir = path.dirname(filePath);
     const oldText = '# 旧的个人习惯\n- 旧规则一\n- 旧规则二';
@@ -247,7 +247,7 @@ describe('personal prompt atomic write', () => {
   });
 
   it('wraps a failed rename as CONFIG_ERROR, keeps the old file, and removes the temp file', async () => {
-    const root = await makeRoot('chora-pp-rename-eio-');
+    const root = await makeRoot('betty-pp-rename-eio-');
     const filePath = personalPromptPath(root);
     const configDir = path.dirname(filePath);
     const oldText = 'survive this rename failure';
@@ -289,7 +289,7 @@ describe('personal prompt atomic write', () => {
   });
 
   it('wraps a failed temp-file write as CONFIG_ERROR, keeps the old file, and cleans up', async () => {
-    const root = await makeRoot('chora-pp-write-enospc-');
+    const root = await makeRoot('betty-pp-write-enospc-');
     const filePath = personalPromptPath(root);
     const configDir = path.dirname(filePath);
     const oldText = 'survive this write failure';
@@ -332,9 +332,9 @@ describe('personal prompt atomic write', () => {
   });
 });
 
-describe('chora prompt CLI', () => {
+describe('betty prompt CLI', () => {
   it('shows the unconfigured state through the JSON action envelope', async () => {
-    const root = await makeRoot('chora-cli-pp-show-');
+    const root = await makeRoot('betty-cli-pp-show-');
     const result = await runCli(['--root', root, '--json', 'prompt', 'show']);
     expect(result.exitCode).toBe(0);
     const envelope = JSON.parse(result.stdout);
@@ -351,7 +351,7 @@ describe('chora prompt CLI', () => {
   });
 
   it('sets from --text with multiline CJK content and round-trips through show', async () => {
-    const root = await makeRoot('chora-cli-pp-text-');
+    const root = await makeRoot('betty-cli-pp-text-');
     const text = '\n# 我的工作习惯\n\n- 提交信息使用中文\n- 先总结再展开\n';
     const set = await runCli(['--root', root, '--json', 'prompt', 'set', '--text', text]);
     expect(set.exitCode).toBe(0);
@@ -373,7 +373,7 @@ describe('chora prompt CLI', () => {
   });
 
   it('sets from --file and normalizes the file contents', async () => {
-    const root = await makeRoot('chora-cli-pp-file-');
+    const root = await makeRoot('betty-cli-pp-file-');
     const source = path.join(root, 'source.md');
     await fs.writeFile(source, '\r\n# From File\r\n\r\nKeep `code` and **bold**.\r\n  ');
     const result = await runCli(['--root', root, '--json', 'prompt', 'set', '--file', source]);
@@ -388,7 +388,7 @@ describe('chora prompt CLI', () => {
   });
 
   it('sets from --stdin', async () => {
-    const root = await makeRoot('chora-cli-pp-stdin-');
+    const root = await makeRoot('betty-cli-pp-stdin-');
     const result = await runCli(['--root', root, '--json', 'prompt', 'set', '--stdin'], {
       stdin: 'piped habit\nsecond line\n'
     });
@@ -403,7 +403,7 @@ describe('chora prompt CLI', () => {
   });
 
   it('rejects zero or multiple sources and whitespace-only content with VALIDATION_ERROR', async () => {
-    const root = await makeRoot('chora-cli-pp-invalid-');
+    const root = await makeRoot('betty-cli-pp-invalid-');
     const source = path.join(root, 'source.md');
     await fs.writeFile(source, 'file content\n');
 
@@ -439,7 +439,7 @@ describe('chora prompt CLI', () => {
   });
 
   it('counts --text plus an empty --file as two sources and leaves an existing config untouched', async () => {
-    const root = await makeRoot('chora-cli-pp-empty-file-two-');
+    const root = await makeRoot('betty-cli-pp-empty-file-two-');
     const filePath = personalPromptPath(root);
     const seeded = await runCli(['--root', root, '--json', 'prompt', 'set', '--text', 'keep me']);
     expect(seeded.exitCode).toBe(0);
@@ -464,7 +464,7 @@ describe('chora prompt CLI', () => {
   });
 
   it('rejects prompt set --file with an empty path and leaves an existing config untouched', async () => {
-    const root = await makeRoot('chora-cli-pp-empty-file-');
+    const root = await makeRoot('betty-cli-pp-empty-file-');
     const filePath = personalPromptPath(root);
     await runCli(['--root', root, '--json', 'prompt', 'set', '--text', 'keep me']);
     const bytesBefore = await fs.readFile(filePath);
@@ -483,7 +483,7 @@ describe('chora prompt CLI', () => {
   });
 
   it('rejects prompt set --file with a whitespace-only path and leaves an existing config untouched', async () => {
-    const root = await makeRoot('chora-cli-pp-blank-file-');
+    const root = await makeRoot('betty-cli-pp-blank-file-');
     const filePath = personalPromptPath(root);
     await runCli(['--root', root, '--json', 'prompt', 'set', '--text', 'keep me']);
     const bytesBefore = await fs.readFile(filePath);
@@ -502,7 +502,7 @@ describe('chora prompt CLI', () => {
   });
 
   it('rejects a missing --file source with VALIDATION_ERROR carrying the path and code', async () => {
-    const root = await makeRoot('chora-cli-pp-missing-file-');
+    const root = await makeRoot('betty-cli-pp-missing-file-');
     const missing = path.join(root, 'does-not-exist.md');
     const result = await runCli(['--root', root, '--json', 'prompt', 'set', '--file', missing]);
     expect(result.exitCode).toBe(1);
@@ -516,7 +516,7 @@ describe('chora prompt CLI', () => {
   });
 
   it('maps a directory passed to --file to CONFIG_ERROR carrying the path, reason, and code', async () => {
-    const root = await makeRoot('chora-cli-pp-unreadable-file-');
+    const root = await makeRoot('betty-cli-pp-unreadable-file-');
     // fs.readFile on a directory rejects with EISDIR on Linux even for root,
     // unlike EACCES which is unreliable under privileged users.
     const result = await runCli(['--root', root, '--json', 'prompt', 'set', '--file', root]);
@@ -532,7 +532,7 @@ describe('chora prompt CLI', () => {
   });
 
   it('clears a configured prompt and validates the clear envelope', async () => {
-    const root = await makeRoot('chora-cli-pp-clear-');
+    const root = await makeRoot('betty-cli-pp-clear-');
 
     const set = await runCli(['--root', root, '--json', 'prompt', 'set', '--text', 'temporary habit']);
     expect(set.exitCode).toBe(0);
@@ -554,7 +554,7 @@ describe('chora prompt CLI', () => {
   });
 
   it('uses the plain error path and exit code without --json and emits bare data on success', async () => {
-    const root = await makeRoot('chora-cli-pp-no-json-');
+    const root = await makeRoot('betty-cli-pp-no-json-');
 
     const failure = await runCli(['--root', root, 'prompt', 'set']);
     expect(failure.exitCode).toBe(1);

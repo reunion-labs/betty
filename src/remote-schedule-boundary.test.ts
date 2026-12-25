@@ -23,10 +23,10 @@ async function buildInstalledLayout() {
   const home = path.join(temporary, 'home');
   fs.mkdirSync(home, { recursive: true });
   const prefix = path.join(temporary, 'prefix');
-  const root = path.join(prefix, 'lib/node_modules/@reunion-labs/chora');
+  const root = path.join(prefix, 'lib/node_modules/@reunion-labs/betty');
   fs.mkdirSync(root, { recursive: true });
   const pkg = JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf8')) as { name: string; version: string; engines: { node: string } };
-  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: '@reunion-labs/chora', version: pkg.version, type: 'module', engines: pkg.engines, bin: { 'chora': 'dist/launcher.js' } }));
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: '@reunion-labs/betty', version: pkg.version, type: 'module', engines: pkg.engines, bin: { 'betty': 'dist/launcher.js' } }));
   fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
   // Every non-test production module, transpiled the same way the update
   // integration fixture does, so the real CLI runs locate end to end.
@@ -44,11 +44,11 @@ async function buildInstalledLayout() {
   fs.symlinkSync(path.join(repo, 'node_modules'), path.join(root, 'node_modules'));
   fs.symlinkSync(path.join(repo, 'skills'), path.join(root, 'skills'));
   fs.mkdirSync(path.join(prefix, 'bin'), { recursive: true });
-  fs.symlinkSync(path.join(root, 'dist/launcher.js'), path.join(prefix, 'bin/chora'));
+  fs.symlinkSync(path.join(root, 'dist/launcher.js'), path.join(prefix, 'bin/betty'));
   fs.chmodSync(path.join(root, 'dist/launcher.js'), 0o755);
   const previousResolved = process.env.npm_package_resolved;
   const previousIntegrity = process.env.npm_package_integrity;
-  process.env.npm_package_resolved = 'https://registry.example.test/chora-fixture.tgz';
+  process.env.npm_package_resolved = 'https://registry.example.test/betty-fixture.tgz';
   process.env.npm_package_integrity = 'sha512-fixture';
   initializeUpdateInstallation(root, true, home);
   if (previousResolved === undefined) delete process.env.npm_package_resolved; else process.env.npm_package_resolved = previousResolved;
@@ -58,8 +58,8 @@ async function buildInstalledLayout() {
   const baseEnv: NodeJS.ProcessEnv = {
     PATH: process.env.PATH, HOME: home, USERPROFILE: home,
     XDG_CONFIG_HOME: path.join(temporary, 'xdg-config'), XDG_CACHE_HOME: path.join(temporary, 'xdg-cache'),
-    CHORA_UPDATE_ROOT: root, CHORA_UPDATE_CHILD: undefined,
-    CHORA_AUTO_UPDATE: undefined, CHORA_READ_ONLY: undefined,
+    BETTY_UPDATE_ROOT: root, BETTY_UPDATE_CHILD: undefined,
+    BETTY_AUTO_UPDATE: undefined, BETTY_READ_ONLY: undefined,
     DISABLE_TELEMETRY: '1', DO_NOT_TRACK: '1', npm_config_registry: 'http://127.0.0.1:9/'
   };
   const launch = (args: string[], extraEnv: NodeJS.ProcessEnv = {}) => run(process.execPath, [path.join(root, 'dist', 'launcher.js'), ...args], {
@@ -107,7 +107,7 @@ describe('remote discovery scheduling boundary through the real launcher', () =>
 
       // Version probe as transported by buildSshArgs: env switch, old-CLI safe.
       const versionEnv = marker('version-env');
-      layout.launch(['--version'], { FIXTURE_REMOTE_WORKER: versionEnv, CHORA_AUTO_UPDATE: '0' });
+      layout.launch(['--version'], { FIXTURE_REMOTE_WORKER: versionEnv, BETTY_AUTO_UPDATE: '0' });
       expect(await waitForMarker(versionEnv, 1500)).toBe(false);
     } finally {
       await fsp.rm(layout.temporary, { recursive: true, force: true });

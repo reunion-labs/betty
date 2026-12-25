@@ -3,8 +3,8 @@ schema_version: 2
 remote_targets:
   dev:
     ssh_host: dev-main
-    task_root: /home/developer/chora
-    executable: chora
+    task_root: /home/developer/betty
+    executable: betty
     connect_timeout_seconds: 10
 remote_apps:
   cursor-remote:

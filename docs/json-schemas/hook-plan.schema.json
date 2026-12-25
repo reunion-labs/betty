@@ -331,7 +331,7 @@
           "run",
           "follow-up"
         ],
-        "description": "When the Hook takes effect. confirm: a caller prompt of a before event, performed by the calling Agent and confirmed with --confirm before anything runs. run: executed by Chora. follow-up: a caller prompt of an after or failure event, returned to the calling Agent once its other Hooks have run. Plans are listed in this order."
+        "description": "When the Hook takes effect. confirm: a caller prompt of a before event, performed by the calling Agent and confirmed with --confirm before anything runs. run: executed by Betty. follow-up: a caller prompt of an after or failure event, returned to the calling Agent once its other Hooks have run. Plans are listed in this order."
       },
       "interpreterPath": {
         "type": [

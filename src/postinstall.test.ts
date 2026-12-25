@@ -8,7 +8,7 @@ import { makeTempDir } from './testing/index.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sourceScript = path.join(repoRoot, 'scripts', 'postinstall.mjs');
-const sourceBundledSkill = path.join(repoRoot, 'skills', 'chora');
+const sourceBundledSkill = path.join(repoRoot, 'skills', 'betty');
 const packagedSkillsCli = path.join(repoRoot, 'node_modules', 'skills', 'bin', 'cli.mjs');
 const packagedSkillsJson = path.join(repoRoot, 'node_modules', 'skills', 'package.json');
 
@@ -41,7 +41,7 @@ function mockInstallModule(): string {
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const bundledSkill = fileURLToPath(new URL('../skills/chora/', import.meta.url));
+const bundledSkill = fileURLToPath(new URL('../skills/betty/', import.meta.url));
 
 export async function installSkill(...args) {
   fs.appendFileSync(
@@ -50,7 +50,7 @@ export async function installSkill(...args) {
       args,
       home: process.env.HOME,
       claudeConfigDir: process.env.CLAUDE_CONFIG_DIR,
-      agentRoot: process.env.CHORA_ROOT
+      agentRoot: process.env.BETTY_ROOT
     }) + '\\n'
   );
   const mode = process.env.POSTINSTALL_TEST_MODE || 'success';
@@ -62,8 +62,8 @@ export async function installSkill(...args) {
 
   const claudeHome = process.env.CLAUDE_CONFIG_DIR || path.join(process.env.HOME, '.claude');
   const targets = [
-    path.join(process.env.HOME, '.agents', 'skills', 'chora'),
-    path.join(claudeHome, 'skills', 'chora')
+    path.join(process.env.HOME, '.agents', 'skills', 'betty'),
+    path.join(claudeHome, 'skills', 'betty')
   ];
   for (const target of targets) {
     fs.cpSync(bundledSkill, target, { recursive: true, force: true });
@@ -72,9 +72,9 @@ export async function installSkill(...args) {
     fs.rmSync(path.join(targets[0], 'references', 'acceptance.md'));
   }
   if (mode === 'stale') {
-    fs.writeFileSync(path.join(targets[1], 'SKILL.md'), '# stale chora skill\\n');
+    fs.writeFileSync(path.join(targets[1], 'SKILL.md'), '# stale betty skill\\n');
   }
-  return { skill: 'chora' };
+  return { skill: 'betty' };
 }
 `;
 }
@@ -91,7 +91,7 @@ export async function installSkill(...args) {
       'add',
       ${JSON.stringify(bundledSkill)},
       '--skill',
-      'chora',
+      'betty',
       '--agent',
       'codex',
       'cursor',
@@ -107,7 +107,7 @@ export async function installSkill(...args) {
       args,
       home: process.env.HOME,
       claudeConfigDir: process.env.CLAUDE_CONFIG_DIR,
-      agentRoot: process.env.CHORA_ROOT,
+      agentRoot: process.env.BETTY_ROOT,
       upstreamStatus: upstream.status,
       upstreamStdout: upstream.stdout,
       upstreamStderr: upstream.stderr
@@ -116,21 +116,21 @@ export async function installSkill(...args) {
   if (upstream.status !== 0) {
     throw new Error('packaged skills CLI unexpectedly returned a non-zero status: ' + upstream.status);
   }
-  return { skill: 'chora' };
+  return { skill: 'betty' };
 }
 `;
 }
 
 async function makeFixture(install: FixtureInstall = 'mock'): Promise<Fixture> {
-  const root = await makeTempDir('chora-postinstall-');
+  const root = await makeTempDir('betty-postinstall-');
   const home = path.join(root, 'home');
   const claudeHome = path.join(home, '.claude');
   const agentRoot = path.join(root, 'agent-root');
   const script = path.join(root, 'scripts', 'postinstall.mjs');
   const installLog = path.join(root, 'install-calls.ndjson');
-  const bundledSkill = path.join(root, 'skills', 'chora');
-  const universalTarget = path.join(home, '.agents', 'skills', 'chora');
-  const claudeTarget = path.join(claudeHome, 'skills', 'chora');
+  const bundledSkill = path.join(root, 'skills', 'betty');
+  const universalTarget = path.join(home, '.agents', 'skills', 'betty');
+  const claudeTarget = path.join(claudeHome, 'skills', 'betty');
 
   await fs.mkdir(path.dirname(script), { recursive: true });
   await fs.mkdir(path.join(root, 'dist'), { recursive: true });
@@ -183,7 +183,7 @@ function runPostinstall(
     HOME: fixture.home,
     USERPROFILE: fixture.home,
     CLAUDE_CONFIG_DIR: fixture.claudeHome,
-    CHORA_ROOT: fixture.agentRoot,
+    BETTY_ROOT: fixture.agentRoot,
     POSTINSTALL_TEST_LOG: fixture.installLog,
     POSTINSTALL_TEST_UPDATE_LOG: path.join(fixture.root, 'update-calls.ndjson'),
     TMPDIR: path.join(fixture.root, 'tmp'),
@@ -192,7 +192,7 @@ function runPostinstall(
     NODE_COMPILE_CACHE: path.join(fixture.root, 'node-compile-cache')
   };
   delete env.npm_config_global;
-  delete env.CHORA_SKIP_AUTO_SKILL_INSTALL;
+  delete env.BETTY_SKIP_AUTO_SKILL_INSTALL;
   delete env.POSTINSTALL_TEST_MODE;
   for (const [name, value] of Object.entries(overrides)) {
     if (value === undefined) {
@@ -268,7 +268,7 @@ describe('npm postinstall bundled skill installation', () => {
 
     expect(result.status).toBe(0);
     expect(result.stderr).toBe('');
-    expect(result.stdout).toContain('Installed bundled chora skill');
+    expect(result.stdout).toContain('Installed bundled betty skill');
     await expect(readInstallCalls(fixture)).resolves.toEqual([
       {
         args: [],
@@ -280,7 +280,7 @@ describe('npm postinstall bundled skill installation', () => {
     const expected = await skillSnapshot(fixture.bundledSkill);
     expect((await fs.readFile(path.join(fixture.root, 'update-calls.ndjson'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line))).toEqual([
       { operation: 'initialize', args: [] },
-      { operation: 'register', args: ['chora'] }
+      { operation: 'register', args: ['betty'] }
     ]);
     expect(Object.keys(expected).length).toBeGreaterThan(1);
     await expect(skillSnapshot(fixture.universalTarget)).resolves.toEqual(expected);
@@ -336,12 +336,12 @@ describe('npm postinstall bundled skill installation', () => {
     }
   );
 
-  it.each(['1', 'true'])('honors CHORA_SKIP_AUTO_SKILL_INSTALL=%s', async (skipValue) => {
+  it.each(['1', 'true'])('honors BETTY_SKIP_AUTO_SKILL_INSTALL=%s', async (skipValue) => {
     const fixture = await makeFixture();
 
     const result = runPostinstall(fixture, {
       npm_config_global: 'true',
-      CHORA_SKIP_AUTO_SKILL_INSTALL: skipValue
+      BETTY_SKIP_AUTO_SKILL_INSTALL: skipValue
     });
 
     expect(result.status).toBe(0);
@@ -366,7 +366,7 @@ describe('npm postinstall bundled skill installation', () => {
     expect(result.stdout).toBe('');
     expect(result.stderr).toContain('Automatic bundled skill installation failed: synthetic install failure');
     expect(result.stderr).toContain('synthetic recovery hint');
-    expect(result.stderr).toContain('CHORA_SKIP_AUTO_SKILL_INSTALL=1');
+    expect(result.stderr).toContain('BETTY_SKIP_AUTO_SKILL_INSTALL=1');
     await expect(readInstallCalls(fixture)).resolves.toEqual([
       {
         args: [],
@@ -394,7 +394,7 @@ describe('npm postinstall bundled skill installation', () => {
     expect(result.status).toBe(1);
     expect(result.stdout).toBe('');
     expect(result.stderr).toContain('installed skill does not match the bundled package files');
-    expect(result.stderr).toContain(path.join(blockedHome, '.agents', 'skills', 'chora', 'SKILL.md'));
+    expect(result.stderr).toContain(path.join(blockedHome, '.agents', 'skills', 'betty', 'SKILL.md'));
     const calls = await readInstallCalls(fixture);
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({

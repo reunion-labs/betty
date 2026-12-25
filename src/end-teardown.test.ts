@@ -57,7 +57,7 @@ async function makeSourceRepo(parent: string, name: string, files: Record<string
   await writeTree(repo, { 'README.md': `# ${name}\n`, ...files });
   git(['init', '-b', 'main'], repo, true);
   git(['config', 'user.email', 'test@example.local'], repo);
-  git(['config', 'user.name', 'Chora Teardown Test'], repo);
+  git(['config', 'user.name', 'Betty Teardown Test'], repo);
   git(['add', '.'], repo);
   git(['commit', '-m', 'init'], repo);
   return repo;
@@ -65,7 +65,7 @@ async function makeSourceRepo(parent: string, name: string, files: Record<string
 
 function commitAll(repoPath: string, subject: string): string {
   git(['add', '--all'], repoPath);
-  git(['-c', 'user.email=test@example.local', '-c', 'user.name=Chora Teardown Test', 'commit', '--quiet', '-m', subject], repoPath);
+  git(['-c', 'user.email=test@example.local', '-c', 'user.name=Betty Teardown Test', 'commit', '--quiet', '-m', subject], repoPath);
   return git(['rev-parse', 'HEAD'], repoPath).stdout.trim();
 }
 
@@ -81,8 +81,8 @@ async function startTaskFixture(
   repoBackend?: 'dangerously-cursor-source',
   sourceFiles: Record<string, string> = {}
 ): Promise<TaskFixture> {
-  const root = await makeTempDir('chora-teardown-root-');
-  const sources = await makeTempDir('chora-teardown-src-');
+  const root = await makeTempDir('betty-teardown-root-');
+  const sources = await makeTempDir('betty-teardown-src-');
   await initRoot(root);
   const source = await makeSourceRepo(sources, 'repo-a', sourceFiles);
   await scanRepos(root, sources, true);
@@ -139,7 +139,7 @@ async function runCli(args: string[]): Promise<{ stdout: string; stderr: string;
   const stdout: string[] = [];
   const stderr: string[] = [];
   let exitCode = 0;
-  await runCliEntrypoint(['node', 'chora', ...args], {
+  await runCliEntrypoint(['node', 'betty', ...args], {
     stdout: (value) => stdout.push(value),
     stderr: (value) => stderr.push(value),
     stdin: Readable.from(['']),
@@ -217,7 +217,7 @@ const archiveExistsHint =
   'An earlier end --execute was interrupted or failed after archiving. Copy anything you still need from it back into the repos, move it out of archive/, then retry.';
 const strandedMessage = 'An earlier end --execute left protected files in a staging directory.';
 const strandedHint =
-  'It was interrupted or failed after moving them out of the task. `chora gc --dry-run --json` removes nothing and lists every leftover staging directory, with holdsProtectedFiles true for each that still holds protected files. Copy anything under protected-untracked/<repo>/ that is missing from the repos back to its path, and anything under task-files/ that is missing from the task root back beside it, then remove that directory: `chora gc --delete-protected --json` removes it, together with every other staging directory the dry run lists with holdsProtectedFiles true, of any task, so copy those back first too or remove this one yourself. Then retry.';
+  'It was interrupted or failed after moving them out of the task. `betty gc --dry-run --json` removes nothing and lists every leftover staging directory, with holdsProtectedFiles true for each that still holds protected files. Copy anything under protected-untracked/<repo>/ that is missing from the repos back to its path, and anything under task-files/ that is missing from the task root back beside it, then remove that directory: `betty gc --delete-protected --json` removes it, together with every other staging directory the dry run lists with holdsProtectedFiles true, of any task, so copy those back first too or remove this one yourself. Then retry.';
 const unreadableHint =
   'end could not check this ignored directory for protected files. Make it readable, or remove it yourself if nothing in it is needed, then retry.';
 // Root ignores file modes, so the permission-based failures below cannot be provoked.
@@ -374,7 +374,7 @@ describe('end looks inside ignored directories for protected files', () => {
       'dist/.env': 'build output env\n',
       'vendored/.git/x.pem': 'git internals\n'
     });
-    const outside = await makeTempDir('chora-teardown-outside-');
+    const outside = await makeTempDir('betty-teardown-outside-');
     await fs.writeFile(path.join(outside, '.env'), 'outside the repo\n');
     await fs.symlink(outside, path.join(secrets, 'link'));
     expect(ignoredStatus(fixture.repoPath)).toBe('!! secrets/\0');
@@ -646,8 +646,8 @@ describe('end --execute when moving protected files into the archive fails', () 
       details: { error: removalFailure }
     });
     const restoredAside = error.details.restoredAside as string[];
-    expect(restoredAside).toEqual([expect.stringMatching(/^repo-a\/notes\.chora-restored-\d+$/)]);
-    const stamp = Number(restoredAside[0].slice('repo-a/notes.chora-restored-'.length));
+    expect(restoredAside).toEqual([expect.stringMatching(/^repo-a\/notes\.betty-restored-\d+$/)]);
+    const stamp = Number(restoredAside[0].slice('repo-a/notes.betty-restored-'.length));
     expect(stamp).toBeGreaterThanOrEqual(before);
     expect(stamp).toBeLessThanOrEqual(after);
 
@@ -687,7 +687,7 @@ describe('end --execute when moving protected files into the archive fails', () 
 
       await expect(fs.readFile(path.join(fixture.repoPath, '.env.local'), 'utf8')).resolves.toBe('SECRET=1\n');
       expect((await fs.stat(unreadable)).mode & 0o777).toBe(0);
-      expect(readdirSync(fixture.repoPath).filter((entry) => entry.includes('chora-restored'))).toEqual([]);
+      expect(readdirSync(fixture.repoPath).filter((entry) => entry.includes('betty-restored'))).toEqual([]);
       expect(await archiveEntries(fixture.root)).toEqual([]);
       await expect(fs.access(path.join(fixture.taskRoot, 'context', 'manifest.yaml'))).resolves.toBeUndefined();
     } finally {
@@ -813,7 +813,7 @@ describe('end --execute when an earlier run left protected files in a staging di
     expect(terminatingEntries(rootPaths(fixture.root).tasks)).toEqual([]);
 
     // The inspection the hint prints runs as printed and names the directory as one that holds protected files.
-    const [inspect, remove] = [...error.hint.matchAll(/`chora ([^`]+)`/g)].map((match) => match[1].split(' '));
+    const [inspect, remove] = [...error.hint.matchAll(/`betty ([^`]+)`/g)].map((match) => match[1].split(' '));
     expect(inspect).toEqual(['gc', '--dry-run', '--json']);
     expect(remove).toEqual(['gc', '--delete-protected', '--json']);
     const listed = await runCli(['--root', fixture.root, ...inspect]);
@@ -1033,7 +1033,7 @@ describe('end cleans its branches out of the shared mirror', () => {
     const repo = (await readManifest(fixture.taskRoot)).repos['repo-a'];
     // Another worktree of the mirror, outside the task, has the task branch checked out.
     git(['checkout', '-q', '--detach'], fixture.repoPath);
-    const elsewhere = path.join(await makeTempDir('chora-teardown-elsewhere-'), 'repo-a');
+    const elsewhere = path.join(await makeTempDir('betty-teardown-elsewhere-'), 'repo-a');
     git(['--git-dir', repo.cache, 'worktree', 'add', '-q', elsewhere, repo.task_branch]);
 
     const ended = await endTask(fixture.root, fixture.taskRoot, true, { reclaim: 'sync' });
@@ -1047,11 +1047,11 @@ describe('end cleans its branches out of the shared mirror', () => {
   });
 
   it('unlocks the checkout of a task whose root was reached through a symlink, which Git records under its real path', async () => {
-    const real = await makeTempDir('chora-teardown-real-');
-    const linked = path.join(await makeTempDir('chora-teardown-link-'), 'agent');
+    const real = await makeTempDir('betty-teardown-real-');
+    const linked = path.join(await makeTempDir('betty-teardown-link-'), 'agent');
     await fs.symlink(real, linked);
     const root = path.join(linked, 'root');
-    const sources = await makeTempDir('chora-teardown-src-');
+    const sources = await makeTempDir('betty-teardown-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);

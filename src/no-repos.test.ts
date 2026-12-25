@@ -39,21 +39,21 @@ async function makeSourceRepo(parent: string, name: string): Promise<string> {
   await fs.writeFile(path.join(repo, 'README.md'), `# ${name}\n`);
   git(['init', '-b', 'main'], repo, true);
   git(['config', 'user.email', 'test@example.local'], repo);
-  git(['config', 'user.name', 'Chora No-Repos Test'], repo);
+  git(['config', 'user.name', 'Betty No-Repos Test'], repo);
   git(['add', '.'], repo);
   git(['commit', '-m', 'init'], repo);
   return repo;
 }
 
 async function makeEmptyRoot(): Promise<string> {
-  const root = await makeTempDir('chora-norepos-root-');
+  const root = await makeTempDir('betty-norepos-root-');
   await initRoot(root);
   return root;
 }
 
 async function makeRootWithRepos(names: string[]): Promise<{ root: string; sources: string }> {
-  const root = await makeTempDir('chora-norepos-root-');
-  const sources = await makeTempDir('chora-norepos-src-');
+  const root = await makeTempDir('betty-norepos-root-');
+  const sources = await makeTempDir('betty-norepos-src-');
   await initRoot(root);
   for (const name of names) {
     await makeSourceRepo(sources, name);
@@ -73,7 +73,7 @@ async function runCli(args: string[]): Promise<{ stdout: string; stderr: string;
   const stdout: string[] = [];
   const stderr: string[] = [];
   let exitCode = 0;
-  await runCliEntrypoint(['node', 'chora', ...args], {
+  await runCliEntrypoint(['node', 'betty', ...args], {
     stdout: (value) => stdout.push(value),
     stderr: (value) => stderr.push(value),
     stdin: Readable.from(['']),
@@ -165,7 +165,7 @@ describe('start --no-repos repository-free workspace', () => {
     const agents = await fs.readFile(path.join(taskRoot, 'AGENTS.md'), 'utf8');
     expect(agents).toContain('5. Keep all work products inside this task root; this workspace has no business repositories.');
     expect(agents).toContain('None.\n\nThis is a repository-free workspace for Prompt, configuration, and other non-code work.');
-    expect(agents).toContain(`chora add-repo ${taskDirName} --repo <name>`);
+    expect(agents).toContain(`betty add-repo ${taskDirName} --repo <name>`);
     expect(agents).toContain('Do not run install, build, test, lint, commit, or push commands against imagined repositories');
     expect(agents).not.toContain('- repo-a');
 
@@ -727,7 +727,7 @@ describe('end with a task-root .claude/ left by Claude Code', () => {
   ])('archives .claude whole when it is %s, without looking inside', async (_label, kind) => {
     const root = await makeEmptyRoot();
     const { taskRoot, id } = await startNoRepo(root, `end-claude-${kind}`);
-    const target = await makeTempDir('chora-claude-target-');
+    const target = await makeTempDir('betty-claude-target-');
     try {
       await writeTree(target, { 'scheduled_tasks.lock': 'lock\n' });
       if (kind === 'symlink') {
@@ -969,15 +969,15 @@ describe('aborted end --execute puts task-root files back', () => {
     });
     const restoredAside = error.details.restoredAside as string[];
     expect(restoredAside).toHaveLength(1);
-    expect(restoredAside[0]).toMatch(/^__task-files__\/prompt-draft\.md\.chora-restored-\d+$/);
-    const stamp = Number(restoredAside[0].slice('__task-files__/prompt-draft.md.chora-restored-'.length));
+    expect(restoredAside[0]).toMatch(/^__task-files__\/prompt-draft\.md\.betty-restored-\d+$/);
+    const stamp = Number(restoredAside[0].slice('__task-files__/prompt-draft.md.betty-restored-'.length));
     expect(stamp).toBeGreaterThanOrEqual(before);
     expect(stamp).toBeLessThanOrEqual(after);
 
     // The original draft is untouched and the staged copy sits beside it.
     await expect(fs.readFile(draft, 'utf8')).resolves.toBe('draft body\n');
     await expect(
-      fs.readFile(path.join(taskRoot, 'prompt-draft.md.chora-restored-'.concat(`${stamp}`)), 'utf8')
+      fs.readFile(path.join(taskRoot, 'prompt-draft.md.betty-restored-'.concat(`${stamp}`)), 'utf8')
     ).resolves.toBe('draft body\n');
     expect(await fs.readdir(rootPaths(root).archive).catch(() => [])).toEqual([]);
     await expect(fs.access(path.join(taskRoot, 'context', 'manifest.yaml'))).resolves.toBeUndefined();
@@ -1017,13 +1017,13 @@ describe('aborted end --execute puts task-root files back', () => {
     });
     const restoredAside = error.details.restoredAside as string[];
     expect(restoredAside).toHaveLength(1);
-    expect(restoredAside[0]).toMatch(/^__task-files__\/draft-a\.md\.chora-restored-\d+$/);
-    const stamp = Number(restoredAside[0].slice('__task-files__/draft-a.md.chora-restored-'.length));
+    expect(restoredAside[0]).toMatch(/^__task-files__\/draft-a\.md\.betty-restored-\d+$/);
+    const stamp = Number(restoredAside[0].slice('__task-files__/draft-a.md.betty-restored-'.length));
     expect(stamp).toBeGreaterThanOrEqual(before);
     expect(stamp).toBeLessThanOrEqual(after);
 
     await expect(fs.readFile(draftA, 'utf8')).resolves.toBe('RECREATED A\n');
-    await expect(fs.readFile(path.join(taskRoot, `draft-a.md.chora-restored-${stamp}`), 'utf8')).resolves.toBe('original A\n');
+    await expect(fs.readFile(path.join(taskRoot, `draft-a.md.betty-restored-${stamp}`), 'utf8')).resolves.toBe('original A\n');
     // draft-b was not recreated, so its archived copy goes back to its original path.
     await expect(fs.readFile(draftB, 'utf8')).resolves.toBe('original B\n');
     expect(await fs.readdir(rootPaths(root).archive).catch(() => [])).toEqual([]);

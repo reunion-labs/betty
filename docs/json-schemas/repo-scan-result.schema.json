@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "repo-scan-result.schema.json",
-  "title": "Chora repo scan result",
+  "title": "Betty repo scan result",
   "description": "The data of `repo scan <dir> [--write] [--replace]`. `scanned` is always the raw detection. `registry` and `actions` are present only with --write.",
   "type": "object",
   "additionalProperties": false,

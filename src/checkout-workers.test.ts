@@ -45,10 +45,10 @@ let sources = '';
 let userGitConfig = '';
 
 beforeEach(async () => {
-  base = await makeTempDir('chora-checkout-workers-');
+  base = await makeTempDir('betty-checkout-workers-');
   root = path.join(base, 'root');
   sources = path.join(base, 'sources');
-  vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
+  vi.stubEnv('BETTY_CONFIG_HOME', path.join(base, 'config'));
   // The developer's own ~/.gitconfig (a checkout.workers or a larger
   // checkout.thresholdForParallelism) must not change what these tests count.
   userGitConfig = path.join(base, 'user.gitconfig');
@@ -138,7 +138,7 @@ async function cli(...args: string[]) {
   const out: string[] = [];
   const err: string[] = [];
   let code = 0;
-  await runCli(['node', 'chora', '--root', root, '--json', ...args], {
+  await runCli(['node', 'betty', '--root', root, '--json', ...args], {
     stdout: (value) => out.push(value),
     stderr: (value) => err.push(value),
     setExitCode: (value) => {
@@ -487,7 +487,7 @@ describe.skipIf(!parallelCheckoutSupported)('Git checks worktrees out in paralle
 
   it('the root config wins over checkout.workers in the user Git config, and 1 is passed explicitly', async () => {
     await fs.writeFile(userGitConfig, '[checkout]\n\tworkers = 3\n');
-    // Without the option chora passes, this Git config alone starts 3 workers.
+    // Without the option betty passes, this Git config alone starts 3 workers.
     const mirror = path.join(base, 'mirror.git');
     git(['clone', '--bare', '-q', path.join(sources, 'alpha'), mirror]);
     const bare = traceTo('user-config-alone');

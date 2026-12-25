@@ -32,8 +32,8 @@ describe('a root of another product', () => {
     const root = await foreignRoot();
     expect(() => rootStorage(root)).toThrow(expect.objectContaining({
       code: 'VALIDATION_ERROR',
-      message: `The agent root ${root} belongs to another product: it has .old-tool/ and no .chora/.`,
-      hint: expect.stringContaining('omit --root to use the default root ~/chora'),
+      message: `The agent root ${root} belongs to another product: it has .old-tool/ and no .betty/.`,
+      hint: expect.stringContaining('omit --root to use the default root ~/betty'),
       details: { root, foreignConfigDir: '.old-tool' }
     }));
     expect(() => rootPaths(root)).toThrow('belongs to another product');
@@ -75,14 +75,14 @@ describe('a root of another product', () => {
 
   it('is not a hidden directory with only a config.yaml (a tool directory such as .continue), a plain file or a visible directory', async () => {
     for (const files of [[], ['config.yaml'], ['repos.yaml'], ['config.yml'], ['config']]) {
-      expect(rootStorage(await foreignRoot(files)).slug).toBe('chora');
+      expect(rootStorage(await foreignRoot(files)).slug).toBe('betty');
     }
     const root = await temp();
     await fs.writeFile(path.join(root, '.old-tool'), 'file');
     await fs.mkdir(path.join(root, 'visible'));
     await fs.mkdir(path.join(root, 'visible-config'));
     await fs.writeFile(path.join(root, 'visible-config', 'config.yaml'), 'x: 1\n');
-    expect(rootStorage(root).slug).toBe('chora');
+    expect(rootStorage(root).slug).toBe('betty');
   });
 
   it('is not mistaken for the directories tools keep in a project or home directory', async () => {
@@ -94,38 +94,38 @@ describe('a root of another product', () => {
       await fs.writeFile(path.join(root, directory, 'settings.json'), '{}\n');
     }
     await fs.writeFile(path.join(root, '.github', 'config.yml'), 'x: 1\n');
-    expect(rootStorage(root).slug).toBe('chora');
+    expect(rootStorage(root).slug).toBe('betty');
   });
 
   it('does not make a root ambiguous when the other hidden directory has only a config.yaml', async () => {
     const root = await foreignRoot(['config.yaml']);
-    await fs.mkdir(path.join(root, '.chora'));
-    expect(rootStorage(root).slug).toBe('chora');
+    await fs.mkdir(path.join(root, '.betty'));
+    expect(rootStorage(root).slug).toBe('betty');
   });
 
   it('does not affect new roots, missing roots and own roots', async () => {
-    expect(rootStorage(await temp()).slug).toBe('chora');
-    expect(rootStorage(path.join(await temp(), 'missing')).slug).toBe('chora');
+    expect(rootStorage(await temp()).slug).toBe('betty');
+    expect(rootStorage(path.join(await temp(), 'missing')).slug).toBe('betty');
     const own = await temp();
-    await fs.mkdir(path.join(own, '.chora'));
-    expect(rootStorage(own).slug).toBe('chora');
+    await fs.mkdir(path.join(own, '.betty'));
+    expect(rootStorage(own).slug).toBe('betty');
   });
 
   it('is refused as ambiguous when the own config directory sits next to another one, naming both and the way out', async () => {
     const root = await foreignRoot();
-    await fs.mkdir(path.join(root, '.chora'));
+    await fs.mkdir(path.join(root, '.betty'));
     expect(() => rootStorage(root)).toThrow(expect.objectContaining({
       code: 'VALIDATION_ERROR',
-      message: `The agent root ${root} is ambiguous: it has both .chora/ and .old-tool/, the config directory of another product.`,
+      message: `The agent root ${root} is ambiguous: it has both .betty/ and .old-tool/, the config directory of another product.`,
       hint: expect.stringMatching(/move it out of the root.*--root <new directory> init/),
-      details: { root, configDir: '.chora', foreignConfigDir: '.old-tool' }
+      details: { root, configDir: '.betty', foreignConfigDir: '.old-tool' }
     }));
     expect(() => rootPaths(root)).toThrow('is ambiguous');
     const result = await runCli(['--json', 'ls'], { root });
     expect(result.exitCode).toBe(1);
     expect(JSON.parse(result.stderr)).toMatchObject({ error: { code: 'VALIDATION_ERROR', message: expect.stringContaining('ambiguous') } });
     await fs.rename(path.join(root, '.old-tool'), path.join(await temp(), '.old-tool'));
-    expect(rootStorage(root).slug).toBe('chora');
+    expect(rootStorage(root).slug).toBe('betty');
   });
 
   it('is ambiguous for an identity that reads an earlier name too, when that name and another product both have a directory', async () => {

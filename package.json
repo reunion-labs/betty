@@ -1,19 +1,19 @@
 {
-  "name": "@reunion-labs/chora",
-  "version": "0.1.0",
+  "name": "@reunion-labs/betty",
+  "version": "0.2.0",
   "description": "Agent-first CLI core for isolated multi-repo task workspaces, with a plugin API.",
   "type": "module",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/reunion-labs/chora.git"
+    "url": "git+https://github.com/reunion-labs/betty.git"
   },
-  "homepage": "https://github.com/reunion-labs/chora#readme",
+  "homepage": "https://github.com/reunion-labs/betty#readme",
   "bugs": {
-    "url": "https://github.com/reunion-labs/chora/issues"
+    "url": "https://github.com/reunion-labs/betty/issues"
   },
   "bin": {
-    "chora": "dist/launcher.js"
+    "betty": "dist/launcher.js"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 
 const request = JSON.parse(readFileSync(0, 'utf8'));
 if (request.protocolVersion !== 1 || request.operation !== 'open-workspace') {
-  throw new Error('Expected a Chora exec-json-v1 open-workspace request.');
+  throw new Error('Expected a Betty exec-json-v1 open-workspace request.');
 }
 const response = {
   protocolVersion: 1,

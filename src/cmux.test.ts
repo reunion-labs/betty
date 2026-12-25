@@ -120,11 +120,11 @@ describe('cmux CLI command + session resolution', () => {
     expect(resolveCmuxCommandName(env('win32'))).toBe('cmux');
   });
 
-  it('reads the session override from the chora namespace only', () => {
+  it('reads the session override from the betty namespace only', () => {
     // No session means no `--session` flag at all, so cmux uses its own default.
     expect(resolveCmuxSessionName(env('linux'))).toBeNull();
-    expect(resolveCmuxSessionName(env('linux', { CHORA_CMUX_SESSION: 'work' }))).toBe('work');
-    expect(resolveCmuxSessionName(env('linux', { CHORA_CMUX_SESSION: '  ' }))).toBeNull();
+    expect(resolveCmuxSessionName(env('linux', { BETTY_CMUX_SESSION: 'work' }))).toBe('work');
+    expect(resolveCmuxSessionName(env('linux', { BETTY_CMUX_SESSION: '  ' }))).toBeNull();
     // cmux's own CMUX_SESSION is deliberately not squatted on.
     expect(resolveCmuxSessionName(env('linux', { CMUX_SESSION: 'other' }))).toBeNull();
   });
@@ -132,7 +132,7 @@ describe('cmux CLI command + session resolution', () => {
 
 describe('cmux workspace binding by name', () => {
   it('derives the workspace name from the task directory basename', () => {
-    expect(cmuxWorkspaceName('/home/x/chora/tasks/task-demo-1234')).toBe('task-demo-1234');
+    expect(cmuxWorkspaceName('/home/x/betty/tasks/task-demo-1234')).toBe('task-demo-1234');
     expect(cmuxWorkspaceName('/tmp/solo')).toBe('solo');
   });
 
@@ -330,7 +330,7 @@ describe('launchCmux flow', () => {
     expect(calls[2]).toEqual(['--json', 'workspace', 'create', '--name', 'cmux-taskroot', '--empty']);
   });
 
-  it('threads CHORA_CMUX_SESSION through every call', async () => {
+  it('threads BETTY_CMUX_SESSION through every call', async () => {
     const { runner, calls } = scriptedRunner({
       'server status': ok('{}'),
       'workspace list': ok(wsList([])),
@@ -339,7 +339,7 @@ describe('launchCmux flow', () => {
       'tab create': ok('{}')
     });
     const result = await launchCmux({
-      env: env('linux', { CHORA_CMUX_SESSION: ' work ', CMUX_CLI_COMMAND: 'my-cmux' }),
+      env: env('linux', { BETTY_CMUX_SESSION: ' work ', CMUX_CLI_COMMAND: 'my-cmux' }),
       probe: probe(['/usr/bin/my-cmux']),
       taskRoot,
       command: null,
@@ -412,7 +412,7 @@ describe('launchCmux flow', () => {
 
   it('fails closed when several workspaces share the task name', async () => {
     // cmux permits duplicate workspace names (workspace create does not upsert),
-    // so chora refuses to guess which one the task owns.
+    // so betty refuses to guess which one the task owns.
     const { runner, calls } = scriptedRunner({
       'server status': ok('{}'),
       'workspace list': ok(

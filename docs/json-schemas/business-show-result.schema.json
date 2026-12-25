@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ChoraBusinessShowCommandResult",
+  "title": "BettyBusinessShowCommandResult",
   "description": "Business detail describes registered checkout selections. Hook configuration and the repo Hook switch are independent of business membership.",
   "type": "object",
   "required": ["ok", "command", "data"],

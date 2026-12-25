@@ -95,7 +95,7 @@
             "parent_id": {
               "type": "string",
               "minLength": 1,
-              "description": "Present only on child tasks (chora child create): the id of the parent task."
+              "description": "Present only on child tasks (betty child create): the id of the parent task."
             }
           },
           "required": [

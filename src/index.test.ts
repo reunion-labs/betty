@@ -21,7 +21,7 @@ async function makeSourceRepo(parent: string, name: string): Promise<string> {
   await fs.writeFile(path.join(repo, 'README.md'), `# ${name}\n`);
   git(['init', '-b', 'main'], repo, true);
   git(['config', 'user.email', 'test@example.local'], repo);
-  git(['config', 'user.name', 'Chora CLI Test'], repo);
+  git(['config', 'user.name', 'Betty CLI Test'], repo);
   git(['add', '.'], repo);
   git(['commit', '-m', 'init'], repo);
   return repo;
@@ -37,7 +37,7 @@ async function runCli(
   let exitCode = 0;
   Object.assign(process.env, options.env || {});
   try {
-    await runCliEntrypoint(['node', 'chora', ...args], {
+    await runCliEntrypoint(['node', 'betty', ...args], {
       stdout: (value) => stdout.push(value),
       stderr: (value) => stderr.push(value),
       stdin: Readable.from([options.stdin || '']),
@@ -62,16 +62,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('chora CLI entrypoint', () => {
+describe('betty CLI entrypoint', () => {
   it('exposes only 2.0 backends and rejects clone inputs and retired commands', async () => {
-    const root = await makeTempDir('chora-cli-root-');
+    const root = await makeTempDir('betty-cli-root-');
 
     const defaultShow = await runCli(['--root', root, '--json', 'config', 'show']);
     expect(JSON.parse(defaultShow.stdout)).toMatchObject({
       ok: true,
       command: 'config show',
       data: {
-        configPath: path.join(root, '.chora', 'config.yaml'),
+        configPath: path.join(root, '.betty', 'config.yaml'),
         config: {
           schema_version: 2,
           workspace: { repo_backend: 'worktree' }
@@ -86,15 +86,15 @@ describe('chora CLI entrypoint', () => {
       error: { code: 'VALIDATION_ERROR', details: { repo_backend: 'clone' } }
     });
 
-    const initialized = await runCli(['--root', await makeTempDir('chora-cli-root-'), '--json', 'init', '--repo-backend', 'clone']);
+    const initialized = await runCli(['--root', await makeTempDir('betty-cli-root-'), '--json', 'init', '--repo-backend', 'clone']);
     expect(initialized.exitCode).toBe(1);
     expect(JSON.parse(initialized.stderr)).toMatchObject({
       ok: false,
       error: { code: 'VALIDATION_ERROR', details: { repo_backend: 'clone' } }
     });
 
-    const startRoot = await makeTempDir('chora-cli-root-');
-    const sources = await makeTempDir('chora-cli-src-');
+    const startRoot = await makeTempDir('betty-cli-root-');
+    const sources = await makeTempDir('betty-cli-src-');
     await makeSourceRepo(sources, 'repo-a');
     await expect(runCli(['--root', startRoot, '--json', 'init'])).resolves.toMatchObject({ exitCode: 0 });
     await expect(runCli(['--root', startRoot, '--json', 'repo', 'scan', sources, '--write'])).resolves.toMatchObject({ exitCode: 0 });
@@ -150,8 +150,8 @@ describe('chora CLI entrypoint', () => {
   }, externalTimeout(60_000));
 
   it('runs the primary task and cache commands with JSON output and logs', async () => {
-    const root = await makeTempDir('chora-cli-root-');
-    const sources = await makeTempDir('chora-cli-src-');
+    const root = await makeTempDir('betty-cli-root-');
+    const sources = await makeTempDir('betty-cli-src-');
     const logDir = path.join(root, 'command-log');
     const contextFile = path.join(root, 'context.txt');
     await fs.writeFile(contextFile, 'file context\n');
@@ -238,7 +238,7 @@ describe('chora CLI entrypoint', () => {
     expect(demoCurrentTask).not.toContain('Workspace name');
     const runsDir = path.join(taskRoot, 'context', 'runs');
     const runEntries = await fs.readdir(runsDir);
-    expect(runEntries.some((entry) => entry.startsWith('chora-start-'))).toBe(true);
+    expect(runEntries.some((entry) => entry.startsWith('betty-start-'))).toBe(true);
     expect(runEntries).toContain('index.jsonl');
 
     const list = await runCli(['--root', root, '--json', 'ls']);
@@ -261,14 +261,14 @@ describe('chora CLI entrypoint', () => {
   });
 
   it('initializes repo registrations from a repo dir and supports explicit repo add modes', async () => {
-    const sources = await makeTempDir('chora-cli-src-');
+    const sources = await makeTempDir('betty-cli-src-');
     const repoA = await makeSourceRepo(sources, 'repo-a');
     const repoB = await makeSourceRepo(sources, 'repo-b');
     const repoC = await makeSourceRepo(sources, 'repo-c');
     await fs.mkdir(path.join(sources, 'not-a-repo'));
     await makeSourceRepo(path.join(sources, 'not-a-repo'), 'nested-repo');
 
-    const allRoot = await makeTempDir('chora-cli-root-');
+    const allRoot = await makeTempDir('betty-cli-root-');
     const scanned = await runCli(['--root', allRoot, '--json', 'repo', 'scan', sources]);
     expect(JSON.parse(scanned.stdout)).toMatchObject({
       ok: true,
@@ -339,7 +339,7 @@ describe('chora CLI entrypoint', () => {
     });
     expect((await readRegistry(allRoot)).repos).not.toHaveProperty('nested-repo');
 
-    const subsetRoot = await makeTempDir('chora-cli-root-');
+    const subsetRoot = await makeTempDir('betty-cli-root-');
     const subsetInit = await runCli([
       '--root',
       subsetRoot,
@@ -369,7 +369,7 @@ describe('chora CLI entrypoint', () => {
     });
     expect((await readRegistry(subsetRoot)).repos).not.toHaveProperty('repo-b');
 
-    const sourceBackendRoot = await makeTempDir('chora-cli-root-');
+    const sourceBackendRoot = await makeTempDir('betty-cli-root-');
     const sourceBackendInit = await runCli([
       '--root',
       sourceBackendRoot,
@@ -386,10 +386,10 @@ describe('chora CLI entrypoint', () => {
       }
     });
 
-    const explicitBackendSources = await makeTempDir('chora-cli-source-backend-src-');
+    const explicitBackendSources = await makeTempDir('betty-cli-source-backend-src-');
     const explicitSourceA = await makeSourceRepo(explicitBackendSources, 'repo-a');
     const explicitSourceB = await makeSourceRepo(explicitBackendSources, 'repo-b');
-    const explicitBackendRoot = await makeTempDir('chora-cli-root-');
+    const explicitBackendRoot = await makeTempDir('betty-cli-root-');
     await runCli(['--root', explicitBackendRoot, '--json', 'init', '--repo-dir', explicitBackendSources]);
     const explicitStart = await runCli([
       '--root',
@@ -415,7 +415,7 @@ describe('chora CLI entrypoint', () => {
     });
     await expect(fs.access(path.join(explicitTaskRoot, 'repos', 'repo-a'))).rejects.toMatchObject({ code: 'ENOENT' });
 
-    const explicitAddRoot = await makeTempDir('chora-cli-root-');
+    const explicitAddRoot = await makeTempDir('betty-cli-root-');
     await runCli(['--root', explicitAddRoot, '--json', 'init', '--repo-dir', explicitBackendSources]);
     const worktreeStart = await runCli([
       '--root',
@@ -471,7 +471,7 @@ describe('chora CLI entrypoint', () => {
       }
     });
 
-    const addRoot = await makeTempDir('chora-cli-root-');
+    const addRoot = await makeTempDir('betty-cli-root-');
     await runCli(['--root', addRoot, '--json', 'init']);
     const autoLocal = await makeSourceRepo(sources, 'auto-local');
     git(['remote', 'add', 'origin', 'https://example.test/auto-local.git'], autoLocal);
@@ -585,8 +585,8 @@ describe('chora CLI entrypoint', () => {
   });
 
   it('starts from explicit business repo CLI selections', async () => {
-    const root = await makeTempDir('chora-cli-root-');
-    const sources = await makeTempDir('chora-cli-src-');
+    const root = await makeTempDir('betty-cli-root-');
+    const sources = await makeTempDir('betty-cli-src-');
     await makeSourceRepo(sources, 'gateway_app');
     await makeSourceRepo(sources, 'service_api');
     await expect(runCli(['--root', root, '--json', 'init'])).resolves.toMatchObject({ exitCode: 0 });
@@ -736,8 +736,8 @@ describe('chora CLI entrypoint', () => {
   });
 
   it('honors --no-refresh-local on start and refreshes by default otherwise', async () => {
-    const root = await makeTempDir('chora-cli-root-');
-    const sources = await makeTempDir('chora-cli-src-');
+    const root = await makeTempDir('betty-cli-root-');
+    const sources = await makeTempDir('betty-cli-src-');
     await makeSourceRepo(sources, 'repo-a');
     await runCli(['--root', root, '--json', 'init', '--repo-dir', sources]);
 
@@ -757,16 +757,16 @@ describe('chora CLI entrypoint', () => {
   });
 
   it('batches local pull and mirror refresh through repo pull', async () => {
-    const root = await makeTempDir('chora-cli-root-');
-    const upstreams = await makeTempDir('chora-cli-upstream-');
-    const workdirs = await makeTempDir('chora-cli-local-');
+    const root = await makeTempDir('betty-cli-root-');
+    const upstreams = await makeTempDir('betty-cli-upstream-');
+    const workdirs = await makeTempDir('betty-cli-local-');
     const alphaUpstream = path.join(upstreams, 'alpha.git');
     await fs.mkdir(alphaUpstream, { recursive: true });
     git(['init', '--bare', '-b', 'main', alphaUpstream]);
     const alphaLocal = path.join(workdirs, 'alpha');
     git(['clone', alphaUpstream, alphaLocal]);
     git(['config', 'user.email', 'test@example.local'], alphaLocal);
-    git(['config', 'user.name', 'Chora Repo Pull CLI'], alphaLocal);
+    git(['config', 'user.name', 'Betty Repo Pull CLI'], alphaLocal);
     await fs.writeFile(path.join(alphaLocal, 'README.md'), '# alpha\n');
     git(['add', '.'], alphaLocal);
     git(['commit', '-m', 'init'], alphaLocal);
@@ -798,8 +798,8 @@ describe('chora CLI entrypoint', () => {
   });
 
   it('prints plain output and formats expected CLI validation failures', async () => {
-    const root = await makeTempDir('chora-cli-root-');
-    const sources = await makeTempDir('chora-cli-src-');
+    const root = await makeTempDir('betty-cli-root-');
+    const sources = await makeTempDir('betty-cli-src-');
     await makeSourceRepo(sources, 'repo-a');
     await runCli(['--root', root, 'init']);
 
@@ -886,8 +886,8 @@ describe('chora CLI entrypoint', () => {
   });
 
   it('uses the default runtime and reports unhealthy doctor results', async () => {
-    const root = await makeTempDir('chora-cli-root-');
-    const sources = await makeTempDir('chora-cli-src-');
+    const root = await makeTempDir('betty-cli-root-');
+    const sources = await makeTempDir('betty-cli-src-');
     await makeSourceRepo(sources, 'repo-a');
     await runCli(['--root', root, '--json', 'init']);
     await runCli(['--root', root, '--json', 'repo', 'scan', sources, '--write']);
@@ -904,10 +904,10 @@ describe('chora CLI entrypoint', () => {
     const stderr = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     process.exitCode = undefined;
     try {
-      await runCliEntrypoint(['node', 'chora', '--root', root, '--json', 'ls']);
+      await runCliEntrypoint(['node', 'betty', '--root', root, '--json', 'ls']);
       expect(stdout).toHaveBeenCalled();
       stdout.mockClear();
-      await runCliEntrypoint(['node', 'chora', '--root', root, '--json', 'acceptance', 'create', 'other']);
+      await runCliEntrypoint(['node', 'betty', '--root', root, '--json', 'acceptance', 'create', 'other']);
       expect(process.exitCode).toBe(1);
       expect(stderr).toHaveBeenCalled();
       expect(stdout).not.toHaveBeenCalled();
@@ -917,7 +917,7 @@ describe('chora CLI entrypoint', () => {
   });
 
   it('wraps unexpected command logging failures', async () => {
-    const root = await makeTempDir('chora-cli-root-');
+    const root = await makeTempDir('betty-cli-root-');
 
     const result = await runCli(['--root', root, '--json', 'start', 'missing-context', '--repo', 'repo-a', '--context-file', path.join(root, 'missing.txt')]);
 
@@ -926,7 +926,7 @@ describe('chora CLI entrypoint', () => {
   });
 
   it('rejects empty and unsafe task arguments and warns when command-log writes fail', async () => {
-    const root = await makeTempDir('chora-cli-root-');
+    const root = await makeTempDir('betty-cli-root-');
     await runCli(['--root', root, '--json', 'init']);
 
     const emptyTask = await runCli(['--root', root, '--json', 'status', '']);
@@ -968,7 +968,7 @@ describe('chora CLI entrypoint', () => {
   });
 
   it('creates and evaluates the acceptance fixture without real external agents', async () => {
-    const root = await makeTempDir('chora-cli-root-');
+    const root = await makeTempDir('betty-cli-root-');
     const bin = path.join(root, 'bin');
     await runCli(['--root', root, '--json', 'init']);
     await makeFakeBin(
@@ -986,8 +986,8 @@ describe('chora CLI entrypoint', () => {
     const createdData = JSON.parse(created.stdout).data;
     const taskRoot = createdData.taskRoot as string;
     const taskName = path.basename(taskRoot);
-    expect(createdData.acceptanceRoot).toBe(path.join(root, '.chora', 'acceptance', 'log-chain-smoke'));
-    expect(taskRoot).toContain(path.join(root, '.chora', 'acceptance', 'log-chain-smoke', 'tasks'));
+    expect(createdData.acceptanceRoot).toBe(path.join(root, '.betty', 'acceptance', 'log-chain-smoke'));
+    expect(taskRoot).toContain(path.join(root, '.betty', 'acceptance', 'log-chain-smoke', 'tasks'));
     await expect(readRegistry(root)).resolves.toEqual({ repos: {} });
     const codexRun = path.join(root, 'codex-run');
     const cursorRun = path.join(root, 'cursor-run');
@@ -1023,7 +1023,7 @@ describe('chora CLI entrypoint', () => {
       '--json',
       'skill',
       'install',
-      '/tmp/example-skills/chora',
+      '/tmp/example-skills/betty',
       '--dry-run'
     ]);
     expect(dryRun.exitCode).toBe(0);
@@ -1033,15 +1033,15 @@ describe('chora CLI entrypoint', () => {
       data: {
         dryRun: true,
         installed: false,
-        source: '/tmp/example-skills/chora',
-        skill: 'chora',
+        source: '/tmp/example-skills/betty',
+        skill: 'betty',
         command: [
           process.execPath,
           path.join(repoRoot, 'node_modules', 'skills', 'bin', 'cli.mjs'),
           'add',
-          '/tmp/example-skills/chora',
+          '/tmp/example-skills/betty',
           '--skill',
-          'chora',
+          'betty',
           '--agent',
           'codex',
           'cursor',
@@ -1060,8 +1060,8 @@ describe('chora CLI entrypoint', () => {
       data: {
         dryRun: true,
         installed: false,
-        source: path.join(repoRoot, 'skills', 'chora'),
-        skill: 'chora'
+        source: path.join(repoRoot, 'skills', 'betty'),
+        skill: 'betty'
       }
     });
 
@@ -1069,7 +1069,7 @@ describe('chora CLI entrypoint', () => {
       '--json',
       'skill',
       'install',
-      '/tmp/example-skills/chora',
+      '/tmp/example-skills/betty',
       '--agent',
       'codex',
       '--project',
@@ -1082,9 +1082,9 @@ describe('chora CLI entrypoint', () => {
           process.execPath,
           path.join(repoRoot, 'node_modules', 'skills', 'bin', 'cli.mjs'),
           'add',
-          '/tmp/example-skills/chora',
+          '/tmp/example-skills/betty',
           '--skill',
-          'chora',
+          'betty',
           '--agent',
           'codex',
           '--yes'
@@ -1102,14 +1102,14 @@ describe('chora CLI entrypoint', () => {
       data: {
         dryRun: true,
         updated: false,
-        skill: 'chora',
+        skill: 'betty',
         command: [
           process.execPath,
           path.join(repoRoot, 'node_modules', 'skills', 'bin', 'cli.mjs'),
           'add',
-          path.join(repoRoot, 'skills', 'chora'),
+          path.join(repoRoot, 'skills', 'betty'),
           '--skill',
-          'chora',
+          'betty',
           '--agent',
           'codex',
           'cursor',
@@ -1120,7 +1120,7 @@ describe('chora CLI entrypoint', () => {
       }
     });
 
-    const namedUpdate = await runCli(['--json', 'skill', 'update', 'missing-chora-test-skill', '--dry-run']);
+    const namedUpdate = await runCli(['--json', 'skill', 'update', 'missing-betty-test-skill', '--dry-run']);
     expect(namedUpdate.exitCode).toBe(1);
     expect(JSON.parse(namedUpdate.stderr)).toMatchObject({
       ok: false,
@@ -1139,9 +1139,9 @@ describe('chora CLI entrypoint', () => {
           process.execPath,
           path.join(repoRoot, 'node_modules', 'skills', 'bin', 'cli.mjs'),
           'add',
-          path.join(repoRoot, 'skills', 'chora'),
+          path.join(repoRoot, 'skills', 'betty'),
           '--skill',
-          'chora',
+          'betty',
           '--agent',
           'codex',
           'cursor',
@@ -1153,10 +1153,10 @@ describe('chora CLI entrypoint', () => {
   });
 
   it('opens a task workspace in a terminal and validates the mode option', async () => {
-    const root = await makeTempDir('chora-open-cli-');
-    const sources = await makeTempDir('chora-open-cli-src-');
-    const configDir = await makeTempDir('chora-open-cli-cfg-');
-    const binDir = await makeTempDir('chora-open-cli-bin-');
+    const root = await makeTempDir('betty-open-cli-');
+    const sources = await makeTempDir('betty-open-cli-src-');
+    const configDir = await makeTempDir('betty-open-cli-cfg-');
+    const binDir = await makeTempDir('betty-open-cli-bin-');
     await makeSourceRepo(sources, 'repo-a');
     // A fake terminal that records its invocation instead of opening a GUI.
     const marker = path.join(binDir, 'invoked.txt');
@@ -1164,7 +1164,7 @@ describe('chora CLI entrypoint', () => {
     await makeFakeBin(binDir, 'claude', 'exit 0');
 
     const openEnv = {
-      CHORA_CONFIG_HOME: configDir,
+      BETTY_CONFIG_HOME: configDir,
       PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ''}`,
       // The CI/test host may itself run over SSH; clear the remote-runtime signals
       // so the local-launch guard does not refuse in a legitimately local test.
@@ -1196,10 +1196,10 @@ describe('chora CLI entrypoint', () => {
     // open must NOT write into the workspace: no implicit context/runs log.
     const runsDir = path.join(taskRoot, 'context', 'runs');
     const runDirsBefore = await fs.readdir(runsDir).catch(() => [] as string[]);
-    expect(runDirsBefore.some((entry) => entry.startsWith('chora-open-'))).toBe(false);
+    expect(runDirsBefore.some((entry) => entry.startsWith('betty-open-'))).toBe(false);
 
     // An explicit --log-dir still captures the envelope on request.
-    const explicitLogDir = path.join(await makeTempDir('chora-open-log-'), 'log');
+    const explicitLogDir = path.join(await makeTempDir('betty-open-log-'), 'log');
     const logged = await runCli(
       ['--root', root, '--json', '--log-dir', explicitLogDir, 'open', 'demo', '--dry-run', '--terminal', 'gnome-terminal'],
       { env: openEnv }
@@ -1208,7 +1208,7 @@ describe('chora CLI entrypoint', () => {
     await expect(fs.readFile(path.join(explicitLogDir, 'command-result.json'), 'utf8')).resolves.toContain('"command": "open"');
     // Still no implicit workspace log after the explicit-log-dir run.
     const runDirsAfter = await fs.readdir(runsDir).catch(() => [] as string[]);
-    expect(runDirsAfter.some((entry) => entry.startsWith('chora-open-'))).toBe(false);
+    expect(runDirsAfter.some((entry) => entry.startsWith('betty-open-'))).toBe(false);
 
     // Real (non-dry-run) launch spawns the fake terminal detached; poll for the marker.
     const launched = await runCli(
@@ -1235,15 +1235,15 @@ describe('chora CLI entrypoint', () => {
   });
 
   it('opens a task in cmux through the built-in imperative launcher', async () => {
-    const root = await makeTempDir('chora-cmux-cli-');
-    const sources = await makeTempDir('chora-cmux-cli-src-');
-    const configDir = await makeTempDir('chora-cmux-cli-cfg-');
-    const binDir = await makeTempDir('chora-cmux-cli-bin-');
+    const root = await makeTempDir('betty-cmux-cli-');
+    const sources = await makeTempDir('betty-cmux-cli-src-');
+    const configDir = await makeTempDir('betty-cmux-cli-cfg-');
+    const binDir = await makeTempDir('betty-cmux-cli-bin-');
     await makeSourceRepo(sources, 'repo-a');
     await makeFakeBin(binDir, 'claude', 'exit 0');
 
     const openEnv = {
-      CHORA_CONFIG_HOME: configDir,
+      BETTY_CONFIG_HOME: configDir,
       PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ''}`,
       SSH_CONNECTION: '',
       SSH_CLIENT: '',
@@ -1339,7 +1339,7 @@ describe('deprecated dangerously-cursor-source backend CLI surface', () => {
   const invalidBackendHint = 'Use worktree, or the deprecated dangerously-cursor-source.';
 
   async function makeRoot(): Promise<string> {
-    const root = await makeTempDir('chora-cli-deprecation-');
+    const root = await makeTempDir('betty-cli-deprecation-');
     tempRoots.push(root);
     return root;
   }
@@ -1442,7 +1442,7 @@ describe('checkout-workers config CLI surface', () => {
   const invalidHint = 'Use a whole number from 1 to 64 (1 turns parallel checkout off), or auto for min(8, CPU cores).';
 
   async function makeRoot(): Promise<string> {
-    const root = await makeTempDir('chora-cli-workers-');
+    const root = await makeTempDir('betty-cli-workers-');
     tempRoots.push(root);
     return root;
   }
@@ -1472,7 +1472,7 @@ describe('checkout-workers config CLI surface', () => {
     const envelope = (checkoutWorkers: unknown) => ({
       ok: true,
       command: 'config show',
-      data: { configPath: '/root/.chora/config.yaml', config: { schema_version: 2, workspace: { repo_backend: 'worktree', checkout_workers: checkoutWorkers } } }
+      data: { configPath: '/root/.betty/config.yaml', config: { schema_version: 2, workspace: { repo_backend: 'worktree', checkout_workers: checkoutWorkers } } }
     });
     for (const accepted of [1, 8, 64]) {
       expect(validate(envelope(accepted)), String(accepted)).toBe(true);
@@ -1486,7 +1486,7 @@ describe('checkout-workers config CLI surface', () => {
 
   it('sets, shows and resets checkout-workers, and leaves the default config shape alone', async () => {
     const root = await makeRoot();
-    const configPath = path.join(root, '.chora', 'config.yaml');
+    const configPath = path.join(root, '.betty', 'config.yaml');
 
     const initial = await runJson(['--root', root, '--json', 'config', 'show']);
     expect(initial.data.config).toEqual({ schema_version: 2, workspace: { repo_backend: 'worktree' } });
@@ -1527,7 +1527,7 @@ describe('checkout-workers config CLI surface', () => {
   it('rejects invalid checkout-workers values without changing the config', async () => {
     const root = await makeRoot();
     await runJson(['--root', root, '--json', 'config', 'set', 'checkout-workers', '6']);
-    const before = await fs.readFile(path.join(root, '.chora', 'config.yaml'), 'utf8');
+    const before = await fs.readFile(path.join(root, '.betty', 'config.yaml'), 'utf8');
 
     for (const value of ['0', '65', '1.5', 'abc', '', 'AUTO', '-1']) {
       // `--` lets a negative number reach the command as its value.
@@ -1538,7 +1538,7 @@ describe('checkout-workers config CLI surface', () => {
         error: { code: 'VALIDATION_ERROR', message: 'Invalid checkout workers value.', hint: invalidHint, details: { checkout_workers: value } }
       });
     }
-    await expect(fs.readFile(path.join(root, '.chora', 'config.yaml'), 'utf8')).resolves.toBe(before);
+    await expect(fs.readFile(path.join(root, '.betty', 'config.yaml'), 'utf8')).resolves.toBe(before);
 
     const human = await runCli(['--root', root, 'config', 'set', 'checkout-workers', '0']);
     expect(human.exitCode).toBe(1);
@@ -1547,7 +1547,7 @@ describe('checkout-workers config CLI surface', () => {
 
   it('keeps checkout-workers across init, with and without --repo-backend', async () => {
     const root = await makeRoot();
-    const configPath = path.join(root, '.chora', 'config.yaml');
+    const configPath = path.join(root, '.betty', 'config.yaml');
     await runJson(['--root', root, '--json', 'init']);
     await runJson(['--root', root, '--json', 'config', 'set', 'checkout-workers', '7']);
 
@@ -1563,7 +1563,7 @@ describe('checkout-workers config CLI surface', () => {
 
   it('reports a hand-edited checkout_workers outside 1 to 64 as CONFIG_ERROR and leaves the file alone', async () => {
     const root = await makeRoot();
-    const configPath = path.join(root, '.chora', 'config.yaml');
+    const configPath = path.join(root, '.betty', 'config.yaml');
     await runJson(['--root', root, '--json', 'init']);
     const bad = 'schema_version: 2\nworkspace:\n  repo_backend: worktree\n  checkout_workers: 65\n';
     await fs.writeFile(configPath, bad);

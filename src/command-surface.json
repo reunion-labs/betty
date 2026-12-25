@@ -2,7 +2,7 @@
   {
     "command": "",
     "help": [
-      "Usage: chora [options] [command]",
+      "Usage: betty [options] [command]",
       "",
       "Manage isolated multi-repo Agent task workspaces",
       "",
@@ -19,7 +19,7 @@
       "",
       "Commands:",
       "  init [options]                 Initialize the agent workspace root",
-      "  config                         Manage chora root config",
+      "  config                         Manage betty root config",
       "  prompt                         Manage the workspace personal prompt added to",
       "                                 new task AGENTS.md files",
       "  repo                           Manage repo registry",
@@ -63,7 +63,7 @@
       "  update                         Check, update, or recover this npm global",
       "                                 installation",
       "  plugins                        Inspect the plugins this installation loads",
-      "  skill                          Manage the chora bundled skill",
+      "  skill                          Manage the betty bundled skill",
       "  help [command]                 display help for command",
       ""
     ],
@@ -109,7 +109,7 @@
   {
     "command": "init",
     "help": [
-      "Usage: chora init [options]",
+      "Usage: betty init [options]",
       "",
       "Initialize the agent workspace root",
       "",
@@ -156,9 +156,9 @@
   {
     "command": "config",
     "help": [
-      "Usage: chora config [options] [command]",
+      "Usage: betty config [options] [command]",
       "",
-      "Manage chora root config",
+      "Manage betty root config",
       "",
       "Options:",
       "  -h, --help         display help for command",
@@ -175,7 +175,7 @@
   {
     "command": "config show",
     "help": [
-      "Usage: chora config show [options]",
+      "Usage: betty config show [options]",
       "",
       "Show the root config, read-only",
       "",
@@ -188,7 +188,7 @@
   {
     "command": "config set",
     "help": [
-      "Usage: chora config set [options] <key> <value>",
+      "Usage: betty config set [options] <key> <value>",
       "",
       "Set a root config value: repo-backend <backend>, or checkout-workers",
       "<1-64|auto>",
@@ -202,7 +202,7 @@
   {
     "command": "prompt",
     "help": [
-      "Usage: chora prompt [options] [command]",
+      "Usage: betty prompt [options] [command]",
       "",
       "Manage the workspace personal prompt added to new task AGENTS.md files",
       "",
@@ -221,7 +221,7 @@
   {
     "command": "prompt show",
     "help": [
-      "Usage: chora prompt show [options]",
+      "Usage: betty prompt show [options]",
       "",
       "Show the stored personal prompt",
       "",
@@ -234,7 +234,7 @@
   {
     "command": "prompt set",
     "help": [
-      "Usage: chora prompt set [options]",
+      "Usage: betty prompt set [options]",
       "",
       "Set the personal prompt from --text, --file, or --stdin",
       "",
@@ -269,7 +269,7 @@
   {
     "command": "prompt clear",
     "help": [
-      "Usage: chora prompt clear [options]",
+      "Usage: betty prompt clear [options]",
       "",
       "Remove the workspace personal prompt file",
       "",
@@ -282,7 +282,7 @@
   {
     "command": "repo",
     "help": [
-      "Usage: chora repo [options] [command]",
+      "Usage: betty repo [options] [command]",
       "",
       "Manage repo registry",
       "",
@@ -308,7 +308,7 @@
   {
     "command": "repo scan",
     "help": [
-      "Usage: chora repo scan [options] <dir>",
+      "Usage: betty repo scan [options] <dir>",
       "",
       "Scan a directory for Git repos; with --write, register them",
       "",
@@ -338,7 +338,7 @@
   {
     "command": "repo ls",
     "help": [
-      "Usage: chora repo ls [options]",
+      "Usage: betty repo ls [options]",
       "",
       "List the registered repos with their source, flags, mirror and pool",
       "",
@@ -351,7 +351,7 @@
   {
     "command": "repo show",
     "help": [
-      "Usage: chora repo show [options] <name>",
+      "Usage: betty repo show [options] <name>",
       "",
       "Show one registered repo, its mirror path and its pool configuration",
       "",
@@ -364,7 +364,7 @@
   {
     "command": "repo pull",
     "help": [
-      "Usage: chora repo pull [options] [names...]",
+      "Usage: betty repo pull [options] [names...]",
       "",
       "Batch pull every registered local worktree and refresh each mirror cache",
       "",
@@ -380,7 +380,7 @@
   {
     "command": "repo add",
     "help": [
-      "Usage: chora repo add [options] <name>",
+      "Usage: betty repo add [options] <name>",
       "",
       "Register a repo by name from a Git URL or a local worktree, replacing an entry",
       "of that name",
@@ -450,7 +450,7 @@
   {
     "command": "business",
     "help": [
-      "Usage: chora business [options] [command]",
+      "Usage: betty business [options] [command]",
       "",
       "Manage business registry",
       "",
@@ -470,7 +470,7 @@
   {
     "command": "business add",
     "help": [
-      "Usage: chora business add [options] <business>",
+      "Usage: betty business add [options] <business>",
       "",
       "Register a repo under a business with a checkout type (an upsert for that pair)",
       "",
@@ -498,7 +498,7 @@
   {
     "command": "business ls",
     "help": [
-      "Usage: chora business ls [options]",
+      "Usage: betty business ls [options]",
       "",
       "List the registered businesses",
       "",
@@ -511,7 +511,7 @@
   {
     "command": "business show",
     "help": [
-      "Usage: chora business show [options] <business>",
+      "Usage: betty business show [options] <business>",
       "",
       "Show the repos and checkout types of one business",
       "",
@@ -524,7 +524,7 @@
   {
     "command": "start",
     "help": [
-      "Usage: chora start [options] <slug>",
+      "Usage: betty start [options] <slug>",
       "",
       "Create the task workspace for a slug, or resume the active task with that slug;",
       "--dry-run previews it",
@@ -725,7 +725,7 @@
   {
     "command": "add-repo",
     "help": [
-      "Usage: chora add-repo [options] <task>",
+      "Usage: betty add-repo [options] <task>",
       "",
       "Add registered repos to an existing task workspace",
       "",
@@ -821,7 +821,7 @@
   {
     "command": "remove-repo",
     "help": [
-      "Usage: chora remove-repo [options] <task>",
+      "Usage: betty remove-repo [options] <task>",
       "",
       "Remove repos from an existing task workspace, keeping a restore point (no",
       "lifecycle Hooks run)",
@@ -858,7 +858,7 @@
   {
     "command": "restore-repo",
     "help": [
-      "Usage: chora restore-repo [options] <task>",
+      "Usage: betty restore-repo [options] <task>",
       "",
       "Restore repos removed with remove-repo from their restore points (no lifecycle",
       "Hooks run)",
@@ -895,7 +895,7 @@
   {
     "command": "ls",
     "help": [
-      "Usage: chora ls [options]",
+      "Usage: betty ls [options]",
       "",
       "List tasks",
       "",
@@ -908,7 +908,7 @@
   {
     "command": "status",
     "help": [
-      "Usage: chora status [options] <task>",
+      "Usage: betty status [options] <task>",
       "",
       "Show the paths, branch, HEAD, dirty files and origin of each repo of a task",
       "",
@@ -921,7 +921,7 @@
   {
     "command": "child",
     "help": [
-      "Usage: chora child [options] [command]",
+      "Usage: betty child [options] [command]",
       "",
       "Create one-level child tasks from a parent task and hand their results back",
       "",
@@ -942,7 +942,7 @@
   {
     "command": "child create",
     "help": [
-      "Usage: chora child create [options] <parent> <slug>",
+      "Usage: betty child create [options] <parent> <slug>",
       "",
       "Create a child task whose repos start at the exact commits of the parent",
       "checkouts",
@@ -1092,7 +1092,7 @@
   {
     "command": "child return",
     "help": [
-      "Usage: chora child return [options] <child>",
+      "Usage: betty child return [options] <child>",
       "",
       "Copy selected files from a child task's context/ into its parent's",
       "context/child-results/<child>/",
@@ -1129,7 +1129,7 @@
   {
     "command": "locate",
     "help": [
-      "Usage: chora locate [options] <task>",
+      "Usage: betty locate [options] <task>",
       "",
       "Read-only exact active task resolution with canonical paths",
       "",
@@ -1142,7 +1142,7 @@
   {
     "command": "open",
     "help": [
-      "Usage: chora open [options] <task>",
+      "Usage: betty open [options] <task>",
       "",
       "Open a local task terminal, a remote task in an explicitly selected App, or the",
       "task IDE from inside a connected IDE Remote-SSH session",
@@ -1210,7 +1210,7 @@
   {
     "command": "doctor",
     "help": [
-      "Usage: chora doctor [options] <task>",
+      "Usage: betty doctor [options] <task>",
       "",
       "Check a task workspace and report its health; --repair previews or applies the",
       "safe repairs",
@@ -1246,7 +1246,7 @@
   {
     "command": "end",
     "help": [
-      "Usage: chora end [options] <task>",
+      "Usage: betty end [options] <task>",
       "",
       "Tear down a task workspace: without --execute it only previews (same as",
       "--dry-run); --execute removes the task",
@@ -1317,7 +1317,7 @@
   {
     "command": "gc",
     "help": [
-      "Usage: chora gc [options]",
+      "Usage: betty gc [options]",
       "",
       "Reclaim leftover *.terminating-* task and archive sentinels",
       "",
@@ -1349,7 +1349,7 @@
   {
     "command": "cache",
     "help": [
-      "Usage: chora cache [options] [command]",
+      "Usage: betty cache [options] [command]",
       "",
       "Manage mirror cache",
       "",
@@ -1376,7 +1376,7 @@
   {
     "command": "cache gc",
     "help": [
-      "Usage: chora cache gc [options] [repos...]",
+      "Usage: betty cache gc [options] [repos...]",
       "",
       "Report each mirror's loose objects and packs; --execute packs and repacks them",
       "without pruning any Git object",
@@ -1402,7 +1402,7 @@
   {
     "command": "cache inspect",
     "help": [
-      "Usage: chora cache inspect [options]",
+      "Usage: betty cache inspect [options]",
       "",
       "List the cached mirrors with their size, last fetch and the active tasks that",
       "use them",
@@ -1416,7 +1416,7 @@
   {
     "command": "cache fetch",
     "help": [
-      "Usage: chora cache fetch [options] <repo>",
+      "Usage: betty cache fetch [options] <repo>",
       "",
       "Create or refresh the mirror of a registered repo",
       "",
@@ -1429,7 +1429,7 @@
   {
     "command": "cache rebuild",
     "help": [
-      "Usage: chora cache rebuild [options] <repo>",
+      "Usage: betty cache rebuild [options] <repo>",
       "",
       "Rebuild the mirror of a registered repo; a preview unless --execute, refused",
       "while active worktrees use it",
@@ -1451,7 +1451,7 @@
   {
     "command": "cache unlock",
     "help": [
-      "Usage: chora cache unlock [options] <repo>",
+      "Usage: betty cache unlock [options] <repo>",
       "",
       "Remove the stale lock of a repo mirror left by a dead process",
       "",
@@ -1472,7 +1472,7 @@
   {
     "command": "pool",
     "help": [
-      "Usage: chora pool [options] [command]",
+      "Usage: betty pool [options] [command]",
       "",
       "Manage the pre-warmed worktree pool of large repos",
       "",
@@ -1495,7 +1495,7 @@
   {
     "command": "pool status",
     "help": [
-      "Usage: chora pool status [options] [repos...]",
+      "Usage: betty pool status [options] [repos...]",
       "",
       "Show the pool of each repo: configuration, entries, disk use and the last fill",
       "",
@@ -1511,7 +1511,7 @@
   {
     "command": "pool set",
     "help": [
-      "Usage: chora pool set [options] <repo>",
+      "Usage: betty pool set [options] <repo>",
       "",
       "Configure the pool of a repo and start filling it",
       "",
@@ -1564,7 +1564,7 @@
   {
     "command": "pool fill",
     "help": [
-      "Usage: chora pool fill [options] [repos...]",
+      "Usage: betty pool fill [options] [repos...]",
       "",
       "Build, advance and trim the pool of each repo to its configuration",
       "",
@@ -1588,7 +1588,7 @@
   {
     "command": "pool prune",
     "help": [
-      "Usage: chora pool prune [options] [repos...]",
+      "Usage: betty pool prune [options] [repos...]",
       "",
       "List, or with --execute remove, leftover and unusable pool entries",
       "",
@@ -1626,7 +1626,7 @@
   {
     "command": "deps",
     "help": [
-      "Usage: chora deps [options] [command]",
+      "Usage: betty deps [options] [command]",
       "",
       "Removed dependency installer; use explicit lifecycle Hooks",
       "",
@@ -1650,7 +1650,7 @@
   {
     "command": "deps status",
     "help": [
-      "Usage: chora deps status [options] <task>",
+      "Usage: betty deps status [options] <task>",
       "",
       "Removed: reports that the dependency installer is gone",
       "",
@@ -1685,7 +1685,7 @@
   {
     "command": "deps wait",
     "help": [
-      "Usage: chora deps wait [options] <task>",
+      "Usage: betty deps wait [options] <task>",
       "",
       "Removed: reports that the dependency installer is gone",
       "",
@@ -1720,7 +1720,7 @@
   {
     "command": "deps retry",
     "help": [
-      "Usage: chora deps retry [options] <task>",
+      "Usage: betty deps retry [options] <task>",
       "",
       "Removed: reports that the dependency installer is gone",
       "",
@@ -1755,7 +1755,7 @@
   {
     "command": "deps run",
     "help": [
-      "Usage: chora deps run [options] <task>",
+      "Usage: betty deps run [options] <task>",
       "",
       "Removed: reports that the dependency installer is gone",
       "",
@@ -1790,7 +1790,7 @@
   {
     "command": "hooks",
     "help": [
-      "Usage: chora hooks [options] [command]",
+      "Usage: betty hooks [options] [command]",
       "",
       "Inspect and manage durable local lifecycle Hook runs",
       "",
@@ -1831,7 +1831,7 @@
   {
     "command": "hooks inspect",
     "help": [
-      "Usage: chora hooks inspect [options] <repo-dir>",
+      "Usage: betty hooks inspect [options] <repo-dir>",
       "",
       "Read and validate the lifecycle Hook configuration of a repo directory",
       "",
@@ -1844,7 +1844,7 @@
   {
     "command": "hooks plan",
     "help": [
-      "Usage: chora hooks plan [options] <task>",
+      "Usage: betty hooks plan [options] <task>",
       "",
       "Show the Hooks that a lifecycle event would run for a task, read-only",
       "",
@@ -1868,7 +1868,7 @@
   {
     "command": "hooks status",
     "help": [
-      "Usage: chora hooks status [options] [run-id]",
+      "Usage: betty hooks status [options] [run-id]",
       "",
       "Show one Hook run, or list the runs of a task (readiness is unverified)",
       "",
@@ -1898,7 +1898,7 @@
   {
     "command": "hooks wait",
     "help": [
-      "Usage: chora hooks wait [options] <run-id>",
+      "Usage: betty hooks wait [options] <run-id>",
       "",
       "Wait for a Hook run to finish and return it; a timeout does not cancel the Hook",
       "",
@@ -1920,7 +1920,7 @@
   {
     "command": "hooks retry",
     "help": [
-      "Usage: chora hooks retry [options] <run-id>",
+      "Usage: betty hooks retry [options] <run-id>",
       "",
       "Retry a failed Hook run explicitly, under an idempotency key",
       "",
@@ -1948,7 +1948,7 @@
   {
     "command": "hooks resolve",
     "help": [
-      "Usage: chora hooks resolve [options] <run-id>",
+      "Usage: betty hooks resolve [options] <run-id>",
       "",
       "Mark an interrupted Hook run resolved by hand; a read-only plan unless",
       "--execute",
@@ -1978,7 +1978,7 @@
   {
     "command": "hooks operation",
     "help": [
-      "Usage: chora hooks operation [options] <operation-id>",
+      "Usage: betty hooks operation [options] <operation-id>",
       "",
       "Show a durable Hook operation: its phase, frozen input and saved result",
       "",
@@ -1991,7 +1991,7 @@
   {
     "command": "hooks abandon",
     "help": [
-      "Usage: chora hooks abandon [options] <operation-id>",
+      "Usage: betty hooks abandon [options] <operation-id>",
       "",
       "Release an interrupted operation after inspecting it; a read-only plan unless",
       "--execute",
@@ -2022,7 +2022,7 @@
   {
     "command": "hooks locks",
     "help": [
-      "Usage: chora hooks locks [options]",
+      "Usage: betty hooks locks [options]",
       "",
       "List the Hook workspace locks with their owner, task, run and pid",
       "",
@@ -2035,7 +2035,7 @@
   {
     "command": "hooks unlock",
     "help": [
-      "Usage: chora hooks unlock [options]",
+      "Usage: betty hooks unlock [options]",
       "",
       "Remove a stale Hook workspace lock whose owner is dead; a read-only plan unless",
       "--execute",
@@ -2079,7 +2079,7 @@
   {
     "command": "hooks prune",
     "help": [
-      "Usage: chora hooks prune [options]",
+      "Usage: betty hooks prune [options]",
       "",
       "Delete the Hook records of ended tasks past the retention; a read-only preview",
       "unless --execute",
@@ -2110,7 +2110,7 @@
   {
     "command": "acceptance",
     "help": [
-      "Usage: chora acceptance [options] [command]",
+      "Usage: betty acceptance [options] [command]",
       "",
       "Create, run and evaluate the log-chain acceptance scenario",
       "",
@@ -2131,7 +2131,7 @@
   {
     "command": "acceptance create",
     "help": [
-      "Usage: chora acceptance create [options] <scenario>",
+      "Usage: betty acceptance create [options] <scenario>",
       "",
       "Create the isolated fixture repos and task of an acceptance scenario (only",
       "log-chain exists)",
@@ -2145,7 +2145,7 @@
   {
     "command": "acceptance run",
     "help": [
-      "Usage: chora acceptance run [options] <task>",
+      "Usage: betty acceptance run [options] <task>",
       "",
       "Have a coding agent surface diagnose the acceptance task and save its output",
       "",
@@ -2174,7 +2174,7 @@
   {
     "command": "acceptance evaluate",
     "help": [
-      "Usage: chora acceptance evaluate [options] <run-dir>",
+      "Usage: betty acceptance evaluate [options] <run-dir>",
       "",
       "Evaluate the output of an acceptance run directory",
       "",
@@ -2187,7 +2187,7 @@
   {
     "command": "update",
     "help": [
-      "Usage: chora update [options] [command]",
+      "Usage: betty update [options] [command]",
       "",
       "Check, update, or recover this npm global installation",
       "",
@@ -2214,7 +2214,7 @@
   {
     "command": "update status",
     "help": [
-      "Usage: chora update status [options]",
+      "Usage: betty update status [options]",
       "",
       "Show the local installation state: versions, enable state and locks; no network",
       "or writes",
@@ -2228,7 +2228,7 @@
   {
     "command": "update check",
     "help": [
-      "Usage: chora update check [options]",
+      "Usage: betty update check [options]",
       "",
       "Check the registry for a compatible newer version and record the result,",
       "without installing",
@@ -2259,7 +2259,7 @@
   {
     "command": "update apply",
     "help": [
-      "Usage: chora update apply [options]",
+      "Usage: betty update apply [options]",
       "",
       "Install a newer version in an isolated generation, verify it, then switch the",
       "CLI and its bundled skills",
@@ -2290,7 +2290,7 @@
   {
     "command": "update recover",
     "help": [
-      "Usage: chora update recover [options]",
+      "Usage: betty update recover [options]",
       "",
       "Finish an interrupted update, or reclaim dead update locks, and retry",
       "",
@@ -2320,7 +2320,7 @@
   {
     "command": "update config",
     "help": [
-      "Usage: chora update config [options] <mode>",
+      "Usage: betty update config [options] <mode>",
       "",
       "Enable or disable automatic updates for this installation",
       "",
@@ -2344,7 +2344,7 @@
   {
     "command": "plugins",
     "help": [
-      "Usage: chora plugins [options] [command]",
+      "Usage: betty plugins [options] [command]",
       "",
       "Inspect the plugins this installation loads",
       "",
@@ -2361,7 +2361,7 @@
   {
     "command": "plugins list",
     "help": [
-      "Usage: chora plugins list [options]",
+      "Usage: betty plugins list [options]",
       "",
       "List bundled and configured plugins with their load status",
       "",
@@ -2374,15 +2374,15 @@
   {
     "command": "skill",
     "help": [
-      "Usage: chora skill [options] [command]",
+      "Usage: betty skill [options] [command]",
       "",
-      "Manage the chora bundled skill",
+      "Manage the betty bundled skill",
       "",
       "Options:",
       "  -h, --help                  display help for command",
       "",
       "Commands:",
-      "  install [options] [source]  Install the chora bundled skill, or one from a",
+      "  install [options] [source]  Install the betty bundled skill, or one from a",
       "                              source, for the coding agents",
       "  update [options] [skill]    Refresh an installed skill from its package-owned",
       "                              source",
@@ -2394,15 +2394,15 @@
   {
     "command": "skill install",
     "help": [
-      "Usage: chora skill install [options] [source]",
+      "Usage: betty skill install [options] [source]",
       "",
-      "Install the chora bundled skill, or one from a source, for the coding agents",
+      "Install the betty bundled skill, or one from a source, for the coding agents",
       "",
       "Arguments:",
       "  source           local path, GitHub shorthand, Git URL, or zip URL",
       "",
       "Options:",
-      "  --skill <name>   skill name to install (default: \"chora\")",
+      "  --skill <name>   skill name to install (default: \"betty\")",
       "  --agent <agent>  target agent to install into; repeat to override defaults",
       "                   (default: [])",
       "  --project        install into the current project instead of user-global",
@@ -2415,7 +2415,7 @@
       {
         "flags": "--skill <name>",
         "description": "skill name to install",
-        "defaultValue": "chora",
+        "defaultValue": "betty",
         "mandatory": false
       },
       {
@@ -2441,12 +2441,12 @@
   {
     "command": "skill update",
     "help": [
-      "Usage: chora skill update [options] [skill]",
+      "Usage: betty skill update [options] [skill]",
       "",
       "Refresh an installed skill from its package-owned source",
       "",
       "Arguments:",
-      "  skill       skill name to update (default: chora)",
+      "  skill       skill name to update (default: betty)",
       "",
       "Options:",
       "  --project   update the current project skill instead of user-global skill",

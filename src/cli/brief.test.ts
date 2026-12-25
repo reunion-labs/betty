@@ -112,10 +112,10 @@ describe('--brief through the CLI', () => {
   let root = '';
 
   beforeEach(async () => {
-    base = await makeTempDir('chora-brief-');
+    base = await makeTempDir('betty-brief-');
     root = path.join(base, 'root');
-    vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
-    vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
+    vi.stubEnv('BETTY_CONFIG_HOME', path.join(base, 'config'));
+    vi.stubEnv('BETTY_POOL_AUTOFILL', '0');
     await initRoot(root);
     for (const name of ['api', 'web', 'worker']) {
       const repo = path.join(base, 'sources', name);
@@ -137,7 +137,7 @@ describe('--brief through the CLI', () => {
     const stdout: string[] = [];
     const stderr: string[] = [];
     let code = 0;
-    await runCli(['node', 'chora', '--root', root, ...args], {
+    await runCli(['node', 'betty', '--root', root, ...args], {
       stdout: (value) => stdout.push(value),
       stderr: (value) => stderr.push(value),
       stdin: Readable.from(['']),
@@ -251,7 +251,7 @@ describe('--brief through the CLI', () => {
     const failed = await cli('--json', '--brief', 'doctor', 'doc');
     expect(failed.code).toBe(1);
     // one repairable check beside drift: the hint names the repair and says that the workspace is usable
-    expect(failed.err.error).toMatchObject({ code: 'VALIDATION_ERROR', message: 'Task doctor failed.', hint: expect.stringMatching(/^The workspace is usable\. Fix the repairable checks: preview with `chora doctor task-doc-\w+ --repair --dry-run --json`, then run `chora doctor task-doc-\w+ --repair --execute --json`\. The other failing checks are drift /) });
+    expect(failed.err.error).toMatchObject({ code: 'VALIDATION_ERROR', message: 'Task doctor failed.', hint: expect.stringMatching(/^The workspace is usable\. Fix the repairable checks: preview with `betty doctor task-doc-\w+ --repair --dry-run --json`, then run `betty doctor task-doc-\w+ --repair --execute --json`\. The other failing checks are drift /) });
     const details = failed.err.error.details;
     expect(details).toMatchObject({ brief: true, ok: false, health: 'degraded', summary: { drift: 1, repairable: 1 }, task: { personalPromptChars: Array.from(prompt).length } });
     expect(details.checks.map((check: Record<string, unknown>) => check.check)).toEqual(['file:AGENTS.md', 'dirty']);

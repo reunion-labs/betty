@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ChoraStatusCommandResult",
+  "title": "BettyStatusCommandResult",
   "description": "Status reports persisted repository paths and current Git/workspace state. Hook attempts are queried separately via hooks status, including after logical destruction; no dependency readiness is inferred.",
   "type": "object",
   "required": ["ok", "command", "data"],

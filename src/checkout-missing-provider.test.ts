@@ -39,7 +39,7 @@ async function runCli(args: string[]): Promise<{ stdout: string; stderr: string;
   const stdout: string[] = [];
   const stderr: string[] = [];
   let exitCode = 0;
-  await runCliEntrypoint(['node', 'chora', '--root', root, '--json', '--no-auto-update', ...args], {
+  await runCliEntrypoint(['node', 'betty', '--root', root, '--json', '--no-auto-update', ...args], {
     stdout: (value) => stdout.push(value), stderr: (value) => stderr.push(value),
     stdin: Readable.from(['']), setExitCode: (value) => { exitCode = value; }
   });

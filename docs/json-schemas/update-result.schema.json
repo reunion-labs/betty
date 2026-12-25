@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "update-result.schema.json",
-  "title": "Chora update command result",
+  "title": "Betty update command result",
   "type": "object",
   "required": ["ok", "command", "data"],
   "additionalProperties": false,
@@ -43,7 +43,7 @@
       "type": "object", "additionalProperties": false,
       "required": ["name", "target", "digest"],
       "properties": {
-        "name": { "enum": ["chora"] },
+        "name": { "enum": ["betty"] },
         "target": { "type": "string" },
         "digest": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
       }

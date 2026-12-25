@@ -33,7 +33,7 @@ function manifestFor(id: string, workspaceName: string | null = null): Manifest 
 }
 
 async function render(id: string, seed: ContextSeed = {}, workspaceName: string | null = null) {
-  const taskRoot = path.join(await makeTempDir('chora-templates-'), `task-${id}`);
+  const taskRoot = path.join(await makeTempDir('betty-templates-'), `task-${id}`);
   const manifest = manifestFor(id, workspaceName);
   await renderTaskFiles(taskRoot, manifest, seed);
   const read = (file: string) => fs.readFile(path.join(taskRoot, file), 'utf8');
@@ -80,13 +80,13 @@ describe('rendered AGENTS.md', () => {
         '- Put conclusions such as designs, investigation reports, and review results in `context/notes/<topic>.md`.',
         '- Record each check as one row in `context/notes/validation.md`: what was checked, how, the result, and the evidence path. Include cross-repo validation and ordering.',
         '- Put raw outputs such as JSON, logs, stderr, and screenshots under `context/evidence/<YYYYMMDD>-<topic>/` and link them from the conclusion.',
-        '- `context/runs/` is written by chora; do not add files there.',
+        '- `context/runs/` is written by betty; do not add files there.',
         '- Integrations such as bot orchestrators keep their files under `context/<integration>/`.'
       ].join('\n')
     );
     expect(section(agents, '## Working Rules')).not.toContain('validation.md');
     expect(section(agents, '## Tooling')).toContain(
-      '- Use `chora doctor task-agents01 --json` to verify workspace health. It exits 1 whenever `ok` is false, uncommitted changes included, with the result in `error.details`; `operational: true` there means the workspace is usable, and the error\'s hint says whether a repair applies.\n'
+      '- Use `betty doctor task-agents01 --json` to verify workspace health. It exits 1 whenever `ok` is false, uncommitted changes included, with the result in `error.details`; `operational: true` there means the workspace is usable, and the error\'s hint says whether a repair applies.\n'
     );
     expect(agents).not.toContain('whiteboard');
     expect(agents).toBe(taskSurfaceContents(taskRoot, manifest)['AGENTS.md']);
@@ -293,7 +293,7 @@ describe('rendered repository-free surfaces', () => {
   }
 
   async function renderNoRepos(id: string, seed: ContextSeed = {}) {
-    const taskRoot = path.join(await makeTempDir('chora-templates-'), `task-${id}`);
+    const taskRoot = path.join(await makeTempDir('betty-templates-'), `task-${id}`);
     const manifest = noRepoManifest(id);
     await renderTaskFiles(taskRoot, manifest, seed);
     const read = (file: string) => fs.readFile(path.join(taskRoot, file), 'utf8');
@@ -325,13 +325,13 @@ describe('rendered repository-free surfaces', () => {
       [
         'None.',
         '',
-        'This is a repository-free workspace for Prompt, configuration, and other non-code work. Keep drafts and research under the task root or `context/`; do not invent repositories or run repository commands. Add the first repository with `chora add-repo task-noagents01 --repo <name>` when code changes become necessary.'
+        'This is a repository-free workspace for Prompt, configuration, and other non-code work. Keep drafts and research under the task root or `context/`; do not invent repositories or run repository commands. Add the first repository with `betty add-repo task-noagents01 --repo <name>` when code changes become necessary.'
       ].join('\n')
     );
     const workingRules = section(agents, '## Working Rules');
     expect(workingRules).toContain('- This workspace has no business repositories. Keep Prompt and configuration drafts, research notes, and configuration under the task root or `context/`.');
     expect(workingRules).toContain('Do not run install, build, test, lint, commit, or push commands against imagined repositories');
-    expect(workingRules).toContain('- If code changes become necessary, add the first repository with `chora add-repo task-noagents01 --repo <name>` (or a business selection)');
+    expect(workingRules).toContain('- If code changes become necessary, add the first repository with `betty add-repo task-noagents01 --repo <name>` (or a business selection)');
     expect(workingRules).not.toContain('source of truth for repo paths');
     expect(workingRules.split('\n').at(-1)).toBe(INFRASTRUCTURE_RULE);
     expect(agents).toBe(taskSurfaceContents(taskRoot, manifest)['AGENTS.md']);
@@ -372,7 +372,7 @@ describe('rendered repository-free surfaces', () => {
         [['A', 'B', 'C'], 'A, B, C, and other non-code work', 'A, B and C', 'A/B/C']
       ] as const) {
         wording({ nonCodeArtifacts: [...artifacts] });
-        const taskRoot = path.join(await makeTempDir('chora-templates-'), 'task-worded01');
+        const taskRoot = path.join(await makeTempDir('betty-templates-'), 'task-worded01');
         await renderTaskFiles(taskRoot, noRepoManifest('worded01'), {});
         const files = {
           'AGENTS.md': await fs.readFile(path.join(taskRoot, 'AGENTS.md'), 'utf8'),
@@ -437,7 +437,7 @@ describe('rendered child task surfaces', () => {
   }
 
   it('adds a Parent Task section after Task Identity and a Base Commit line to every repository', async () => {
-    const taskRoot = path.join(await makeTempDir('chora-templates-'), 'task-slug-child01-child01');
+    const taskRoot = path.join(await makeTempDir('betty-templates-'), 'task-slug-child01-child01');
     const manifest = childManifest('child01');
     await renderTaskFiles(taskRoot, manifest, {});
     const agents = await fs.readFile(path.join(taskRoot, 'AGENTS.md'), 'utf8');
@@ -457,9 +457,9 @@ describe('rendered child task surfaces', () => {
         '- Parent Task ID: parent01',
         "- This is a child task. Each repository's task branch starts at the parent checkout commit listed as Base Commit under Active Repositories; Base Ref names the parent branch it came from, or repeats that commit when the parent checkout was detached. Later parent changes never reach this task.",
         "- Materials copied from the parent are under `context/inherited/`, and `context/inherited/files.json` records what was copied and when. They are snapshots that never sync with the parent; record new conclusions and proposed design changes in this task's `context/notes/`.",
-        '- Do not edit the parent task or other child tasks. Inspect the parent read-only with `chora status parent01 --json`.',
-        "- Write the delivery summary in `context/result.md`: the problem and fix, each repository's base and fix commit or MR with the integration order, the validation and its evidence, and remaining risks. Keep evidence under `context/` and link it relative to result.md. Hand selected files back with `chora child return task-slug-child01-child01 --path result.md --json` (paths are relative to `context/`); they land in the parent's `context/child-results/task-slug-child01-child01/`. Code reaches the parent only through review and an explicit merge or cherry-pick into the parent branch.",
-        '- End this task before its parent: `chora end` refuses a parent that still has active child tasks.'
+        '- Do not edit the parent task or other child tasks. Inspect the parent read-only with `betty status parent01 --json`.',
+        "- Write the delivery summary in `context/result.md`: the problem and fix, each repository's base and fix commit or MR with the integration order, the validation and its evidence, and remaining risks. Keep evidence under `context/` and link it relative to result.md. Hand selected files back with `betty child return task-slug-child01-child01 --path result.md --json` (paths are relative to `context/`); they land in the parent's `context/child-results/task-slug-child01-child01/`. Code reaches the parent only through review and an explicit merge or cherry-pick into the parent branch.",
+        '- End this task before its parent: `betty end` refuses a parent that still has active child tasks.'
       ].join('\n')
     );
     expect(agents).toContain(`  - Base Ref: feature/parent\n  - Base Commit: ${BASE_SHA}\n  - Task Branch: task/slug-child01/repo-a/child01\n`);
@@ -483,9 +483,9 @@ describe('rendered child task surfaces', () => {
     await expect(recordStartFailure(taskRoot, { code: 'VALIDATION_ERROR', message: 'doctor failed' }, '- A custom recovery line.')).resolves.toBe(true);
     const noted = await fs.readFile(currentTaskPath, 'utf8');
     expect(noted).toMatch(
-      /## Current State\n\n<!-- chora:start-failure -->\n- Workspace creation failed at \S+: VALIDATION_ERROR — doctor failed\n- A custom recovery line\.\n<!-- \/chora:start-failure -->\n\n/
+      /## Current State\n\n<!-- betty:start-failure -->\n- Workspace creation failed at \S+: VALIDATION_ERROR — doctor failed\n- A custom recovery line\.\n<!-- \/betty:start-failure -->\n\n/
     );
-    expect(noted).not.toContain('Re-run `chora start`');
+    expect(noted).not.toContain('Re-run `betty start`');
     await expect(clearStartFailure(taskRoot)).resolves.toBe(true);
     await expect(fs.readFile(currentTaskPath, 'utf8')).resolves.toBe(original);
   });
@@ -493,7 +493,7 @@ describe('rendered child task surfaces', () => {
 
 describe('start failure note', () => {
   const NOTE =
-    /^([\s\S]*## Current State\n\n)<!-- chora:start-failure -->\n- Workspace creation failed at (\S+): (\S+) — (.*)\n- Repos may be missing\. Re-run `chora start` with the same slug and repos to resume; this note is removed when start succeeds\.\n<!-- \/chora:start-failure -->\n\n([\s\S]*)$/;
+    /^([\s\S]*## Current State\n\n)<!-- betty:start-failure -->\n- Workspace creation failed at (\S+): (\S+) — (.*)\n- Repos may be missing\. Re-run `betty start` with the same slug and repos to resume; this note is removed when start succeeds\.\n<!-- \/betty:start-failure -->\n\n([\s\S]*)$/;
 
   it('inserts one note right after Current State, replaces an older note, and clearing restores the file', async () => {
     const { taskRoot, currentTaskPath } = await render('note01', { goal: 'Keep this goal' });
@@ -517,7 +517,7 @@ describe('start failure note', () => {
 
     await expect(recordStartFailure(taskRoot, { code: 'VALIDATION_ERROR', message: 'second failure' })).resolves.toBe(true);
     const second = await fs.readFile(currentTaskPath, 'utf8');
-    expect(second.split('<!-- chora:start-failure -->')).toHaveLength(2);
+    expect(second.split('<!-- betty:start-failure -->')).toHaveLength(2);
     expect(second.match(NOTE)?.slice(3, 5)).toEqual(['VALIDATION_ERROR', 'second failure']);
     expect(second).not.toContain('fetch failed');
 
@@ -536,17 +536,17 @@ describe('start failure note', () => {
         '',
         '## Current State',
         '',
-        '<!-- chora:start-failure -->',
+        '<!-- betty:start-failure -->',
         '- Workspace creation failed at 2026-05-25T00:00:00.000Z: GIT_CACHE_ERROR — old',
-        '<!-- /chora:start-failure -->',
+        '<!-- /betty:start-failure -->',
         '',
         'Owner: me',
         '',
         '## Notes',
         '',
-        '<!-- chora:start-failure -->',
+        '<!-- betty:start-failure -->',
         '- copied by hand',
-        '<!-- /chora:start-failure -->',
+        '<!-- /betty:start-failure -->',
         'kept line',
         ''
       ].join('\n')
@@ -556,7 +556,7 @@ describe('start failure note', () => {
   });
 
   it('never throws and reports false when current-task.md is missing, has no Current State section, or cannot be written', async () => {
-    const missingRoot = await makeTempDir('chora-templates-missing-');
+    const missingRoot = await makeTempDir('betty-templates-missing-');
     await expect(recordStartFailure(missingRoot, { code: 'UNEXPECTED_ERROR', message: 'x' })).resolves.toBe(false);
     await expect(clearStartFailure(missingRoot)).resolves.toBe(false);
     await expect(fs.readdir(missingRoot)).resolves.toEqual([]);
@@ -652,7 +652,7 @@ describe('replaceTaskFile', () => {
 
   it('writes a file with another hard link in place, so both names see the change', async () => {
     const { taskRoot, currentTaskPath } = await render('replace-hardlink');
-    const other = path.join(await makeTempDir('chora-templates-hard-'), 'notes.md');
+    const other = path.join(await makeTempDir('betty-templates-hard-'), 'notes.md');
     await fs.link(currentTaskPath, other);
     await replaceTaskFile(taskRoot, currentTaskPath, 'both names');
     expect(await fs.readFile(other, 'utf8')).toBe('both names');
@@ -662,7 +662,7 @@ describe('replaceTaskFile', () => {
 
   it('stages the copy under context/ when the task root is reached through a symlinked directory', async () => {
     const { taskRoot, read } = await render('replace-linked-root');
-    const linkedRoot = path.join(await makeTempDir('chora-templates-linked-'), 'task');
+    const linkedRoot = path.join(await makeTempDir('betty-templates-linked-'), 'task');
     await fs.symlink(taskRoot, linkedRoot);
     const realRename = fs.rename.bind(fs);
     const staged: string[] = [];
@@ -688,7 +688,7 @@ describe('replaceTaskFile', () => {
 
   it.skipIf(process.getuid?.() === 0)('writes in place through a symlink whose target directory cannot be written', async () => {
     const { taskRoot, currentTaskPath } = await render('replace-locked-dir');
-    const directory = await makeTempDir('chora-templates-locked-');
+    const directory = await makeTempDir('betty-templates-locked-');
     const elsewhere = path.join(directory, 'notes.md');
     await fs.writeFile(elsewhere, 'linked');
     await fs.rm(currentTaskPath);
@@ -707,7 +707,7 @@ describe('replaceTaskFile', () => {
 
   it('replaces the target of a symlink and keeps the link', async () => {
     const { taskRoot, currentTaskPath } = await render('replace-link');
-    const elsewhere = path.join(await makeTempDir('chora-templates-link-'), 'notes.md');
+    const elsewhere = path.join(await makeTempDir('betty-templates-link-'), 'notes.md');
     await fs.writeFile(elsewhere, 'linked');
     await fs.rm(currentTaskPath);
     await fs.symlink(elsewhere, currentTaskPath);

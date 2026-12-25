@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ChoraPluginsListResult",
+  "title": "BettyPluginsListResult",
   "description": "Result envelope of `plugins list --json`. Bundled plugins come first (distribution order), then plugins.yaml entries in file order. A failed entry carries the CONFIG_ERROR that fail-closed commands report; `name` is then the plugin name when known, else the module spec, `plugins.yaml` for an invalid file, or `bundled[<index>]`.",
   "type": "object",
   "required": ["ok", "command", "data"],

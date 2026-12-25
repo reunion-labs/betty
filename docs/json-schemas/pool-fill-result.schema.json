@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Chora pool fill result data",
+  "title": "Betty pool fill result data",
   "description": "`pool fill`: the outcome of filling each repo, or with --background of starting a detached worker for it. A failed fill is a result, not a command error: its error is also in `pool status`.",
   "type": "object",
   "additionalProperties": false,

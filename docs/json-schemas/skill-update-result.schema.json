@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "skill-update-result.schema.json",
-  "title": "Chora skill update result",
+  "title": "Betty skill update result",
   "type": "object",
   "additionalProperties": false,
   "required": ["skill", "command", "dryRun", "updated"],

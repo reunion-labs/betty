@@ -14,8 +14,8 @@ let root = '';
 let sources = '';
 
 beforeEach(async () => {
-  root = await makeTempDir('chora-cache-lock-');
-  sources = await makeTempDir('chora-cache-lock-src-');
+  root = await makeTempDir('betty-cache-lock-');
+  sources = await makeTempDir('betty-cache-lock-src-');
   await initRoot(root);
 });
 
@@ -295,14 +295,14 @@ describe('the remote settings of a mirror', () => {
     // `mirror` with no value is an implicit true.
     await fs.writeFile(config, (await fs.readFile(config, 'utf8')).replace(/\tmirror = false\n/, '\tmirror\n'));
     expect(await fs.readFile(config, 'utf8')).toMatch(/\tmirror\n/);
-    git(['-C', mirror, 'config', '--add', 'remote.chora-source.fetch', '+refs/heads/*:refs/remotes/chora-source/*']);
+    git(['-C', mirror, 'config', '--add', 'remote.betty-source.fetch', '+refs/heads/*:refs/remotes/betty-source/*']);
     git(['-C', mirror, 'config', '--add', 'remote.lfsdefault', 'origin']);
 
     await expect(ensureMirror(root, 'repo-a', localSource(source))).resolves.toMatchObject({ status: 'fresh' });
 
-    expect(values(mirror, 'remote.chora-source.mirror')).toEqual(['false']);
-    expect(values(mirror, 'remote.chora-source.fetch')).toEqual(['+refs/heads/*:refs/remotes/chora-source/*']);
-    expect(values(mirror, 'remote.lfsdefault')).toEqual(['chora-source']);
+    expect(values(mirror, 'remote.betty-source.mirror')).toEqual(['false']);
+    expect(values(mirror, 'remote.betty-source.fetch')).toEqual(['+refs/heads/*:refs/remotes/betty-source/*']);
+    expect(values(mirror, 'remote.lfsdefault')).toEqual(['betty-source']);
   });
 });
 
@@ -319,7 +319,7 @@ describe('the timeout of the mirror lock', () => {
       details: { lockDir, owner, ownerAlive: true, retryable: true }
     });
     expect(error.hint).toBe(
-      `Another chora command (pid ${process.pid}, since 2026-12-18T10:00:00.000Z) holds this lock while it clones, fetches, rebuilds or maintains (cache gc --execute) the mirror, which can take minutes. Run the command again once that command ends; the lock is released then. Do not force the lock while it is running.`
+      `Another betty command (pid ${process.pid}, since 2026-12-18T10:00:00.000Z) holds this lock while it clones, fetches, rebuilds or maintains (cache gc --execute) the mirror, which can take minutes. Run the command again once that command ends; the lock is released then. Do not force the lock while it is running.`
     );
   });
 
@@ -329,6 +329,6 @@ describe('the timeout of the mirror lock', () => {
   ])('keeps the unlock hint for a lock %s, and is not retryable', (_label, owner) => {
     const error = lockTimeoutError(lockDir, owner) as import('./errors.js').CliError;
     expect(error.details).toEqual({ lockDir, owner, ownerAlive: false, retryable: false });
-    expect(error.hint).toBe('Run `chora cache unlock big-repo` after confirming the owner process is gone; the Skill reference on locks (skills/chora/references/hooks.md) says when --force is needed.');
+    expect(error.hint).toBe('Run `betty cache unlock big-repo` after confirming the owner process is gone; the Skill reference on locks (skills/betty/references/hooks.md) says when --force is needed.');
   });
 });

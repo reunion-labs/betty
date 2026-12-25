@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Chora pool set result data",
+  "title": "Betty pool set result data",
   "description": "`pool set`: the repo's pool configuration after the change.",
   "type": "object",
   "additionalProperties": false,

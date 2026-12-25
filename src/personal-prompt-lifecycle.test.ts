@@ -37,7 +37,7 @@ function expectResultSchemaValid(schemaName: string, label: string, value: unkno
 
 const PERSONAL_SECTION_HEADING = '## User Instructions';
 const PERSONAL_SECTION_FOOTER =
-  '_Snapshot of the workspace personal prompt captured from `chora prompt` when this workspace was created; it is never refreshed for this task._';
+  '_Snapshot of the workspace personal prompt captured from `betty prompt` when this workspace was created; it is never refreshed for this task._';
 
 async function makeSourceRepo(parent: string, name: string, agentsMd?: string): Promise<string> {
   const repo = path.join(parent, name);
@@ -48,7 +48,7 @@ async function makeSourceRepo(parent: string, name: string, agentsMd?: string): 
   }
   git(['init', '-b', 'main'], repo, true);
   git(['config', 'user.email', 'test@example.local'], repo);
-  git(['config', 'user.name', 'Chora Test'], repo);
+  git(['config', 'user.name', 'Betty Test'], repo);
   git(['add', '.'], repo);
   git(['commit', '-m', 'init'], repo);
   return repo;
@@ -73,8 +73,8 @@ function promptFilePath(root: string): string {
 
 describe('personal prompt task lifecycle snapshot', () => {
   it('snapshots the prompt at start and keeps it stable across resume, add-repo, and repair', async () => {
-    const root = await makeTempDir('chora-pp-root-');
-    const sources = await makeTempDir('chora-pp-src-');
+    const root = await makeTempDir('betty-pp-root-');
+    const sources = await makeTempDir('betty-pp-src-');
     await makeSourceRepo(sources, 'repo-a');
     await makeSourceRepo(sources, 'repo-b');
     await initRoot(root);
@@ -236,8 +236,8 @@ describe('personal prompt task lifecycle snapshot', () => {
   }, externalTimeout(90_000));
 
   it('never modifies a business repo AGENTS.md while generating the workspace AGENTS.md', async () => {
-    const root = await makeTempDir('chora-pp-biz-root-');
-    const sources = await makeTempDir('chora-pp-biz-src-');
+    const root = await makeTempDir('betty-pp-biz-root-');
+    const sources = await makeTempDir('betty-pp-biz-src-');
     const businessAgents = '# Business Repo Guide\n\n业务仓库自己的说明，必须原样保留。\n';
     const source = await makeSourceRepo(sources, 'repo-c', businessAgents);
     await initRoot(root);
@@ -260,8 +260,8 @@ describe('personal prompt task lifecycle snapshot', () => {
   }, externalTimeout(60_000));
 
   it('never persists a null/empty snapshot when start races a prompt write parked at rename', async () => {
-    const root = await makeTempDir('chora-pp-race-root-');
-    const sources = await makeTempDir('chora-pp-race-src-');
+    const root = await makeTempDir('betty-pp-race-root-');
+    const sources = await makeTempDir('betty-pp-race-src-');
     await makeSourceRepo(sources, 'repo-a');
     await initRoot(root);
     await scanRepos(root, sources, true);

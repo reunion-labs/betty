@@ -22,30 +22,30 @@ import { makeTempDir } from './testing/index.js';
 
 let base: string, root: string, config: string, source: string, log: string, orderLog: string;
 const runnerScript = `import fs from 'node:fs';
-const request = JSON.parse(fs.readFileSync(process.env.CHORA_AGENT_REQUEST, 'utf8'));
+const request = JSON.parse(fs.readFileSync(process.env.BETTY_AGENT_REQUEST, 'utf8'));
 const mode = process.argv[2]; const log = process.argv[3];
 if (mode === 'gate') while (!fs.existsSync(process.argv[4])) await new Promise(r => setTimeout(r, 10));
 fs.appendFileSync(log, JSON.stringify({request, cwd:process.cwd(), argv:process.argv.slice(4)})+'\\n');
 if (mode === 'missing') process.exit(0);
-if (mode === 'invalid') fs.writeFileSync(process.env.CHORA_AGENT_RESULT, '{}');
-else fs.writeFileSync(process.env.CHORA_AGENT_RESULT, JSON.stringify({schemaVersion:1, runId:request.runId,
+if (mode === 'invalid') fs.writeFileSync(process.env.BETTY_AGENT_RESULT, '{}');
+else fs.writeFileSync(process.env.BETTY_AGENT_RESULT, JSON.stringify({schemaVersion:1, runId:request.runId,
  eventId:request.eventId, taskId:mode==='mismatch'?'another-task':request.taskId, requestDigest:request.requestDigest,
  status:mode==='failed'?'failed':'succeeded', summary:'fixture result'}));
 if (mode === 'exit') process.exit(7);
 `;
 const recorderScript = `import fs from 'node:fs';
-const context = JSON.parse(fs.readFileSync(process.env.CHORA_HOOK_CONTEXT, 'utf8'));
+const context = JSON.parse(fs.readFileSync(process.env.BETTY_HOOK_CONTEXT, 'utf8'));
 fs.appendFileSync(process.argv[2], JSON.stringify({label:process.argv[3], event:context.event, result:context.result.status})+'\\n');
 if (process.argv[4]) fs.writeFileSync(process.argv[4], process.argv[5]);
 if (process.argv[3].startsWith('fail-')) process.exit(9);
 `;
 const PROMPT = 'Inspect the task and record the result.';
 beforeEach(async () => {
-  base = await makeTempDir('chora-prompt-hook-');
+  base = await makeTempDir('betty-prompt-hook-');
   root = path.join(base, 'root'); config = path.join(base, 'config'); source = path.join(base, 'sources/one');
   log = path.join(base, 'executions.jsonl'); orderLog = path.join(base, 'order.jsonl');
   await fs.mkdir(config); await fs.mkdir(source, { recursive: true });
-  vi.stubEnv('CHORA_CONFIG_HOME', config);
+  vi.stubEnv('BETTY_CONFIG_HOME', config);
   await fs.writeFile(path.join(source, 'README.md'), 'fixture');
   git(['init', '-b', 'main'], source); git(['config', 'user.name', 'Fixture'], source); git(['config', 'user.email', 'fixture@example.local'], source);
   git(['add', '.'], source); git(['commit', '-m', 'fixture'], source);
@@ -71,9 +71,9 @@ async function global(hooks: Record<string, unknown>[], files: Record<string, st
   await fs.writeFile(path.join(config, 'hooks.json'), JSON.stringify({ schema_version: 1, hooks }));
 }
 async function repoHooks(hooks: Record<string, unknown>[], text = 'Repo caller prompt') {
-  await fs.mkdir(path.join(source, '.chora'), { recursive: true });
+  await fs.mkdir(path.join(source, '.betty'), { recursive: true });
   await fs.writeFile(path.join(source, 'prompt.md'), text); await fs.writeFile(path.join(source, 'record.mjs'), recorderScript);
-  await fs.writeFile(path.join(source, '.chora/hooks.json'), JSON.stringify({ schema_version: 1, hooks }));
+  await fs.writeFile(path.join(source, '.betty/hooks.json'), JSON.stringify({ schema_version: 1, hooks }));
   git(['add', '.'], source); git(['commit', '-m', 'repo hooks'], source);
 }
 async function records() { return (await fs.readFile(log, 'utf8')).trim().split('\n').map((line) => JSON.parse(line) as { request: { context: { result: { archiveRoot: string | null } } }; cwd: string; argv: string[] }); }
@@ -101,7 +101,7 @@ async function valid(schemaName: string, value: unknown) {
 }
 async function cli(...args: string[]) {
   const out: string[] = [], err: string[] = []; let code = 0;
-  await runCli(['node', 'chora', '--root', root, '--json', ...args], { stdout: (value) => out.push(value), stderr: (value) => err.push(value), setExitCode: (value) => { code = value; } });
+  await runCli(['node', 'betty', '--root', root, '--json', ...args], { stdout: (value) => out.push(value), stderr: (value) => err.push(value), setExitCode: (value) => { code = value; } });
   return { code, output: out.length ? JSON.parse(out.join('\n')) : null, error: err.length ? JSON.parse(err.join('\n')) : null };
 }
 function onOperationLock(slug: string, change: () => Promise<unknown>) {
@@ -423,7 +423,7 @@ it('no longer offers caller completion, operation continuation, or Hook trust co
     const program = createProgram({ stdout: () => undefined, stderr: () => undefined, setExitCode: () => undefined });
     const hooks = program.commands.find((command) => command.name() === 'hooks')!;
     expect(hooks.commands.map((command) => command.name())).not.toContain(name);
-    await expect(program.parseAsync(['node', 'chora', '--root', root, '--json', 'hooks', name, 'unused'], { from: 'node' }))
+    await expect(program.parseAsync(['node', 'betty', '--root', root, '--json', 'hooks', name, 'unused'], { from: 'node' }))
       .rejects.toMatchObject({ code: 'VALIDATION_ERROR', exitCode: 1, message: `unknown command '${name}'`, details: { commanderCode: 'commander.unknownCommand' } });
   }
 });

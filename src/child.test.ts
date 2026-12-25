@@ -31,12 +31,12 @@ const IGNORED = '.env.local\nlocal/\nlocallink\nlinkdir\n*.ignored\n';
 const PROMPT = 'Confirm the child plan.';
 const SELECTION_INVALID = 'The child task selection is not valid.';
 const checkoutReason = (parent: string) =>
-  `The parent checkout is missing, has no commit, or does not use the task mirror recorded in its manifest; check the parent task with \`chora doctor ${parent} --json\`.`;
+  `The parent checkout is missing, has no commit, or does not use the task mirror recorded in its manifest; check the parent task with \`betty doctor ${parent} --json\`.`;
 const COPY_CHANGED = 'A selected path changed into a symbolic link or special file while it was being copied.';
 const CHILD_NOTE =
-  /## Current State\n\n<!-- chora:start-failure -->\n- Workspace creation failed at (\S+): ([A-Z_]+) — (.+)\n- Repos, inherited materials or local files may be missing\. A child task cannot be resumed: check `chora end <task> --dry-run --json`, end this task, then run `chora child create` again\.\n<!-- \/chora:start-failure -->\n\n/;
+  /## Current State\n\n<!-- betty:start-failure -->\n- Workspace creation failed at (\S+): ([A-Z_]+) — (.+)\n- Repos, inherited materials or local files may be missing\. A child task cannot be resumed: check `betty end <task> --dry-run --json`, end this task, then run `betty child create` again\.\n<!-- \/betty:start-failure -->\n\n/;
 const recorderScript = `import fs from 'node:fs';
-const context = JSON.parse(fs.readFileSync(process.env.CHORA_HOOK_CONTEXT, 'utf8'));
+const context = JSON.parse(fs.readFileSync(process.env.BETTY_HOOK_CONTEXT, 'utf8'));
 fs.appendFileSync(process.argv[2], JSON.stringify({ label: process.argv[3], event: context.event, result: context.result.status, parentId: context.task.parent_id ?? null }) + '\\n');
 if (process.argv[3].startsWith('fail-')) process.exit(9);
 `;
@@ -49,13 +49,13 @@ else execFileSync('mkfifo', [target]);
 `;
 
 beforeEach(async () => {
-  base = await makeTempDir('chora-child-');
+  base = await makeTempDir('betty-child-');
   root = path.join(base, 'root');
   sources = path.join(base, 'sources');
   config = path.join(base, 'config');
   orderLog = path.join(base, 'order.jsonl');
   await fs.mkdir(config, { recursive: true });
-  vi.stubEnv('CHORA_CONFIG_HOME', config);
+  vi.stubEnv('BETTY_CONFIG_HOME', config);
   for (const name of ['alpha', 'beta', 'gamma']) {
     await sourceRepo(name);
   }
@@ -196,7 +196,7 @@ async function cliWith(run: typeof runCli, ...args: string[]) {
   const out: string[] = [];
   const err: string[] = [];
   let code = 0;
-  await run(['node', 'chora', '--root', root, '--json', ...args], {
+  await run(['node', 'betty', '--root', root, '--json', ...args], {
     stdout: (value) => out.push(value),
     stderr: (value) => err.push(value),
     setExitCode: (value) => {
@@ -377,7 +377,7 @@ describe('child create', () => {
     expect(agents).toContain(`## Parent Task\n\n- Parent Task ID: ${parent.id}\n`);
     expect(agents).toContain(`  - Base Ref: task/parent/${parent.id}\n  - Base Commit: ${alphaSha}\n  - Task Branch: task/kid-task/${task.id}\n`);
     expect(agents).toContain(`  - Base Ref: ${betaSha}\n  - Base Commit: ${betaSha}\n  - Task Branch: task/kid-task/${task.id}\n`);
-    expect(agents).toContain(`chora child return ${path.basename(childRoot)} --path result.md --json`);
+    expect(agents).toContain(`betty child return ${path.basename(childRoot)} --path result.md --json`);
     expect(await fs.readFile(path.join(childRoot, 'context/current-task.md'), 'utf8')).toContain('Child goal');
 
     expect(await snapshot(parent.root)).toEqual(parentBefore);
@@ -494,7 +494,7 @@ describe('child create', () => {
     });
     const logged = await runIndex(data.taskRoot);
     expect(logged).toEqual([
-      { loggedAt: expect.any(String), command: 'child create', ok: true, error: null, dir: expect.stringMatching(/^chora-child-create-\d+$/), durationMs: expect.any(Number) }
+      { loggedAt: expect.any(String), command: 'child create', ok: true, error: null, dir: expect.stringMatching(/^betty-child-create-\d+$/), durationMs: expect.any(Number) }
     ]);
     await valid('run-index-entry', logged[0]);
     await valid('child-create-result', JSON.parse(await fs.readFile(path.join(data.taskRoot, 'context/runs', logged[0]!.dir as string, 'command-result.json'), 'utf8')));
@@ -748,7 +748,7 @@ describe('child create', () => {
     expect(blocked.error.error).toMatchObject({
       code: 'BLOCKING_STATE',
       message,
-      hint: 'Wait for the owner (`chora hooks locks --json` lists it). After a crash, inspect the workspace, then run `chora hooks unlock --task-id <id> --lock-id <id> --note <text> --execute --json` with the task ID and lock ID that hooks locks reports for this lock.'
+      hint: 'Wait for the owner (`betty hooks locks --json` lists it). After a crash, inspect the workspace, then run `betty hooks unlock --task-id <id> --lock-id <id> --note <text> --execute --json` with the task ID and lock ID that hooks locks reports for this lock.'
     });
     const details = blocked.error.error.details;
     expect(details).toMatchObject({
@@ -954,7 +954,7 @@ describe('child create', () => {
     const message = 'Task doctor failed after child create.';
     expect(failed.error.error).toMatchObject({ code: 'VALIDATION_ERROR', message });
     const details = failed.error.error.details;
-    expect(failed.error.error.hint).toBe(`Run \`chora doctor ${path.basename(details.taskRoot)} --json\` for details before using this workspace.`);
+    expect(failed.error.error.hint).toBe(`Run \`betty doctor ${path.basename(details.taskRoot)} --json\` for details before using this workspace.`);
     expect(details).toMatchObject({
       taskRoot: expect.stringMatching(/\/task-kid-[0-9a-f]{8}$/),
       doctor: { operational: false },
@@ -970,7 +970,7 @@ describe('child create', () => {
     expect(JSON.parse(await fs.readFile(path.join(childRoot, 'context/inherited/files.json'), 'utf8'))).toMatchObject({ version: 1 });
     const logged = await runIndex(childRoot);
     expect(logged).toEqual([
-      { loggedAt: expect.any(String), command: 'child create', ok: false, error: { code: 'VALIDATION_ERROR', message }, dir: expect.stringMatching(/^chora-child-create-\d+$/), durationMs: expect.any(Number) }
+      { loggedAt: expect.any(String), command: 'child create', ok: false, error: { code: 'VALIDATION_ERROR', message }, dir: expect.stringMatching(/^betty-child-create-\d+$/), durationMs: expect.any(Number) }
     ]);
     await valid('run-index-entry', logged[0]);
     expect(await snapshot(path.join(parent.root, 'context/runs'))).toEqual(parentRuns);
@@ -999,7 +999,7 @@ describe('child create', () => {
     await endTask(root, childRoot, true, { archiveUntracked: true, reclaim: 'sync' });
     const recreated = await createChildTask(root, parent.id, 'kid', { repos: ['alpha'] });
     expect(recreated.mainOperation).toBe('succeeded');
-    expect(await fs.readFile(path.join(recreated.taskRoot as string, 'context/current-task.md'), 'utf8')).not.toContain('chora:start-failure');
+    expect(await fs.readFile(path.join(recreated.taskRoot as string, 'context/current-task.md'), 'utf8')).not.toContain('betty:start-failure');
   }, externalTimeout(120_000));
 
   it('keeps the child and names the source when a selected path turns into a link or special file while it is copied', async () => {
@@ -1083,7 +1083,7 @@ describe('child create', () => {
     const parent = await startParent(['alpha']);
     const alpha = checkout(parent.root, 'alpha');
     await write(path.join(alpha, 'record.mjs'), recorderScript);
-    await write(path.join(alpha, '.chora/hooks.json'), JSON.stringify({ schema_version: 1, hooks: [script('repo-after', ['workspace.create.after'])] }));
+    await write(path.join(alpha, '.betty/hooks.json'), JSON.stringify({ schema_version: 1, hooks: [script('repo-after', ['workspace.create.after'])] }));
     const baseSha = commitAll(alpha, 'repo hooks');
     await globalHooks([
       prompt('ask', ['workspace.create.before']),
@@ -1322,7 +1322,7 @@ describe('child return', () => {
     });
     const logged = await runIndex(parent.root);
     expect(logged).toEqual([
-      { loggedAt: expect.any(String), command: 'child return', ok: true, error: null, dir: expect.stringMatching(/^chora-child-return-\d+$/), durationMs: expect.any(Number) }
+      { loggedAt: expect.any(String), command: 'child return', ok: true, error: null, dir: expect.stringMatching(/^betty-child-return-\d+$/), durationMs: expect.any(Number) }
     ]);
     await valid('run-index-entry', logged[0]);
     await valid('child-return-result', JSON.parse(await fs.readFile(path.join(parent.root, 'context/runs', logged[0]!.dir as string, 'command-result.json'), 'utf8')));
@@ -1538,7 +1538,7 @@ describe('child return', () => {
     expect(blocked.error.error).toMatchObject({
       code: 'BLOCKING_STATE',
       message: lockMessage,
-      hint: 'Wait for the owner (`chora hooks locks --json` lists it). After a crash, inspect the workspace, then run `chora hooks unlock --task-id <id> --lock-id <id> --note <text> --execute --json` with the task ID and lock ID that hooks locks reports for this lock.'
+      hint: 'Wait for the owner (`betty hooks locks --json` lists it). After a crash, inspect the workspace, then run `betty hooks unlock --task-id <id> --lock-id <id> --note <text> --execute --json` with the task ID and lock ID that hooks locks reports for this lock.'
     });
     expect(blocked.error.error.details).toMatchObject({
       taskId: 'operation:kid',
@@ -1596,7 +1596,7 @@ describe('child return', () => {
     expect(concurrentEnd!.error.error).toMatchObject({
       code: 'BLOCKING_STATE',
       message: lockMessage,
-      hint: 'Wait for the owner (`chora hooks locks --json` lists it). After a crash, inspect the workspace, then run `chora hooks unlock --task-id <id> --lock-id <id> --note <text> --execute --json` with the task ID and lock ID that hooks locks reports for this lock.'
+      hint: 'Wait for the owner (`betty hooks locks --json` lists it). After a crash, inspect the workspace, then run `betty hooks unlock --task-id <id> --lock-id <id> --note <text> --execute --json` with the task ID and lock ID that hooks locks reports for this lock.'
     });
     expect(concurrentEnd!.error.error.details).toMatchObject({
       taskId: 'operation:kid',
@@ -1666,7 +1666,7 @@ describe('child return', () => {
     await write(path.join(childRoot, 'context/result.md'), 'result\n');
 
     const notChild = await caught(returnChildResults(root, parent.root, ['result.md']));
-    expect(notChild).toMatchObject({ code: 'VALIDATION_ERROR', message: 'child return only works for child tasks.', hint: 'Pass a task created with chora child create.' });
+    expect(notChild).toMatchObject({ code: 'VALIDATION_ERROR', message: 'child return only works for child tasks.', hint: 'Pass a task created with betty child create.' });
     expect(notChild.details).toEqual({ childRoot: parent.root });
 
     const none = await cli('child', 'return', childName);
@@ -1713,7 +1713,7 @@ describe('child tasks in other commands', () => {
       expect(started.error.error).toEqual({
         code: 'VALIDATION_ERROR',
         message: 'The slug belongs to a child task, which start cannot resume.',
-        hint: `Use a different slug for a new task. If creating the child task failed, end it with \`chora end ${childName} --execute --json\` and run chora child create again.`,
+        hint: `Use a different slug for a new task. If creating the child task failed, end it with \`betty end ${childName} --execute --json\` and run betty child create again.`,
         details: { childRoot, parentId: parent.id }
       });
     }

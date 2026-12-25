@@ -25,7 +25,7 @@ async function makeSourceRepo(parent: string, name: string): Promise<string> {
   await fs.writeFile(path.join(repo, 'README.md'), `# ${name}\n`);
   git(['init', '-b', 'main'], repo, true);
   git(['config', 'user.email', 'test@example.local'], repo);
-  git(['config', 'user.name', 'Chora Test'], repo);
+  git(['config', 'user.name', 'Betty Test'], repo);
   git(['add', '.'], repo);
   git(['commit', '-m', 'init'], repo);
   return repo;
@@ -55,7 +55,7 @@ async function runCli(args: string[]): Promise<{ stdout: string; stderr: string;
   const stdout: string[] = [];
   const stderr: string[] = [];
   let exitCode = 0;
-  await runCliEntrypoint(['node', 'chora', ...args], {
+  await runCliEntrypoint(['node', 'betty', ...args], {
     stdout: (value) => stdout.push(value),
     stderr: (value) => stderr.push(value),
     stdin: Readable.from(['']),
@@ -87,8 +87,8 @@ async function expectNoActiveTaskRoot(root: string, slug: string): Promise<void>
 
 describe('task lifecycle', () => {
   it('uses worktree materialization by default and keeps lifecycle commands consistent', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -113,7 +113,7 @@ describe('task lifecycle', () => {
     expect(await fs.realpath(path.dirname(configuredHooks))).toBe(
       await fs.realpath(mirrorPath(root, 'repo-a'))
     );
-    expect(await fs.access(path.join(repoPath, '.chora')).then(() => true, () => false)).toBe(false);
+    expect(await fs.access(path.join(repoPath, '.betty')).then(() => true, () => false)).toBe(false);
 
     const doctor = await doctorTask(taskRoot);
     expect(doctor.ok).toBe(true);
@@ -172,8 +172,8 @@ describe('task lifecycle', () => {
   }, externalTimeout(60_000));
 
   it('provisions worktrees with non-destructive remote config (push/fetch/pull are safe)', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root);
     const { remote } = await makeRemoteBackedRepo(sources, 'repo-a');
     // A branch that lives only on the real remote, never in the local mirror. A
@@ -217,8 +217,8 @@ describe('task lifecycle', () => {
   });
 
   it('keeps active task branches when the shared mirror re-fetches and prunes', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -232,7 +232,7 @@ describe('task lifecycle', () => {
     expect(git(['-C', mirror, 'rev-parse', '--verify', `refs/heads/${taskBranch}`], undefined, true).status).toBe(0);
 
     // Force a stale re-fetch (freshness window 0) so ensureMirror runs the
-    // maintenance `git fetch --prune origin`. It must not prune chora's own
+    // maintenance `git fetch --prune origin`. It must not prune betty's own
     // task branches nor report a spurious stale-fetch failure.
     const refetch = await ensureMirror(root, 'repo-a', localSource(path.join(sources, 'repo-a')), 0);
     expect(refetch.status).toBe('fetched');
@@ -240,8 +240,8 @@ describe('task lifecycle', () => {
   });
 
   it('moves unhealthy worktrees into quarantine and frees the task branch on resume', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -266,8 +266,8 @@ describe('task lifecycle', () => {
   });
 
   it('quarantines a valid checkout when a worktree repo has the wrong common directory', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root);
     const source = await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -297,8 +297,8 @@ describe('task lifecycle', () => {
   });
 
   it('resolves worktree base refs through default branch fallback', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root);
     const source = await makeSourceRepo(sources, 'repo-a');
     git(['branch', '-m', 'master'], source);
@@ -319,7 +319,7 @@ describe('task lifecycle', () => {
     expect(manifest.repos['repo-a'].base_ref).toBe('master');
     expect(manifest.repos['repo-a'].runtime.materialization).toEqual({ type: 'worktree' });
 
-    const aliasFailureRoot = await makeTempDir('chora-root-');
+    const aliasFailureRoot = await makeTempDir('betty-root-');
     const aliasFailureSource = await makeSourceRepo(sources, 'repo-alias-failure');
     git(['branch', '-m', 'develop'], aliasFailureSource);
     await initRoot(aliasFailureRoot);
@@ -337,7 +337,7 @@ describe('task lifecycle', () => {
       code: 'GIT_CACHE_ERROR'
     });
 
-    const missingRefRoot = await makeTempDir('chora-root-');
+    const missingRefRoot = await makeTempDir('betty-root-');
     const missingRefSource = await makeSourceRepo(sources, 'repo-missing-ref');
     await initRoot(missingRefRoot);
     await writeRegistry(missingRefRoot, {
@@ -356,7 +356,7 @@ describe('task lifecycle', () => {
   });
 
   it('starts a repository-free workspace when no repo selection flags are provided', async () => {
-    const root = await makeTempDir('chora-root-');
+    const root = await makeTempDir('betty-root-');
     await initRoot(root);
 
     const started = await startTask(root, 'empty-selection', [], {});
@@ -365,8 +365,8 @@ describe('task lifecycle', () => {
   });
 
   it('adds registered repos to an existing task and is idempotent for compatible selections', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await makeSourceRepo(sources, 'repo-b');
@@ -379,7 +379,7 @@ describe('task lifecycle', () => {
     await expect(addReposToTask(root, taskRoot, [], {}, { deps: 'off' })).rejects.toMatchObject({
       code: 'CONFIG_ERROR',
       message: 'At least one --repo, --business-repo, or --business-all is required for add-repo.',
-      hint: 'Pass --repo <name>, repeated for more repos; `chora repo ls --json` lists the registered names.'
+      hint: 'Pass --repo <name>, repeated for more repos; `betty repo ls --json` lists the registered names.'
     });
 
     const added = await addReposToTask(root, taskRoot, ['repo-a', 'repo-b'], {}, { deps: 'off' });
@@ -442,8 +442,8 @@ describe('task lifecycle', () => {
   });
 
   it('starts a Cursor-only source backend task without cloning business repos', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root, { repoBackend: 'dangerously-cursor-source' });
     const { source, remote, remoteSha } = await makeRemoteBackedRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -529,8 +529,8 @@ describe('task lifecycle', () => {
   });
 
   it('reports source backend local-only status and infers an omitted optional branch status', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root, { repoBackend: 'dangerously-cursor-source' });
     const source = await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -567,8 +567,8 @@ describe('task lifecycle', () => {
 
   it('rejects source backend resume when registry or manifest source fields drift', async () => {
     async function startSourceFixture(label: string): Promise<{ root: string; sources: string; source: string; taskRoot: string }> {
-      const root = await makeTempDir(`chora-${label}-root-`);
-      const sources = await makeTempDir(`chora-${label}-src-`);
+      const root = await makeTempDir(`betty-${label}-root-`);
+      const sources = await makeTempDir(`betty-${label}-src-`);
       await initRoot(root, { repoBackend: 'dangerously-cursor-source' });
       const source = await makeSourceRepo(sources, 'repo-a');
       await scanRepos(root, sources, true);
@@ -632,8 +632,8 @@ describe('task lifecycle', () => {
   });
 
   it('keeps dirty source backend repos in Cursor workspace without switching branches', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root, { repoBackend: 'dangerously-cursor-source' });
     const source = await makeSourceRepo(sources, 'repo-a');
     await fs.writeFile(path.join(source, 'scratch.txt'), 'dirty\n');
@@ -707,8 +707,8 @@ describe('task lifecycle', () => {
   });
 
   it('adds dirty source backend repos without switching branches', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     const sourceB = await makeSourceRepo(sources, 'repo-b');
@@ -752,8 +752,8 @@ describe('task lifecycle', () => {
   });
 
   it('reports dirty detached source backend repos without switching branches', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root, { repoBackend: 'dangerously-cursor-source' });
     const source = await makeSourceRepo(sources, 'repo-a');
     git(['checkout', '--detach', 'HEAD'], source);
@@ -798,8 +798,8 @@ describe('task lifecycle', () => {
   });
 
   it('keeps the manifest backend on implicit resume and rejects an explicit backend change', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -824,8 +824,8 @@ describe('task lifecycle', () => {
   });
 
   it('keeps source repos out of local refresh when an implicit resume preserves their backend', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root, { repoBackend: 'dangerously-cursor-source' });
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -844,8 +844,8 @@ describe('task lifecycle', () => {
   });
 
   it('refreshes only mirror-backed repos when resuming a mixed-backend task', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root, { repoBackend: 'dangerously-cursor-source' });
     await makeSourceRepo(sources, 'repo-a');
     await makeSourceRepo(sources, 'repo-b');
@@ -875,9 +875,9 @@ describe('task lifecycle', () => {
   });
 
   it('returns repo-level source backend preparation failures', async () => {
-    const sources = await makeTempDir('chora-src-');
+    const sources = await makeTempDir('betty-src-');
 
-    const missingLocalRoot = await makeTempDir('chora-root-');
+    const missingLocalRoot = await makeTempDir('betty-root-');
     await initRoot(missingLocalRoot, { repoBackend: 'dangerously-cursor-source' });
     await writeRegistry(missingLocalRoot, {
       repos: {
@@ -895,7 +895,7 @@ describe('task lifecycle', () => {
     });
     await expectNoActiveTaskRoot(missingLocalRoot, 'missing-local');
 
-    const notGitRoot = await makeTempDir('chora-root-');
+    const notGitRoot = await makeTempDir('betty-root-');
     await initRoot(notGitRoot, { repoBackend: 'dangerously-cursor-source' });
     const notGitPath = path.join(sources, 'not-git');
     await fs.mkdir(notGitPath);
@@ -910,7 +910,7 @@ describe('task lifecycle', () => {
     });
     await expectNoActiveTaskRoot(notGitRoot, 'not-git');
 
-    const statusFailRoot = await makeTempDir('chora-root-');
+    const statusFailRoot = await makeTempDir('betty-root-');
     await initRoot(statusFailRoot, { repoBackend: 'dangerously-cursor-source' });
     const statusFailSource = await makeSourceRepo(sources, 'status-fail');
     await fs.writeFile(path.join(statusFailSource, '.git', 'index'), 'not a git index');
@@ -925,7 +925,7 @@ describe('task lifecycle', () => {
     });
     await expectNoActiveTaskRoot(statusFailRoot, 'status-fail');
 
-    const fetchFailRoot = await makeTempDir('chora-root-');
+    const fetchFailRoot = await makeTempDir('betty-root-');
     await initRoot(fetchFailRoot, { repoBackend: 'dangerously-cursor-source' });
     const fetchFailSource = await makeSourceRepo(sources, 'fetch-fail');
     const missingRemote = path.join(sources, 'missing-remote.git');
@@ -946,7 +946,7 @@ describe('task lifecycle', () => {
     });
     await expectNoActiveTaskRoot(fetchFailRoot, 'fetch-fail');
 
-    const baseFailRoot = await makeTempDir('chora-root-');
+    const baseFailRoot = await makeTempDir('betty-root-');
     await initRoot(baseFailRoot, { repoBackend: 'dangerously-cursor-source' });
     const baseFailSource = await makeSourceRepo(sources, 'base-fail');
     await writeRegistry(baseFailRoot, {
@@ -960,7 +960,7 @@ describe('task lifecycle', () => {
     });
     await expectNoActiveTaskRoot(baseFailRoot, 'base-fail');
 
-    const checkoutFailRoot = await makeTempDir('chora-root-');
+    const checkoutFailRoot = await makeTempDir('betty-root-');
     await initRoot(checkoutFailRoot, { repoBackend: 'dangerously-cursor-source' });
     const checkoutFailSource = await makeSourceRepo(sources, 'checkout-fail');
     const currentSha = git(['rev-parse', 'HEAD'], checkoutFailSource).stdout.trim();
@@ -978,8 +978,8 @@ describe('task lifecycle', () => {
   });
 
   it('rejects add-repo when the existing workspace fails doctor after provisioning', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await makeSourceRepo(sources, 'repo-b');
@@ -992,7 +992,7 @@ describe('task lifecycle', () => {
     await expect(addReposToTask(root, taskRoot, ['repo-b'], {}, { deps: 'off', refreshLocal: false })).rejects.toMatchObject({
       code: 'VALIDATION_ERROR',
       message: 'Task doctor failed after add-repo.',
-      hint: `Fix the repairable checks with \`chora doctor ${task} --repair --execute --json\`. Run \`chora doctor ${task} --json\` for details before using this workspace.`,
+      hint: `Fix the repairable checks with \`betty doctor ${task} --repair --execute --json\`. Run \`betty doctor ${task} --json\` for details before using this workspace.`,
       details: {
         taskRoot,
         doctor: expect.objectContaining({ ok: false }),
@@ -1002,8 +1002,8 @@ describe('task lifecycle', () => {
   });
 
   it('names the repos a failed add-repo left without a checkout when a later add-repo fails doctor, and remove-repo takes them out', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root);
     for (const name of ['repo-a', 'repo-b', 'repo-c', 'repo-d']) {
       await makeSourceRepo(sources, name);
@@ -1022,7 +1022,7 @@ describe('task lifecycle', () => {
     await expect(addReposToTask(root, taskRoot, ['repo-d'], {}, options)).rejects.toMatchObject({
       code: 'VALIDATION_ERROR',
       message: 'Task doctor failed after add-repo.',
-      hint: `These repos have no finished checkout: repo-b, repo-c. Finish them with \`chora add-repo ${task} ${flags} --json\`, or take them out of the task with \`chora remove-repo ${task} ${flags} --json\`. Run \`chora doctor ${task} --json\` for details before using this workspace.`,
+      hint: `These repos have no finished checkout: repo-b, repo-c. Finish them with \`betty add-repo ${task} ${flags} --json\`, or take them out of the task with \`betty remove-repo ${task} ${flags} --json\`. Run \`betty doctor ${task} --json\` for details before using this workspace.`,
       details: { taskRoot, incompleteRepos: ['repo-b', 'repo-c'] }
     });
 
@@ -1031,8 +1031,8 @@ describe('task lifecycle', () => {
   });
 
   it('finishes the repos a failed add-repo left with the add-repo command of the doctor failure hint once the cause is fixed', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root);
     for (const name of ['repo-a', 'repo-b', 'repo-c']) {
       await makeSourceRepo(sources, name);
@@ -1043,7 +1043,7 @@ describe('task lifecycle', () => {
     await expect(addReposToTask(root, taskRoot, ['repo-b'], { baseRefs: { 'repo-b': 'release' } }, options)).rejects.toMatchObject({ code: 'GIT_CACHE_ERROR' });
     const failed = await addReposToTask(root, taskRoot, ['repo-c'], {}, options).catch((error: unknown) => error) as { hint: string; details: unknown };
     expect(failed.details).toMatchObject({ incompleteRepos: ['repo-b'] });
-    const hinted = (/Finish them with `chora (add-repo [^`]+)`/.exec(failed.hint) as RegExpExecArray)[1];
+    const hinted = (/Finish them with `betty (add-repo [^`]+)`/.exec(failed.hint) as RegExpExecArray)[1];
     expect(hinted).toBe(`add-repo ${path.basename(taskRoot)} --repo repo-b --json`);
 
     // The base ref the entry records now exists, and the command finishes the repo from it without naming it again.
@@ -1057,8 +1057,8 @@ describe('task lifecycle', () => {
   });
 
   it('refreshes local sources before maintained worktree materialization and reflects the result on start', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root);
 
     // upstream-tracked: local clone of a bare remote so refreshLocal has work to do.
@@ -1067,7 +1067,7 @@ describe('task lifecycle', () => {
     const tracked = path.join(sources, 'tracked');
     git(['clone', upstream, tracked]);
     git(['config', 'user.email', 'test@example.local'], tracked);
-    git(['config', 'user.name', 'Chora Refresh Test'], tracked);
+    git(['config', 'user.name', 'Betty Refresh Test'], tracked);
     await fs.writeFile(path.join(tracked, 'README.md'), '# tracked\n');
     git(['add', '.'], tracked);
     git(['commit', '-m', 'init'], tracked);
@@ -1076,7 +1076,7 @@ describe('task lifecycle', () => {
     const sidecar = path.join(sources, 'sidecar');
     git(['clone', upstream, sidecar]);
     git(['config', 'user.email', 'test@example.local'], sidecar);
-    git(['config', 'user.name', 'Chora Refresh Sidecar'], sidecar);
+    git(['config', 'user.name', 'Betty Refresh Sidecar'], sidecar);
     await fs.writeFile(path.join(sidecar, 'new.txt'), 'upstream advance\n');
     git(['add', '.'], sidecar);
     git(['commit', '-m', 'upstream advance'], sidecar);
@@ -1092,7 +1092,7 @@ describe('task lifecycle', () => {
     const dirty = path.join(sources, 'dirty');
     git(['clone', dirtyUpstream, dirty]);
     git(['config', 'user.email', 'test@example.local'], dirty);
-    git(['config', 'user.name', 'Chora Refresh Dirty'], dirty);
+    git(['config', 'user.name', 'Betty Refresh Dirty'], dirty);
     await fs.writeFile(path.join(dirty, 'README.md'), '# dirty\n');
     git(['add', '.'], dirty);
     git(['commit', '-m', 'init'], dirty);
@@ -1130,7 +1130,7 @@ describe('task lifecycle', () => {
     const optout = path.join(sources, 'optout');
     git(['clone', upstream2, optout]);
     git(['config', 'user.email', 'test@example.local'], optout);
-    git(['config', 'user.name', 'Chora Refresh Opt-Out'], optout);
+    git(['config', 'user.name', 'Betty Refresh Opt-Out'], optout);
     await fs.writeFile(path.join(optout, 'README.md'), '# optout\n');
     git(['add', '.'], optout);
     git(['commit', '-m', 'init'], optout);
@@ -1139,7 +1139,7 @@ describe('task lifecycle', () => {
     const optoutSidecar = path.join(sources, 'optout-sidecar');
     git(['clone', upstream2, optoutSidecar]);
     git(['config', 'user.email', 'test@example.local'], optoutSidecar);
-    git(['config', 'user.name', 'Chora Refresh Opt-Out Sidecar'], optoutSidecar);
+    git(['config', 'user.name', 'Betty Refresh Opt-Out Sidecar'], optoutSidecar);
     await fs.writeFile(path.join(optoutSidecar, 'new.txt'), 'opt-out advance\n');
     git(['add', '.'], optoutSidecar);
     git(['commit', '-m', 'opt-out advance'], optoutSidecar);
@@ -1159,8 +1159,8 @@ describe('task lifecycle', () => {
   });
 
   it('keeps a worktree origin on git_url while using the local mirror as its common Git directory', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root);
     const { source, remote, remoteSha, localSha } = await makeRemoteBackedRepo(sources, 'repo-a');
     expect(remoteSha).not.toBe(localSha);
@@ -1190,8 +1190,8 @@ describe('task lifecycle', () => {
   });
 
   it('starts only selected business repos and expands all business repos explicitly', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root);
     const liveSource = await makeSourceRepo(sources, 'gateway_app');
     const serviceSource = await makeSourceRepo(sources, 'service_api');
@@ -1269,8 +1269,8 @@ describe('task lifecycle', () => {
   });
 
   it('rejects resume when business membership changes for the same repo checkout', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root);
     const serviceSource = await makeSourceRepo(sources, 'service_api');
     await writeRegistry(root, {
@@ -1301,8 +1301,8 @@ describe('task lifecycle', () => {
   });
 
   it('fails doctor and restores the authoritative origin when worktree config drifts', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root);
     const { source, remote } = await makeRemoteBackedRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -1327,8 +1327,8 @@ describe('task lifecycle', () => {
   });
 
   it('doctors the display-name workspace file instead of a slug-derived decoy', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -1350,8 +1350,8 @@ describe('task lifecycle', () => {
   });
 
   it('resumes an existing task for the same slug and repo set', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -1377,8 +1377,8 @@ describe('task lifecycle', () => {
   });
 
   it('quarantines unhealthy repos on resume and blocks teardown until quarantine is inspected', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -1405,8 +1405,8 @@ describe('task lifecycle', () => {
   });
 
   it('blocks end --execute when git status cannot be read', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -1423,8 +1423,8 @@ describe('task lifecycle', () => {
   });
 
   it('requires --archive-untracked before archiving protected untracked files', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -1442,8 +1442,8 @@ describe('task lifecycle', () => {
   });
 
   it('folds ignored build dirs to delete, rescues protected and untracked, discards plain ignored', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -1462,7 +1462,7 @@ describe('task lifecycle', () => {
       ['node_modules/', '.rush/temp/', 'common/temp/', 'dist/', 'app/.env', 'config.local', 'debug.log', ''].join('\n')
     );
     git(['config', 'user.email', 'test@example.local'], repo);
-    git(['config', 'user.name', 'Chora Test'], repo);
+    git(['config', 'user.name', 'Betty Test'], repo);
     git(['add', '.'], repo);
     git(['commit', '-m', 'baseline'], repo);
     const baselineSha = git(['rev-parse', 'HEAD'], repo).stdout.trim();
@@ -1529,7 +1529,7 @@ describe('task lifecycle', () => {
   });
 
   it('rejects pre-2.0 manifest schema before use', async () => {
-    const root = await makeTempDir('chora-root-');
+    const root = await makeTempDir('betty-root-');
     const taskRoot = path.join(root, 'tasks', 'task-bad-1234');
     await fs.mkdir(path.join(taskRoot, 'context'), { recursive: true });
     await fs.writeFile(path.join(taskRoot, 'context', 'manifest.yaml'), 'schema_version: 2\nrepos: []\n');
@@ -1538,7 +1538,7 @@ describe('task lifecycle', () => {
   });
 
   it('rejects manifest repo paths outside repos/<name>', async () => {
-    const root = await makeTempDir('chora-root-');
+    const root = await makeTempDir('betty-root-');
     const taskRoot = path.join(root, 'tasks', 'task-bad-path-1234');
     await fs.mkdir(path.join(taskRoot, 'context'), { recursive: true });
     await fs.writeFile(
@@ -1581,7 +1581,7 @@ repos:
   });
 
   it('rejects unsafe manifest repo names before path resolution', async () => {
-    const root = await makeTempDir('chora-root-');
+    const root = await makeTempDir('betty-root-');
     const taskRoot = path.join(root, 'tasks', 'task-bad-name-1234');
     await fs.mkdir(path.join(taskRoot, 'context'), { recursive: true });
     await fs.writeFile(
@@ -1624,8 +1624,8 @@ repos:
   });
 
   it('refuses to reuse a mirror when the registry source changes', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root);
     const sourceA = await makeSourceRepo(sources, 'repo-a');
     const sourceB = await makeSourceRepo(sources, 'repo-b');
@@ -1639,7 +1639,7 @@ repos:
   });
 
   it('evaluates acceptance output structurally and rejects wrong root causes', async () => {
-    const runDir = await makeTempDir('chora-run-');
+    const runDir = await makeTempDir('betty-run-');
     const answer = {
       entry_request: 'gateway_app gateway logid SMOKE-SSR-042',
       chain: [
@@ -1671,8 +1671,8 @@ repos:
   });
 
   it('returns CLI failures for conflicting end flags and unhealthy doctor results', async () => {
-    const root = await makeTempDir('chora-root-');
-    const sources = await makeTempDir('chora-src-');
+    const root = await makeTempDir('betty-root-');
+    const sources = await makeTempDir('betty-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -1693,8 +1693,8 @@ repos:
 
 describe('task branch naming', () => {
   async function branchFixture(prefix: string, repos: string[]): Promise<string> {
-    const root = await makeTempDir(`chora-${prefix}-root-`);
-    const sources = await makeTempDir(`chora-${prefix}-src-`);
+    const root = await makeTempDir(`betty-${prefix}-root-`);
+    const sources = await makeTempDir(`betty-${prefix}-src-`);
     await initRoot(root);
     for (const repo of repos) {
       await makeSourceRepo(sources, repo);
@@ -1958,12 +1958,12 @@ describe('deprecated dangerously-cursor-source backend warning', () => {
   let sources: string;
 
   beforeEach(async () => {
-    base = await makeTempDir('chora-source-deprecation-');
+    base = await makeTempDir('betty-source-deprecation-');
     root = path.join(base, 'root');
     sources = path.join(base, 'sources');
     await fs.mkdir(sources);
     await fs.mkdir(path.join(base, 'config'));
-    vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
+    vi.stubEnv('BETTY_CONFIG_HOME', path.join(base, 'config'));
   });
 
   afterEach(async () => {

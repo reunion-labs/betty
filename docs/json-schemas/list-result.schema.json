@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ChoraListCommandResult",
+  "title": "BettyListCommandResult",
   "type": "object",
   "required": ["ok", "command", "data"],
   "properties": {
@@ -27,7 +27,7 @@
               "parentId": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Present only on child tasks: the id of the parent task (chora child create)."
+                "description": "Present only on child tasks: the id of the parent task (betty child create)."
               }
             },
             "additionalProperties": false

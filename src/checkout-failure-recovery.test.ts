@@ -24,7 +24,7 @@ import { makeTempDir } from './testing/index.js';
 //
 // The filter, the attributes file and every other Git setting are written to this
 // test's own Git global config file; the user's ~/.gitconfig, the system config,
-// the chora config home and the default agent root are never read or written.
+// the betty config home and the default agent root are never read or written.
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const schemaDir = path.join(repoRoot, 'docs', 'json-schemas');
@@ -40,7 +40,7 @@ function expectSchemaValid(schemaName: string, label: string, value: unknown): v
   }
 }
 
-const CHILD_NOTE = /<!-- chora:start-failure -->\n- Workspace creation failed at \S+: ([A-Z_]+) — (.+)\n/;
+const CHILD_NOTE = /<!-- betty:start-failure -->\n- Workspace creation failed at \S+: ([A-Z_]+) — (.+)\n/;
 const neverCreated = { block: [], archive: [], delete: [], unpushed: [], errors: [], neverCreated: true };
 const cleanCheckout = { block: [], archive: [], delete: [], unpushed: [], errors: [] };
 const startOptions = { deps: 'off', refreshLocal: false } as const;
@@ -51,15 +51,15 @@ let sources = '';
 let gitconfig = '';
 
 beforeEach(async () => {
-  base = await makeTempDir('chora-checkout-failure-');
+  base = await makeTempDir('betty-checkout-failure-');
   root = path.join(base, 'root');
   sources = path.join(base, 'sources');
   gitconfig = path.join(base, 'user.gitconfig');
   await fs.writeFile(gitconfig, '');
   vi.stubEnv('GIT_CONFIG_GLOBAL', gitconfig);
   vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
-  vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
-  vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
+  vi.stubEnv('BETTY_CONFIG_HOME', path.join(base, 'config'));
+  vi.stubEnv('BETTY_POOL_AUTOFILL', '0');
   for (const name of ['alpha', 'beta']) {
     const repo = path.join(sources, name);
     await fs.mkdir(repo, { recursive: true });
@@ -101,7 +101,7 @@ async function runCli(...args: string[]): Promise<{ code: number; output: any; e
   const stdout: string[] = [];
   const stderr: string[] = [];
   let code = 0;
-  await runCliEntrypoint(['node', 'chora', '--root', root, '--json', ...args], {
+  await runCliEntrypoint(['node', 'betty', '--root', root, '--json', ...args], {
     stdout: (value) => stdout.push(value),
     stderr: (value) => stderr.push(value),
     stdin: Readable.from(['']),
@@ -220,7 +220,7 @@ describe('a child whose checkout fails inside git worktree add', () => {
       expect(git(['branch', '--show-current'], checkout).stdout.trim()).toBe(retriedManifest.repos[repo].task_branch);
       expect(taskBranches(mirrors[repo], 'kid')).toEqual([`refs/heads/${retriedManifest.repos[repo].task_branch}`]);
     }
-    expect(await fs.readFile(path.join(retriedRoot, 'context', 'current-task.md'), 'utf8')).not.toContain('chora:start-failure');
+    expect(await fs.readFile(path.join(retriedRoot, 'context', 'current-task.md'), 'utf8')).not.toContain('betty:start-failure');
 
     // The parent, its branches and every other ref of the shared mirrors are as they were.
     const parentAfter = await parentState(parentRoot);

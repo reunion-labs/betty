@@ -14,7 +14,7 @@ afterEach(() => {
 
 describe('isolateTemporaryDirectory', () => {
   it('resolves a TMPDIR behind a symlink to its real path and puts the variable back', () => {
-    const real = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'chora-realtmp-')));
+    const real = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'betty-realtmp-')));
     const link = `${real}-link`;
     fs.symlinkSync(real, link);
     try {
@@ -51,7 +51,7 @@ describe('isolateGitConfig', () => {
     const file = String(process.env.GIT_CONFIG_GLOBAL);
     expect(path.dirname(path.dirname(file))).toBe(fs.realpathSync(os.tmpdir()));
     expect(process.env.GIT_CONFIG_NOSYSTEM).toBe('1');
-    expect(gitOutput(['config', '--global', 'user.name'])).toBe('Chora Test');
+    expect(gitOutput(['config', '--global', 'user.name'])).toBe('Betty Test');
     expect(gitOutput(['config', '--global', 'user.email'])).toBe('test@example.local');
     expect(gitOutput(['config', '--global', 'init.defaultBranch'])).toBe('main');
     restore();
@@ -84,22 +84,22 @@ describe('isolateGitConfig', () => {
     // shared setup keeps, so the case isolates from a clean slate itself (the setup-file case checks the wiring).
     for (const name of ['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL']) vi.stubEnv(name, undefined);
     const restore = isolateGitConfig();
-    const directory = makeTempDirSync('chora-git-isolation-');
+    const directory = makeTempDirSync('betty-git-isolation-');
     const run = (args: string[]) => spawnSync('git', args, { cwd: directory, encoding: 'utf8', env: process.env });
     expect(run(['init']).status).toBe(0);
     expect(run(['symbolic-ref', '--short', 'HEAD']).stdout.trim()).toBe('main');
     expect(run(['commit', '--allow-empty', '-m', 'one']).status).toBe(0);
-    expect(run(['log', '-1', '--format=%an <%ae> | %cn <%ce>']).stdout.trim()).toBe('Chora Test <test@example.local> | Chora Test <test@example.local>');
+    expect(run(['log', '-1', '--format=%an <%ae> | %cn <%ce>']).stdout.trim()).toBe('Betty Test <test@example.local> | Betty Test <test@example.local>');
     restore();
   });
 
   it('lets a commit take the identity of a GIT_CONFIG_GLOBAL the caller set, as on CI', () => {
-    const own = path.join(makeTempDirSync('chora-git-caller-'), 'gitconfig');
+    const own = path.join(makeTempDirSync('betty-git-caller-'), 'gitconfig');
     fs.writeFileSync(own, '[user]\n\tname = CI Fixture\n\temail = ci@example.invalid\n[init]\n\tdefaultBranch = main\n');
     for (const name of ['GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL']) vi.stubEnv(name, undefined);
     vi.stubEnv('GIT_CONFIG_GLOBAL', own);
     const restore = isolateGitConfig();
-    const directory = makeTempDirSync('chora-git-isolation-');
+    const directory = makeTempDirSync('betty-git-isolation-');
     const run = (args: string[]) => spawnSync('git', args, { cwd: directory, encoding: 'utf8', env: process.env });
     expect(run(['init']).status).toBe(0);
     expect(run(['commit', '--allow-empty', '-m', 'one']).status).toBe(0);
@@ -113,16 +113,16 @@ describe('makeTempDir, makeTempDirSync and removeTemporaries', () => {
   const unwritable = process.getuid?.() === 0 ? it.skip : it;
 
   it('hands out empty directories under the temporary directory and removes them all, in either form', async () => {
-    const asynchronous = await makeTempDir('chora-helper-a-');
-    const synchronous = makeTempDirSync('chora-helper-s-');
+    const asynchronous = await makeTempDir('betty-helper-a-');
+    const synchronous = makeTempDirSync('betty-helper-s-');
     const defaults = [await makeTempDir(), makeTempDirSync()];
     for (const directory of [asynchronous, synchronous, ...defaults]) {
       expect(path.dirname(directory)).toBe(os.tmpdir());
       expect(fs.readdirSync(directory)).toEqual([]);
     }
-    expect(path.basename(asynchronous)).toMatch(/^chora-helper-a-/);
-    expect(path.basename(synchronous)).toMatch(/^chora-helper-s-/);
-    expect(defaults.map((directory) => path.basename(directory))).toEqual([expect.stringMatching(/^chora-test-/), expect.stringMatching(/^chora-test-/)]);
+    expect(path.basename(asynchronous)).toMatch(/^betty-helper-a-/);
+    expect(path.basename(synchronous)).toMatch(/^betty-helper-s-/);
+    expect(defaults.map((directory) => path.basename(directory))).toEqual([expect.stringMatching(/^betty-test-/), expect.stringMatching(/^betty-test-/)]);
     fs.writeFileSync(path.join(synchronous, 'file'), 'x');
     await removeTemporaries();
     for (const directory of [asynchronous, synchronous, ...defaults]) expect(fs.existsSync(directory)).toBe(false);
@@ -130,7 +130,7 @@ describe('makeTempDir, makeTempDirSync and removeTemporaries', () => {
   });
 
   unwritable('removes a tree a test took the permissions away from', async () => {
-    const directory = await makeTempDir('chora-helper-locked-');
+    const directory = await makeTempDir('betty-helper-locked-');
     fs.mkdirSync(path.join(directory, 'locked', 'inner'), { recursive: true });
     fs.writeFileSync(path.join(directory, 'locked', 'inner', 'file'), 'x');
     fs.symlinkSync('locked', path.join(directory, 'link'));
@@ -140,10 +140,10 @@ describe('makeTempDir, makeTempDirSync and removeTemporaries', () => {
   });
 
   it('retries a directory after making its tree writable, also when it is a missing one or holds a link', async () => {
-    const directory = await makeTempDir('chora-helper-retry-');
+    const directory = await makeTempDir('betty-helper-retry-');
     fs.mkdirSync(path.join(directory, 'inner'));
     fs.symlinkSync('inner', path.join(directory, 'link'));
-    const gone = await makeTempDir('chora-helper-gone-');
+    const gone = await makeTempDir('betty-helper-gone-');
     fs.rmSync(gone, { recursive: true });
     // The first attempt at each directory fails, the second one is real.
     const original = fs.promises.rm.bind(fs.promises);
@@ -156,7 +156,7 @@ describe('makeTempDir, makeTempDirSync and removeTemporaries', () => {
   });
 
   it('leaves a directory it cannot remove, without failing the file', async () => {
-    const directory = await makeTempDir('chora-helper-stuck-');
+    const directory = await makeTempDir('betty-helper-stuck-');
     const rm = vi.spyOn(fs.promises, 'rm').mockRejectedValue(new Error('busy'));
     await expect(removeTemporaries()).resolves.toBeUndefined();
     rm.mockRestore();
@@ -169,20 +169,20 @@ describe('isolateUserConfig', () => {
   it('points the user config directory at one empty temporary directory, lets variables a test sets win, and restores everything', () => {
     vi.stubEnv('XDG_CONFIG_HOME', '/real/xdg');
     delete process.env.APPDATA;
-    delete process.env.CHORA_CONFIG_HOME;
+    delete process.env.BETTY_CONFIG_HOME;
     const restore = isolateUserConfig();
     const directory = userConfigDir();
     expect([process.env.XDG_CONFIG_HOME, process.env.APPDATA]).toEqual([directory, directory]);
-    expect(Reflect.get(process.env, 'CHORA_CONFIG_HOME')).toBe(directory);
+    expect(Reflect.get(process.env, 'BETTY_CONFIG_HOME')).toBe(directory);
     expect(fs.readdirSync(directory)).toEqual([]);
     // A test that sets the variable itself is not overridden by the isolation.
-    vi.stubEnv('CHORA_CONFIG_HOME', '/own/primary');
+    vi.stubEnv('BETTY_CONFIG_HOME', '/own/primary');
     expect(userConfigDir()).toBe('/own/primary');
     vi.unstubAllEnvs();
     restore();
     expect(process.env.XDG_CONFIG_HOME).toBe('/real/xdg');
     expect('APPDATA' in process.env).toBe(false);
-    expect('CHORA_CONFIG_HOME' in process.env).toBe(false);
+    expect('BETTY_CONFIG_HOME' in process.env).toBe(false);
     expect(fs.existsSync(directory)).toBe(false);
   });
 
@@ -190,7 +190,7 @@ describe('isolateUserConfig', () => {
     delete process.env.OLD_TOOL_CONFIG_HOME;
     const restore = isolateUserConfig(['OLD_TOOL_']);
     const directory = process.env.XDG_CONFIG_HOME as string;
-    expect([process.env.CHORA_CONFIG_HOME, process.env.OLD_TOOL_CONFIG_HOME]).toEqual([directory, directory]);
+    expect([process.env.BETTY_CONFIG_HOME, process.env.OLD_TOOL_CONFIG_HOME]).toEqual([directory, directory]);
     restore();
     expect('OLD_TOOL_CONFIG_HOME' in process.env).toBe(false);
   });
@@ -200,13 +200,13 @@ describe('isolateUserConfig', () => {
     vi.doMock('vitest', () => ({ afterAll: (hook: () => Promise<void>) => { hooks.push(hook); } }));
     vi.stubEnv('XDG_CONFIG_HOME', '/real/xdg');
     vi.stubEnv('HTTPS_PROXY', 'http://proxy.invalid:1');
-    vi.stubEnv('CHORA_ROOT', '/real/root');
-    vi.stubEnv('CHORA_CONFIG_HOME', '/real/config-home');
+    vi.stubEnv('BETTY_ROOT', '/real/root');
+    vi.stubEnv('BETTY_CONFIG_HOME', '/real/config-home');
     vi.stubEnv('SSH_CONNECTION', '1.2.3.4 1 5.6.7.8 22');
     // A caller without a Git configuration of its own (a developer machine; CI sets one, which the setup keeps).
     vi.stubEnv('GIT_CONFIG_GLOBAL', undefined);
     vi.stubEnv('GIT_CONFIG_NOSYSTEM', undefined);
-    const real = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'chora-realtmp-')));
+    const real = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'betty-realtmp-')));
     const link = `${real}-link`;
     fs.symlinkSync(real, link);
     vi.stubEnv('TMPDIR', link);
@@ -220,23 +220,23 @@ describe('isolateUserConfig', () => {
     // The config directory is created under the resolved temporary directory, not under the link.
     expect([process.env.TMPDIR, path.dirname(directory)]).toEqual([real, real]);
     // The session variables are gone first, so the config-home variable the isolation sets is the only one left.
-    expect([process.env.HTTPS_PROXY, process.env.CHORA_ROOT, process.env.SSH_CONNECTION, process.env.NO_PROXY]).toEqual([undefined, undefined, undefined, '*']);
-    expect(process.env.CHORA_CONFIG_HOME).toBe(directory);
+    expect([process.env.HTTPS_PROXY, process.env.BETTY_ROOT, process.env.SSH_CONNECTION, process.env.NO_PROXY]).toEqual([undefined, undefined, undefined, '*']);
+    expect(process.env.BETTY_CONFIG_HOME).toBe(directory);
     // The global Git configuration is a fixture file of its own, also under the resolved temporary directory.
     const gitConfig = String(process.env.GIT_CONFIG_GLOBAL);
-    expect(path.basename(path.dirname(gitConfig))).toMatch(/^chora-git-config-/);
+    expect(path.basename(path.dirname(gitConfig))).toMatch(/^betty-git-config-/);
     expect(path.dirname(path.dirname(gitConfig))).toBe(real);
-    expect(fs.readFileSync(gitConfig, 'utf8')).toContain('name = Chora Test');
+    expect(fs.readFileSync(gitConfig, 'utf8')).toContain('name = Betty Test');
     expect(process.env.GIT_CONFIG_NOSYSTEM).toBe('1');
     // A directory a test makes during the file, with something in it.
-    const made = testing.makeTempDirSync('chora-setup-made-');
+    const made = testing.makeTempDirSync('betty-setup-made-');
     fs.writeFileSync(path.join(made, 'file'), 'x');
     expect(path.dirname(made)).toBe(real);
     expect(hooks).toHaveLength(1);
     await hooks[0]();
     expect(process.env.XDG_CONFIG_HOME).toBe('/real/xdg');
-    expect(process.env.CHORA_CONFIG_HOME).toBe('/real/config-home');
-    expect([process.env.HTTPS_PROXY, process.env.CHORA_ROOT, process.env.SSH_CONNECTION]).toEqual(['http://proxy.invalid:1', '/real/root', '1.2.3.4 1 5.6.7.8 22']);
+    expect(process.env.BETTY_CONFIG_HOME).toBe('/real/config-home');
+    expect([process.env.HTTPS_PROXY, process.env.BETTY_ROOT, process.env.SSH_CONNECTION]).toEqual(['http://proxy.invalid:1', '/real/root', '1.2.3.4 1 5.6.7.8 22']);
     expect(fs.existsSync(directory)).toBe(false);
     expect(['GIT_CONFIG_GLOBAL' in process.env, 'GIT_CONFIG_NOSYSTEM' in process.env]).toEqual([false, false]);
     expect(fs.existsSync(path.dirname(gitConfig))).toBe(false);
@@ -269,7 +269,7 @@ describe('isolateSessionEnvironment', () => {
   const stripped = [
     'NODE_USE_ENV_PROXY', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy',
     'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0', 'GIT_CONFIG_KEY_12', 'GIT_CONFIG_VALUE_12',
-    'CHORA_ROOT', 'CHORA_CONFIG_HOME', 'CHORA_AUTO_UPDATE', 'CHORA_SKIP_AUTO_SKILL_INSTALL',
+    'BETTY_ROOT', 'BETTY_CONFIG_HOME', 'BETTY_AUTO_UPDATE', 'BETTY_SKIP_AUTO_SKILL_INSTALL',
     'SSH_CONNECTION', 'SSH_CLIENT', 'SSH_TTY', 'ORCA_X', 'ORCA_WORKSPACE_ID', 'CMUX_CLI_COMMAND', 'NPM_CONFIG_REGISTRY'
   ];
 
@@ -279,7 +279,7 @@ describe('isolateSessionEnvironment', () => {
     vi.stubEnv('no_proxy', 'example.com');
     delete process.env.NO_PROXY;
     // Names that look similar but are not session variables stay.
-    vi.stubEnv('CHORAL_UNRELATED', 'stays');
+    vi.stubEnv('BETTYS_UNRELATED', 'stays');
     vi.stubEnv('OLD_TOOL_ROOT', 'stays');
     vi.stubEnv('GIT_CONFIG_KEYS', 'stays');
     vi.stubEnv('SSH_AUTH_SOCK', 'stays');
@@ -288,12 +288,12 @@ describe('isolateSessionEnvironment', () => {
     const restore = isolateSessionEnvironment();
     for (const name of stripped) expect(process.env[name], name).toBeUndefined();
     expect(Object.keys(process.env).filter((name) => /^GIT_CONFIG_(?:PARAMETERS|COUNT|KEY_\d+|VALUE_\d+)$/.test(name))).toEqual([]);
-    expect(Object.keys(process.env).filter((name) => /^CHORA_/.test(name))).toEqual([]);
+    expect(Object.keys(process.env).filter((name) => /^BETTY_/.test(name))).toEqual([]);
     // The default identity has no other name: a variable of some other product's prefix stays.
     expect(process.env.OLD_TOOL_ROOT).toBe('stays');
     expect([process.env.NO_PROXY, process.env.no_proxy]).toEqual(['*', '*']);
     for (const name of kept) expect(process.env[name], name).toBe(`kept-${name}`);
-    expect([process.env.CHORAL_UNRELATED, process.env.GIT_CONFIG_KEYS, process.env.SSH_AUTH_SOCK, process.env.ORCAS, process.env.npm_config_registry]).toEqual(['stays', 'stays', 'stays', 'stays', 'stays']);
+    expect([process.env.BETTYS_UNRELATED, process.env.GIT_CONFIG_KEYS, process.env.SSH_AUTH_SOCK, process.env.ORCAS, process.env.npm_config_registry]).toEqual(['stays', 'stays', 'stays', 'stays', 'stays']);
 
     restore();
     expect(process.env.OLD_TOOL_ROOT).toBe('stays');

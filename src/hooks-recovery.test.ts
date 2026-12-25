@@ -12,10 +12,10 @@ import { makeTempDir } from './testing/index.js';
 
 let base: string, root: string, taskRoot: string, manifest: Manifest;
 beforeEach(async () => {
-  base = await makeTempDir('chora-hook-recovery-');
+  base = await makeTempDir('betty-hook-recovery-');
   root = path.join(base, 'root'); taskRoot = path.join(root, 'tasks/fixture');
   await fs.mkdir(taskRoot, { recursive: true });
-  vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
+  vi.stubEnv('BETTY_CONFIG_HOME', path.join(base, 'config'));
   manifest = { schema_version: 3, task: { id: 'recovery-task', slug: 'fixture', workspace_name: null, created_at: new Date().toISOString() },
     defaults: { freshness_window_seconds: 300 }, repos: {} };
 });
@@ -227,7 +227,7 @@ it.each(['prepared', 'queued', 'running', 'unknown', 'future-state'])('does not 
   await taskRun('succeeded'); const run = await taskRun(status);
   const { target, owner } = await deadLock(manifest.task.id);
   await expect(acquireHookWorkspaceLock(root, manifest.task.id, taskRoot, null, { recoverTeardown: true })).rejects.toMatchObject({ code: 'BLOCKING_STATE',
-    message: 'Workspace Hook execution or teardown is locked.', hint: expect.stringContaining(`inspect \`chora hooks status ${run.id} --json\`, wait for each run or resolve it, then run this command again. Or inspect the workspace and run \`chora hooks unlock --task-id ${manifest.task.id} --lock-id ${owner.id} --note <text> --execute --json\``),
+    message: 'Workspace Hook execution or teardown is locked.', hint: expect.stringContaining(`inspect \`betty hooks status ${run.id} --json\`, wait for each run or resolve it, then run this command again. Or inspect the workspace and run \`betty hooks unlock --task-id ${manifest.task.id} --lock-id ${owner.id} --note <text> --execute --json\``),
     details: { owner, taskId: manifest.task.id, recovery: { declined: true, runIds: [run.id] } } });
   expect(JSON.parse(await fs.readFile(target, 'utf8'))).toEqual(owner);
   await expect(fs.stat(path.join(hookStore(root), 'lock-resolutions', owner.id + '.json'))).rejects.toMatchObject({ code: 'ENOENT' });
@@ -499,8 +499,8 @@ it('lists a repo-cwd run whose supervisor exited as unknown and points at hooks 
   const error = await assertNoLiveRepoHooks(root, manifest.task.id).then(() => { throw new Error('Expected a rejection'); }, (rejected) => rejected);
   expect(error).toMatchObject({ code: 'BLOCKING_STATE', details: { runIds: [run.id],
     runs: [{ id: run.id, hookId: 'install-deps', repo: 'one', status: 'unknown', pid: 2147483647, createdAt: run.createdAt, heartbeatAt: run.heartbeatAt }] } });
-  expect(error.hint).toContain(`Inspect \`chora hooks status ${run.id} --json\``);
-  expect(error.hint).toContain(`record that for each run with \`chora hooks resolve ${run.id} --note <evidence> --execute --json\``);
+  expect(error.hint).toContain(`Inspect \`betty hooks status ${run.id} --json\``);
+  expect(error.hint).toContain(`record that for each run with \`betty hooks resolve ${run.id} --note <evidence> --execute --json\``);
   expect(error.hint).not.toContain('hooks wait');
 });
 

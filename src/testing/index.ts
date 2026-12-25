@@ -1,5 +1,5 @@
 // Test helpers for the core's own tests and for plugin and distribution packages
-// (`@reunion-labs/chora/testing`). They run the CLI in-process against isolated temporary
+// (`@reunion-labs/betty/testing`). They run the CLI in-process against isolated temporary
 // roots; none touches the real home directory, root or global state.
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
@@ -59,14 +59,14 @@ const temporaries: string[] = [];
  * A new empty directory under the system temporary directory, removed by `removeTemporaries` (which the shared setup
  * file of the repository's packages calls in the `afterAll` of every test file, so a test needs no hook of its own).
  */
-export async function makeTempDir(prefix = 'chora-test-'): Promise<string> {
+export async function makeTempDir(prefix = 'betty-test-'): Promise<string> {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
   temporaries.push(directory);
   return directory;
 }
 
 /** `makeTempDir` for synchronous set-up (a `describe` body, `beforeAll`, a helper that cannot await). */
-export function makeTempDirSync(prefix = 'chora-test-'): string {
+export function makeTempDirSync(prefix = 'betty-test-'): string {
   const directory = fsSync.mkdtempSync(path.join(os.tmpdir(), prefix));
   temporaries.push(directory);
   return directory;
@@ -99,7 +99,7 @@ export async function makeSourceRepo(parent: string, name: string): Promise<stri
   await fs.writeFile(path.join(repo, 'README.md'), `# ${name}\n`);
   git(['init', '-b', 'main'], repo, true);
   git(['config', 'user.email', 'test@example.local'], repo);
-  git(['config', 'user.name', 'Chora Test'], repo);
+  git(['config', 'user.name', 'Betty Test'], repo);
   git(['add', '.'], repo);
   git(['commit', '-m', 'init'], repo);
   return repo;
@@ -116,8 +116,8 @@ export async function writeExecutable(directory: string, name: string, script: s
 
 /** An initialised agent root and an empty directory for source repositories, both temporary. */
 export async function makeTestRoot(): Promise<{ root: string; sources: string }> {
-  const root = await makeTempDir('chora-root-');
-  const sources = await makeTempDir('chora-sources-');
+  const root = await makeTempDir('betty-root-');
+  const sources = await makeTempDir('betty-sources-');
   await initRoot(root);
   return { root, sources };
 }
@@ -174,7 +174,7 @@ export function isolateTemporaryDirectory(): () => void {
  * Returns the function that restores the variables and removes the directory.
  */
 export function isolateUserConfig(extraPrefixes: readonly string[] = []): () => void {
-  const directory = fsSync.mkdtempSync(path.join(os.tmpdir(), 'chora-config-home-'));
+  const directory = fsSync.mkdtempSync(path.join(os.tmpdir(), 'betty-config-home-'));
   const prefixes = [...identityNames(DEFAULT_IDENTITY).envPrefixes, ...extraPrefixes];
   const names = [...prefixes.map((prefix) => `${prefix}CONFIG_HOME`), 'XDG_CONFIG_HOME', 'APPDATA'];
   const previous = names.map((name) => process.env[name]);
@@ -198,9 +198,9 @@ export function isolateUserConfig(extraPrefixes: readonly string[] = []): () => 
  */
 export function isolateGitConfig(): () => void {
   if (process.env.GIT_CONFIG_GLOBAL !== undefined) return () => undefined;
-  const directory = fsSync.mkdtempSync(path.join(os.tmpdir(), 'chora-git-config-'));
+  const directory = fsSync.mkdtempSync(path.join(os.tmpdir(), 'betty-git-config-'));
   const file = path.join(directory, 'gitconfig');
-  fsSync.writeFileSync(file, '[user]\n\tname = Chora Test\n\temail = test@example.local\n[init]\n\tdefaultBranch = main\n');
+  fsSync.writeFileSync(file, '[user]\n\tname = Betty Test\n\temail = test@example.local\n[init]\n\tdefaultBranch = main\n');
   const previousNoSystem = process.env.GIT_CONFIG_NOSYSTEM;
   process.env.GIT_CONFIG_GLOBAL = file;
   process.env.GIT_CONFIG_NOSYSTEM = '1';
@@ -237,7 +237,7 @@ export async function runCli(args: string[], options: { root?: string; name?: st
   const stderr: string[] = [];
   let exitCode = 0;
   const prefix = [...(options.root ? ['--root', options.root] : []), '--no-auto-update'];
-  await runCliEntry(['node', options.name ?? 'chora', ...prefix, ...args], {
+  await runCliEntry(['node', options.name ?? 'betty', ...prefix, ...args], {
     stdout: (value) => stdout.push(value),
     stderr: (value) => stderr.push(value),
     stdin: Readable.from(['']),

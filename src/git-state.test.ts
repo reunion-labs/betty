@@ -24,7 +24,7 @@ async function gitProcesses(): Promise<string[][]> {
 }
 
 beforeEach(async () => {
-  base = await makeTempDir('chora-git-state-');
+  base = await makeTempDir('betty-git-state-');
   plain = path.join(base, 'plain');
   mirror = path.join(base, 'mirror.git');
   linked = path.join(base, 'linked');

@@ -20,21 +20,21 @@ let source: string;
 let gate: string;
 const repositoryRoot = process.cwd();
 beforeEach(async () => {
-  base = await makeTempDir('chora-hook-cli-');
+  base = await makeTempDir('betty-hook-cli-');
   root = path.join(base, 'root'); source = path.join(base, 'sources', 'one'); gate = path.join(base, 'gate');
   const config = path.join(base, 'config'); await fs.mkdir(config);
-  vi.stubEnv('CHORA_CONFIG_HOME', config);
+  vi.stubEnv('BETTY_CONFIG_HOME', config);
   await initRoot(root);
-  await fs.mkdir(path.join(source, '.chora'), { recursive: true });
-  await fs.writeFile(path.join(source, '.chora/hooks.json'), JSON.stringify({ schema_version: 1, hooks: [{ id: 'cli', enabled: true, events: ['workspace.create.after'], script: 'hook.mjs', interpreter: process.execPath, args: [gate] }] }));
-  await fs.writeFile(path.join(source, 'hook.mjs'), "import fs from 'node:fs';\nprocess.stdout.write(fs.readFileSync(process.env.CHORA_HOOK_CONTEXT));\nprocess.exit(fs.existsSync(process.argv[2]) ? 0 : 8);\n");
+  await fs.mkdir(path.join(source, '.betty'), { recursive: true });
+  await fs.writeFile(path.join(source, '.betty/hooks.json'), JSON.stringify({ schema_version: 1, hooks: [{ id: 'cli', enabled: true, events: ['workspace.create.after'], script: 'hook.mjs', interpreter: process.execPath, args: [gate] }] }));
+  await fs.writeFile(path.join(source, 'hook.mjs'), "import fs from 'node:fs';\nprocess.stdout.write(fs.readFileSync(process.env.BETTY_HOOK_CONTEXT));\nprocess.exit(fs.existsSync(process.argv[2]) ? 0 : 8);\n");
   git(['init', '-b', 'main'], source); git(['config', 'user.email', 'fixture@example.local'], source); git(['config', 'user.name', 'Fixture'], source);
   git(['add', '.'], source); git(['commit', '-m', 'fixture'], source); await scanRepos(root, path.dirname(source), true);
 });
 afterEach(async () => { vi.restoreAllMocks(); vi.unstubAllEnvs(); await fs.rm(base, { recursive: true, force: true }); });
 async function cli(...args: string[]) {
   const out: string[] = []; const err: string[] = []; let code = 0;
-  await runCli(['node', 'chora', '--root', root, '--json', ...args], { stdout: (value) => out.push(value), stderr: (value) => err.push(value), setExitCode: (value) => { code = value; } });
+  await runCli(['node', 'betty', '--root', root, '--json', ...args], { stdout: (value) => out.push(value), stderr: (value) => err.push(value), setExitCode: (value) => { code = value; } });
   return { code, output: out.length ? JSON.parse(out.join('\n')) : null, error: err.length ? JSON.parse(err.join('\n')) : null };
 }
 async function valid(schemaName: string, value: unknown) {
@@ -44,7 +44,7 @@ async function valid(schemaName: string, value: unknown) {
 }
 
 it('reports malformed Repo and global Hook JSON as configuration errors with the exact path', async () => {
-  const configPath = path.join(source, '.chora/hooks.json');
+  const configPath = path.join(source, '.betty/hooks.json');
   await fs.writeFile(configPath, '{"schema_version":');
   const repo = await cli('hooks', 'inspect', source);
   expect(repo.code).toBe(3);
@@ -66,7 +66,7 @@ it('exposes inspect/plan/status/wait/retry/resolve and validates real JSON recor
   expect(parentInspection).toMatchObject({ configPath: null, hooks: [], configs: [{ subdirectory: 'sources/one' }] });
   expect(parentInspection.configs).toHaveLength(1);
   await valid('hook-inspect.schema.json', parentInspection);
-  await valid('hook-config.schema.json', JSON.parse(await fs.readFile(path.join(source, '.chora/hooks.json'), 'utf8')));
+  await valid('hook-config.schema.json', JSON.parse(await fs.readFile(path.join(source, '.betty/hooks.json'), 'utf8')));
   const started = await cli('start', 'cli', '--repo', 'one', '--no-refresh-local');
   await valid('start-result.schema.json', started.output);
   const taskRoot = started.output.data.taskRoot;
@@ -218,7 +218,7 @@ it('recovers a killed retry publisher only through inspected resolution and an a
       await link(...args);
       if (String(args[1]).endsWith('/retries/' + id + '.json')) process.kill(process.pid, 'SIGKILL');
     };
-    await runCli(['node', 'chora', '--root', root, '--json', 'hooks', 'retry', id, '--key', 'crashed']);
+    await runCli(['node', 'betty', '--root', root, '--json', 'hooks', 'retry', id, '--key', 'crashed']);
   `, '--', root, original.id, pathToFileURL(path.join(repositoryRoot, 'src/index.ts')).href], { cwd: repositoryRoot, allowFailure: true, timeoutMs: 10000 });
   expect(crashed.status).toBe(1); expect(crashed.stderr).toBe('');
   const firstRead = await cli('hooks', 'retry', original.id, '--key', 'crashed');

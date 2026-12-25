@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ChoraRemoveRepoCommandResult",
+  "title": "BettyRemoveRepoCommandResult",
   "description": "remove-repo result. Dry run (dryRun=true) changes nothing, does not take locks and has no doctor; it lists the plan and blockers of every target (hasBlock is true when execution would fail, requiresForce when at least one blocker is forceable). Execution (dryRun=false) has doctor. removedRepos are the repos removed or resumed by this call; alreadyRemovedRepos had a removed restore point and no manifest entry already (no-op). plan has one entry per removed repo, not for alreadyRemovedRepos. In a dry run, restorePoints lists an existing latest restore point (a resumable prepared/removing one, or the removed point of an already-removed repo) and a repo that would get a new point is absent. Fields other than the ones listed may be added later.",
   "type": "object",
   "required": [
@@ -85,7 +85,7 @@
                 "parent_id": {
                   "type": "string",
                   "minLength": 1,
-                  "description": "Present only on child tasks (chora child create): the id of the parent task."
+                  "description": "Present only on child tasks (betty child create): the id of the parent task."
                 }
               },
               "additionalProperties": false
@@ -573,7 +573,7 @@
                 "parent_id": {
                   "type": "string",
                   "minLength": 1,
-                  "description": "Present only on child tasks (chora child create): the id of the parent task."
+                  "description": "Present only on child tasks (betty child create): the id of the parent task."
                 }
               },
               "additionalProperties": false

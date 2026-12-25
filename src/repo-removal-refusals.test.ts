@@ -34,10 +34,10 @@ let base = '';
 let root = '';
 
 beforeEach(async () => {
-  base = await makeTempDir('chora-remove-refusals-');
+  base = await makeTempDir('betty-remove-refusals-');
   root = path.join(base, 'root');
-  vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
-  vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
+  vi.stubEnv('BETTY_CONFIG_HOME', path.join(base, 'config'));
+  vi.stubEnv('BETTY_POOL_AUTOFILL', '0');
   await initRoot(root);
   const sources = path.join(base, 'sources');
   const liveSource = await makeSourceRepo(sources, 'live-source');

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ChoraArchiveIndexEntry",
+  "title": "BettyArchiveIndexEntry",
   "description": "One line of <root>/archive/index.jsonl, appended by end --execute after the task root was renamed to its terminating sentinel. Archive directories are named by task id; this index maps slugs and workspace names to them. Tasks ended by earlier versions have no line.",
   "type": "object",
   "required": ["endedAt", "id", "slug", "workspaceName", "createdAt", "archiveRoot", "repos"],

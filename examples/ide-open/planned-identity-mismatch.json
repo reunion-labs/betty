@@ -4,15 +4,15 @@
   "data": {
     "kind": "ide",
     "schemaVersion": 1,
-    "taskRoot": "/home/alice/chora/tasks/task-demo-20260924",
-    "logicalTaskRoot": "/home/alice/chora/tasks/task-demo-20260924",
+    "taskRoot": "/home/alice/betty/tasks/task-demo-20260924",
+    "logicalTaskRoot": "/home/alice/betty/tasks/task-demo-20260924",
     "task": {
       "id": "9f31c2ab",
       "slug": "demo-remote-ide",
       "workspaceName": "Demo Workspace"
     },
     "ide": "cursor",
-    "workspaceFile": "/home/alice/chora/tasks/task-demo-20260924/Demo Workspace.code-workspace",
+    "workspaceFile": "/home/alice/betty/tasks/task-demo-20260924/Demo Workspace.code-workspace",
     "channel": {
       "state": "unavailable",
       "reason": "cli-identity-mismatch",

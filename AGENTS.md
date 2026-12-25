@@ -1,10 +1,10 @@
-# Chora Repository Guide
+# Betty Repository Guide
 
-This repository implements the `chora` CLI: agent-first, non-interactive management of isolated multi-repository task workspaces. Human contributors should read [CONTRIBUTING.md](CONTRIBUTING.md); this file is the short version for coding agents.
+This repository implements the `betty` CLI: agent-first, non-interactive management of isolated multi-repository task workspaces. Human contributors should read [CONTRIBUTING.md](CONTRIBUTING.md); this file is the short version for coding agents.
 
 ## Architecture rules
 
-- Keep task data outside this repository. Task data lives under the agent root (`tasks/`, `cache/`, `archive/`, `.chora/`).
+- Keep task data outside this repository. Task data lives under the agent root (`tasks/`, `cache/`, `archive/`, `.betty/`).
 - `context/manifest.yaml` is the source of truth for a task.
 - Keep generated `AGENTS.md` and `context/current-task.md` lightweight; do not build a heavy intake workflow into the CLI.
 - Do not add PATH shims, OS sandboxing, shared mutable dependency directories or cross-repository atomic commits.
@@ -17,7 +17,7 @@ This repository implements the `chora` CLI: agent-first, non-interactive managem
 - All subprocesses go through the command runner helpers.
 - Mutating lifecycle commands are idempotent or expose `--dry-run`.
 - Preserve compatibility by default for flags, JSON shapes, manifests, registries and generated files. Break compatibility only with an explicit maintainer decision, a CHANGELOG entry and a migration note.
-- New or changed command: update `docs/cli-contract.md`. New or changed output shape: add or update a schema in `docs/json-schemas/`. Changed agent workflow: update `skills/chora/SKILL.md`.
+- New or changed command: update `docs/cli-contract.md`. New or changed output shape: add or update a schema in `docs/json-schemas/`. Changed agent workflow: update `skills/betty/SKILL.md`.
 - Plugins may import only the plugin API module. Extension points follow the checklist in CONTRIBUTING.md.
 - Tests use temporary roots, `HOME` and config directories, never real user data.
 - Do not edit `version` in `package.json`; releases are maintainer-run.
@@ -35,5 +35,5 @@ This runs typecheck, `docs:check` (including the name check), `skill:check`, `ch
 
 ## Safety
 
-- Do not run the CLI against the real agent root during development; use `--root <temp dir>` or `CHORA_ROOT`.
+- Do not run the CLI against the real agent root during development; use `--root <temp dir>` or `BETTY_ROOT`.
 - Do not publish, tag or push releases. See `docs/releasing.md`; only maintainers do that.

@@ -67,16 +67,16 @@ describe('core import boundaries', () => {
 
   it('detects imports across the boundary, in every import form', () => {
     expect(boundaryViolations({
-      'task.ts': "import { x } from '@acme/chora-plugin-example';",
-      'a/b.ts': "export * from 'chora-plugin-example-internal';\nexport * from '../plugins/example/plan.js';",
+      'task.ts': "import { x } from '@acme/betty-plugin-example';",
+      'a/b.ts': "export * from 'betty-plugin-example-internal';\nexport * from '../plugins/example/plan.js';",
       'c.ts': "const m = await import('@acme/other');",
       'd.ts': "import './testing/fakes.js';",
       'e.test.ts': "import { fakePlugin } from './testing/index.js';",
       'test-support/f.ts': "import { externalTimeout } from '../testing/external-timeout.js';",
       'testing/index.ts': "import { z } from './fakes.js';\nimport zod from 'zod';\nimport fs from 'node:fs';"
     })).toEqual([
-      'task.ts imports @acme/chora-plugin-example; the core depends on no plugin or scoped package',
-      'a/b.ts imports chora-plugin-example-internal; the core depends on no plugin or scoped package',
+      'task.ts imports @acme/betty-plugin-example; the core depends on no plugin or scoped package',
+      'a/b.ts imports betty-plugin-example-internal; the core depends on no plugin or scoped package',
       'a/b.ts imports ../plugins/example/plan.js; the core has no bundled plugin sources',
       'c.ts imports @acme/other; the core depends on no plugin or scoped package',
       'd.ts imports test helpers ./testing/fakes.js'

@@ -15,8 +15,8 @@ function isPoolRepoName(name: string): boolean {
   return REPO_NAME.test(name) && name !== '.' && name !== '..';
 }
 
-// One entry per repo in <agent-root>/.chora/pool.yaml. A separate file
-// rather than a registry key, so that an older chora, which rejects unknown
+// One entry per repo in <agent-root>/.betty/pool.yaml. A separate file
+// rather than a registry key, so that an older betty, which rejects unknown
 // registry keys, still reads the registry after the pool is configured.
 const poolRepoSchema = z
   .object({

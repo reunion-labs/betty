@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Chora pool status result data",
+  "title": "Betty pool status result data",
   "description": "`pool status`: what is configured and on disk for each repo with a pool. Read-only: nothing is written and no network is used; `followed` is the base the last fill resolved.",
   "type": "object",
   "additionalProperties": false,

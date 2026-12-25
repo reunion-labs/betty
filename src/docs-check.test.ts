@@ -373,7 +373,7 @@ describe('docs:check script', () => {
   });
 
   describe('bundled user skill boundaries', () => {
-    const bundledSkill = 'skills/chora/SKILL.md';
+    const bundledSkill = 'skills/betty/SKILL.md';
 
     it.each([
       { source: 'src/update.ts', name: 'Automatic CLI and bundled Skill updates' },
@@ -436,7 +436,7 @@ describe('docs:check script', () => {
     await writeFile(repo, 'src/index.ts');
     await writeFile(repo, 'docs/cli-contract.md');
     await writeFile(repo, 'README.md');
-    await writeFile(repo, 'skills/chora/SKILL.md');
+    await writeFile(repo, 'skills/betty/SKILL.md');
     await writeFile(repo, 'docs/json-schemas/config-result.schema.json');
     await writeFile(repo, 'docs/json-schemas/business-registry.schema.json');
     await writeFile(repo, 'docs/json-schemas/start-result.schema.json');
@@ -453,7 +453,7 @@ describe('docs:check script', () => {
   });
 
   describe('remote, identity and Hook mappings', () => {
-    const skill = 'skills/chora/SKILL.md';
+    const skill = 'skills/betty/SKILL.md';
     const mappings = [
       {
         name: 'Remote open and remote task protocol',
@@ -464,7 +464,7 @@ describe('docs:check script', () => {
       {
         name: 'Lifecycle Hooks',
         sources: ['src/hooks.ts', 'src/hooks-config.ts', 'src/hooks-prune.ts'],
-        docs: ['docs/lifecycle-hooks.md', 'skills/chora/references/lifecycle-hooks.md']
+        docs: ['docs/lifecycle-hooks.md', 'skills/betty/references/lifecycle-hooks.md']
       }
     ];
     it.each(mappings.flatMap((rule) => rule.sources.map((source) => ({ ...rule, source }))))('requires $docs for $source', async ({ name, docs, source }) => {
@@ -592,7 +592,7 @@ describe('docs:check script', () => {
     await writeFile(repo, 'src/deps.ts');
     await writeFile(repo, 'docs/cli-contract.md');
     await writeFile(repo, 'docs/operations.md');
-    await writeFile(repo, 'skills/chora/SKILL.md');
+    await writeFile(repo, 'skills/betty/SKILL.md');
 
     const missingDepsDocs = runDocsCheck(repo);
 
@@ -664,7 +664,7 @@ No documentation update is needed because the change is internal only.
 
   describe('bundled document copies', () => {
     const source = 'docs/lifecycle-hooks.md';
-    const copy = 'skills/chora/references/lifecycle-hooks.md';
+    const copy = 'skills/betty/references/lifecycle-hooks.md';
 
     it('passes when the bundled copy matches its source byte for byte', async () => {
       const repo = await makeRepo();
@@ -779,7 +779,7 @@ No documentation update is needed because the change is internal only.
     await writeFile(repo, 'src/index.ts', 'export const x = 1;\n');
     await writeFile(repo, 'docs/cli-contract.md', 'docs\n');
     await writeFile(repo, 'README.md', 'readme\n');
-    await writeFile(repo, 'skills/chora/SKILL.md', 'skill\n');
+    await writeFile(repo, 'skills/betty/SKILL.md', 'skill\n');
     await writeFile(repo, 'docs/json-schemas/config-result.schema.json', '{}\n');
     await writeFile(repo, 'docs/json-schemas/business-registry.schema.json', '{}\n');
     await writeFile(repo, 'docs/json-schemas/start-result.schema.json', '{}\n');

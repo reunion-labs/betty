@@ -85,7 +85,7 @@ describe('submoduleRepositories', () => {
     ['*', 'x*', 'x!'],
     ['[', 'x[1]', 'x1']
   ])('reads a registered path with %s literally, and lists the submodules nested in it', async (_character, registered, unregistered) => {
-    const base = await makeTempDir('chora-submodule-pathspec-');
+    const base = await makeTempDir('betty-submodule-pathspec-');
     const nested = await repository(path.join(base, 'nested'));
     const library = await repository(path.join(base, 'library'));
     git([...allowFile, 'submodule', 'add', '--quiet', nested, 'n'], library);

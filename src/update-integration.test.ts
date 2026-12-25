@@ -70,7 +70,7 @@ const skillInstaller = `import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-export async function installSkill(name = 'chora') {
+export async function installSkill(name = 'betty') {
   const bundled = fileURLToPath(new URL('../skills/' + name, import.meta.url));
   for (const target of [path.join(os.homedir(), '.agents/skills', name), path.join(process.env.CLAUDE_CONFIG_DIR, 'skills', name)]) {
     fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -97,8 +97,8 @@ interface BuiltPackage { payload: string; manifest: Record<string, unknown>; tar
 async function buildPackage(payload: string, version: string, fullPackage: boolean, env: NodeJS.ProcessEnv): Promise<BuiltPackage> {
   const sourcePackage = readJson<{ dependencies: Record<string, string> }>(path.join(repo, 'package.json'))!;
   const dependencies = fullPackage ? sourcePackage.dependencies : { semver: '7.8.2' };
-  const manifest = { name: '@reunion-labs/chora', version, type: 'module', engines: { node: '>=20' },
-    bin: { 'chora': 'dist/launcher.js' }, scripts: { postinstall: 'node scripts/postinstall.mjs' },
+  const manifest = { name: '@reunion-labs/betty', version, type: 'module', engines: { node: '>=20' },
+    bin: { 'betty': 'dist/launcher.js' }, scripts: { postinstall: 'node scripts/postinstall.mjs' },
     dependencies, bundledDependencies: Object.keys(dependencies) };
   // Every production module: neither the tests nor the test support, which the build leaves out too.
   const modules = fullPackage
@@ -113,7 +113,7 @@ async function buildPackage(payload: string, version: string, fullPackage: boole
   if (!fullPackage) {
     // The worker entry, reduced to what the fixture observes: it records itself, then runs the update.
     write(path.join(payload, 'dist/worker.js'), `import fs from 'node:fs';
-fs.appendFileSync(process.env.FIXTURE_WORKERS, JSON.stringify({ pid: process.pid, child: process.env.CHORA_UPDATE_CHILD }) + '\\n');
+fs.appendFileSync(process.env.FIXTURE_WORKERS, JSON.stringify({ pid: process.pid, child: process.env.BETTY_UPDATE_CHILD }) + '\\n');
 import { executeUpdate } from './update.js';
 if (process.argv[2] === 'update') await executeUpdate({ automatic: true });
 `);
@@ -125,7 +125,7 @@ if (process.argv[2] === 'update') await executeUpdate({ automatic: true });
     write(path.join(payload, 'dist/late-resource.js'), `export const resource = '${version}';\n`);
   }
   write(path.join(payload, 'scripts/postinstall.mjs'), fs.readFileSync(path.join(repo, 'scripts/postinstall.mjs'), 'utf8'));
-  for (const name of ['chora']) {
+  for (const name of ['betty']) {
     if (fullPackage) {
       fs.cpSync(path.join(repo, 'skills', name), path.join(payload, 'skills', name), { recursive: true });
       const skillPath = path.join(payload, 'skills', name, 'SKILL.md');
@@ -189,7 +189,7 @@ async function registryFixture(cliOnly = false, options: PackageFixtureOptions =
   const temporary = fs.realpathSync(makeTempDirSync('agent-update-integration-'));
   const home = path.join(temporary, 'home'), prefix = path.join(temporary, 'prefix');
   const claudeHome = path.join(temporary, 'claude'), cache = path.join(temporary, 'npm-cache');
-  const root = path.join(prefix, 'lib/node_modules/@reunion-labs/chora');
+  const root = path.join(prefix, 'lib/node_modules/@reunion-labs/betty');
   const workerLog = path.join(temporary, 'workers.jsonl'), skillLog = path.join(temporary, 'skills.log');
   fs.mkdirSync(home);
   fs.mkdirSync(claudeHome);
@@ -208,17 +208,17 @@ async function registryFixture(cliOnly = false, options: PackageFixtureOptions =
         const packed = packages.get(version);
         if (packed) { response.writeHead(200, { 'content-type': 'application/octet-stream' }); response.end(packed.tarball); return; }
       }
-      if (requestPath === '/@reunion-labs/chora') {
+      if (requestPath === '/@reunion-labs/betty') {
         const versions = Object.fromEntries(visibleVersions.map((version) => {
           const packed = packages.get(version) || packages.get('2.3.1')!;
           return [version, { ...packed.manifest, version, dist: { tarball: `${registry}tarballs/${version}.tgz`, integrity: packed.integrity } }];
         }));
-        json(response, { name: '@reunion-labs/chora', 'dist-tags': { latest: visibleVersions.at(-1) }, versions });
+        json(response, { name: '@reunion-labs/betty', 'dist-tags': { latest: visibleVersions.at(-1) }, versions });
         return;
       }
       response.writeHead(404); response.end('fixture route not found');
     };
-    if (held && requestPath === '/@reunion-labs/chora') pending.push(send);
+    if (held && requestPath === '/@reunion-labs/betty') pending.push(send);
     else send();
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -230,7 +230,7 @@ async function registryFixture(cliOnly = false, options: PackageFixtureOptions =
   write(globalConfig, '');
   const env: NodeJS.ProcessEnv = {
     HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: claudeHome, CODEX_HOME: undefined,
-    CHORA_ROOT: path.join(temporary, 'agent-root'),
+    BETTY_ROOT: path.join(temporary, 'agent-root'),
     XDG_CACHE_HOME: path.join(temporary, 'xdg-cache'), XDG_CONFIG_HOME: path.join(temporary, 'xdg-config'),
     NODE_COMPILE_CACHE: path.join(temporary, 'node-compile-cache'),
     DISABLE_TELEMETRY: '1', DO_NOT_TRACK: '1',
@@ -240,9 +240,9 @@ async function registryFixture(cliOnly = false, options: PackageFixtureOptions =
     npm_config_cache: cache, NPM_CONFIG_CACHE: undefined, npm_config_registry: registry,
     npm_config_ignore_scripts: 'false', npm_config_audit: 'false', npm_config_fund: 'false',
     npm_config_update_notifier: 'false', npm_config_fetch_retries: '0',
-    CHORA_UPDATE_ROOT: undefined, CHORA_UPDATE_CHILD: undefined,
-    CHORA_AUTO_UPDATE: undefined, CHORA_READ_ONLY: undefined,
-    CHORA_SKIP_AUTO_SKILL_INSTALL: cliOnly ? '1' : undefined,
+    BETTY_UPDATE_ROOT: undefined, BETTY_UPDATE_CHILD: undefined,
+    BETTY_AUTO_UPDATE: undefined, BETTY_READ_ONLY: undefined,
+    BETTY_SKIP_AUTO_SKILL_INSTALL: cliOnly ? '1' : undefined,
     FIXTURE_WORKERS: workerLog, FIXTURE_SKILL_INSTALLS: skillLog,
     FIXTURE_STARTED: path.join(temporary, 'started'), FIXTURE_RELEASE: path.join(temporary, 'release')
   };
@@ -261,7 +261,7 @@ async function registryFixture(cliOnly = false, options: PackageFixtureOptions =
     /** The directory a version's tarball was packed from. */
     payload: (version: string) => payloads.get(version)!,
     command,
-    cli: (args: string[], overrides: NodeJS.ProcessEnv = {}) => command(path.join(prefix, 'bin/chora'), args, overrides),
+    cli: (args: string[], overrides: NodeJS.ProcessEnv = {}) => command(path.join(prefix, 'bin/betty'), args, overrides),
     hold: () => { held = true; },
     release: () => { held = false; for (const send of pending.splice(0)) send(); },
     versions: (versions: string[]) => { visibleVersions = versions; },
@@ -275,7 +275,7 @@ async function registryFixture(cliOnly = false, options: PackageFixtureOptions =
   };
   fixtures.push(fixture);
   options.beforeInstall?.({ temporary, home, claudeHome });
-  const install = await command(process.execPath, [npm, 'install', '--global', '--prefix', prefix, '--no-audit', '--no-fund', '--fetch-retries=0', '@reunion-labs/chora@2.3.0']);
+  const install = await command(process.execPath, [npm, 'install', '--global', '--prefix', prefix, '--no-audit', '--no-fund', '--fetch-retries=0', '@reunion-labs/betty@2.3.0']);
   fixture.installResult = install;
   if (!options.allowInstallFailure) expect(install.status, install.stderr || install.stdout).toBe(0);
   requests.length = 0;
@@ -289,7 +289,7 @@ function json(response: ServerResponse, data: unknown): void {
 
 function backups(target: string): string[] {
   const parent = path.dirname(target);
-  return fs.readdirSync(parent).filter((name) => name.startsWith(`${path.basename(target)}.chora-backup-`)).map((name) => path.join(parent, name)).sort();
+  return fs.readdirSync(parent).filter((name) => name.startsWith(`${path.basename(target)}.betty-backup-`)).map((name) => path.join(parent, name)).sort();
 }
 
 function success(result: RunResult, expected: string): void {
@@ -299,7 +299,7 @@ function success(result: RunResult, expected: string): void {
 }
 
 function reinstall(f: Awaited<ReturnType<typeof registryFixture>>, version: string, flags: readonly string[] = [], overrides: NodeJS.ProcessEnv = {}) {
-  return f.command(process.execPath, [npm, 'install', '--global', '--prefix', f.prefix, '--no-audit', '--no-fund', '--fetch-retries=0', ...flags, `@reunion-labs/chora@${version}`], overrides);
+  return f.command(process.execPath, [npm, 'install', '--global', '--prefix', f.prefix, '--no-audit', '--no-fund', '--fetch-retries=0', ...flags, `@reunion-labs/betty@${version}`], overrides);
 }
 
 async function settled(f: Awaited<ReturnType<typeof registryFixture>>, phase: UpdateState['phase']) {
@@ -319,11 +319,11 @@ describe('real npm global installation and detached update integration', { timeo
     const f = await registryFixture();
     const receipt = readJson<Installation>(f.paths.receipt)!;
     expect(receipt).toMatchObject({ root: f.root, home: f.home, prefix: f.prefix, bootstrapVersion: '2.3.0', node: fs.realpathSync(process.execPath), cliOnly: false });
-    expect(fs.realpathSync(path.join(f.prefix, 'bin/chora'))).toBe(path.join(f.root, 'dist/launcher.js'));
-    expect(fs.lstatSync(path.join(f.prefix, 'bin/chora')).isSymbolicLink()).toBe(true);
+    expect(fs.realpathSync(path.join(f.prefix, 'bin/betty'))).toBe(path.join(f.root, 'dist/launcher.js'));
+    expect(fs.lstatSync(path.join(f.prefix, 'bin/betty')).isSymbolicLink()).toBe(true);
     expect(receipt.source).toMatchObject({ resolved: `${f.registry}tarballs/2.3.0.tgz`, integrity: expect.stringMatching(/^sha512-/) });
     expect(receipt.skills).toHaveLength(2);
-    expect(fs.existsSync(path.join(f.home, '.agents/skills/chora-extra'))).toBe(false);
+    expect(fs.existsSync(path.join(f.home, '.agents/skills/betty-extra'))).toBe(false);
     // npm global installations do not write a hidden lock; provenance must come
     // from the real npm lifecycle receipt, never a synthetic lock fixture.
     expect(fs.existsSync(path.join(f.prefix, 'lib/node_modules/.package-lock.json'))).toBe(false);
@@ -331,16 +331,16 @@ describe('real npm global installation and detached update integration', { timeo
     f.hold();
     // The invoking process exits before its worker receives any network reply.
     success(await f.cli(['--version']), '2.3.0');
-    await until(() => f.requests.includes('/@reunion-labs/chora'), 'orphaned background registry request');
+    await until(() => f.requests.includes('/@reunion-labs/betty'), 'orphaned background registry request');
     const heldCall = f.cli(['hold']);
     await until(() => fs.existsSync(f.env.FIXTURE_STARTED!), 'old foreground process');
     // Another frontend also finishes while the network response is withheld.
     const failed = await f.cli(['--json', '--fail']);
     expect(failed).toEqual({ status: 7, stdout: '{"version":"2.3.0"}\n', stderr: '' });
     await until(() => fs.existsSync(f.workerLog) && fs.readFileSync(f.workerLog, 'utf8').trim().split('\n').length === 3, 'all concurrent background workers');
-    expect(f.requests).toEqual(['/@reunion-labs/chora']);
+    expect(f.requests).toEqual(['/@reunion-labs/betty']);
     expect(readJson<UpdateState>(f.paths.state)?.phase).toBe('checking');
-    expect(fs.readFileSync(path.join(f.home, '.agents/skills/chora/references/detail.md'), 'utf8')).toContain('2.3.0');
+    expect(fs.readFileSync(path.join(f.home, '.agents/skills/betty/references/detail.md'), 'utf8')).toContain('2.3.0');
 
     f.release();
     const state = await settled(f, 'updated');
@@ -357,10 +357,10 @@ describe('real npm global installation and detached update integration', { timeo
     const live = await heldCall;
     expect(live.status, live.stderr).toBe(0);
     expect(JSON.parse(live.stdout)).toMatchObject({ version: '2.3.0', resource: '2.3.0' });
-    success(await f.cli(['--version'], { CHORA_AUTO_UPDATE: '0' }), '2.3.1');
+    success(await f.cli(['--version'], { BETTY_AUTO_UPDATE: '0' }), '2.3.1');
     expect(fs.readFileSync(path.join(f.root, 'dist/late-resource.js'), 'utf8')).toContain('2.3.0');
     expect(f.requests.filter((request) => request === '/tarballs/2.3.1.tgz')).toHaveLength(1);
-    expect(fs.readFileSync(f.skillLog, 'utf8')).toBe('chora\n'); // staged npm install did not run postinstall
+    expect(fs.readFileSync(f.skillLog, 'utf8')).toBe('betty\n'); // staged npm install did not run postinstall
     const workers = fs.readFileSync(f.workerLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
     expect(workers).toHaveLength(3); // executable version probe did not recursively start a worker
     expect(workers.every((worker) => worker.child === '1')).toBe(true);
@@ -370,7 +370,7 @@ describe('real npm global installation and detached update integration', { timeo
     const f = await registryFixture(true);
     f.versions(['2.3.0']);
     expect(readJson<Installation>(f.paths.receipt)).toMatchObject({ cliOnly: true, skills: [] });
-    expect(fs.existsSync(path.join(f.home, '.agents/skills/chora'))).toBe(false);
+    expect(fs.existsSync(path.join(f.home, '.agents/skills/betty'))).toBe(false);
     success(await f.cli(['--version']), '2.3.0');
     const first = await settled(f, 'current');
     const firstRequests = f.requests.length;
@@ -383,9 +383,9 @@ describe('real npm global installation and detached update integration', { timeo
     const checks = fs.readFileSync(f.paths.log, 'utf8');
     const workers = fs.readFileSync(f.workerLog, 'utf8');
     for (const [args, env] of [
-      [['--version'], { CHORA_UPDATE_CHILD: '1' }],
-      [['--version'], { CHORA_AUTO_UPDATE: '0' }],
-      [['--version'], { CHORA_READ_ONLY: '1' }],
+      [['--version'], { BETTY_UPDATE_CHILD: '1' }],
+      [['--version'], { BETTY_AUTO_UPDATE: '0' }],
+      [['--version'], { BETTY_READ_ONLY: '1' }],
       [['--version', '--dry-run'], {}],
       [['--version', '--no-auto-update'], {}]
     ] as Array<[string[], NodeJS.ProcessEnv]>) success(await f.cli(args, env), '2.3.0');
@@ -450,14 +450,14 @@ describe('complete production package installation, update and recovery', { time
     for (const skill of installed.skills) {
       expect(digestTree(skill.target)).toBe(digestTree(path.join(f.payload('2.3.0'), 'skills', skill.name)));
       expect(fs.realpathSync(skill.target)).toBe(path.join(f.root, 'skills', skill.name));
-      expect(fs.readdirSync(path.dirname(skill.target))).toEqual(['chora']);
+      expect(fs.readdirSync(path.dirname(skill.target))).toEqual(['betty']);
     }
     success(await f.cli(['--version', '--no-auto-update']), '2.3.0');
     // The installed bin turns on the compile cache under the core's own name in the user cache directory, when no
     // NODE_COMPILE_CACHE (which this fixture sets for every other call) has chosen one already.
-    expect(fs.existsSync(path.join(f.env.XDG_CACHE_HOME!, 'chora'))).toBe(false);
+    expect(fs.existsSync(path.join(f.env.XDG_CACHE_HOME!, 'betty'))).toBe(false);
     success(await f.cli(['--version', '--no-auto-update'], { NODE_COMPILE_CACHE: undefined }), '2.3.0');
-    expect(fs.readdirSync(path.join(f.env.XDG_CACHE_HOME!, 'chora', 'node-compile-cache'))).toEqual([expect.stringMatching(/^v\d+\./)]);
+    expect(fs.readdirSync(path.join(f.env.XDG_CACHE_HOME!, 'betty', 'node-compile-cache'))).toEqual([expect.stringMatching(/^v\d+\./)]);
 
     // A real process pins the old Skill module before the updater commits. Its
     // later invocation must reject before it can launch any Skill installer.
@@ -470,7 +470,7 @@ let called = false;
 try { await installSkill({ run: () => { called = true; throw new Error('must never execute the installer'); } }); }
 catch (error) { console.log(JSON.stringify({ code: error.code, message: error.message, called })); }
 `);
-    const pinned = f.command(process.execPath, [pinnedScript], { CHORA_UPDATE_ROOT: f.root });
+    const pinned = f.command(process.execPath, [pinnedScript], { BETTY_UPDATE_ROOT: f.root });
     await until(() => fs.existsSync(f.env.FIXTURE_STARTED!), 'production Skill module pinned in the old process');
 
     const apply = await f.cli(['update', 'apply', '--json']);
@@ -504,7 +504,7 @@ catch (error) { console.log(JSON.stringify({ code: error.code, message: error.me
     expect(reinstall.status, reinstall.stderr || reinstall.stdout).toBe(0);
     expect(JSON.parse(reinstall.stdout).data.installed).toBe(true);
     expect(readJson<Installation>(f.paths.receipt)!.skills).toHaveLength(2);
-    for (const skill of updated.skills) expect(fs.readdirSync(path.dirname(skill.target))).toEqual(['chora']);
+    for (const skill of updated.skills) expect(fs.readdirSync(path.dirname(skill.target))).toEqual(['betty']);
     const refresh = await f.cli(['skill', 'update', '--json']);
     expect(refresh.status, refresh.stderr || refresh.stdout).toBe(0);
     expect(JSON.parse(refresh.stdout).data.updated).toBe(true);
@@ -513,9 +513,9 @@ catch (error) { console.log(JSON.stringify({ code: error.code, message: error.me
     for (const skill of refreshed.skills) {
       expect(digestTree(skill.target)).toBe(skill.digest);
       expect(fs.realpathSync(skill.target)).toBe(path.join(active, 'skills', skill.name));
-      expect(fs.readdirSync(path.dirname(skill.target))).toEqual(['chora']);
+      expect(fs.readdirSync(path.dirname(skill.target))).toEqual(['betty']);
     }
-    expect(f.requests.every((request) => request === '/@reunion-labs/chora' || request.startsWith('/tarballs/'))).toBe(true);
+    expect(f.requests.every((request) => request === '/@reunion-labs/betty' || request.startsWith('/tarballs/'))).toBe(true);
   });
 
   it('keeps status and config reachable after an active CLI entry is corrupted and rebuilds the same version explicitly', async () => {
@@ -548,14 +548,14 @@ catch (error) { console.log(JSON.stringify({ code: error.code, message: error.me
   it.each(['custom-copy', 'source-link'] as const)('rejects existing %s before the real Skill installer can overwrite it', async (kind) => {
     let originalDigest = '', target = '', external = '';
     const f = await registryFixture(false, { fullPackage: true, allowInstallFailure: true, beforeInstall(paths) {
-      target = path.join(paths.home, '.agents/skills/chora');
+      target = path.join(paths.home, '.agents/skills/betty');
       fs.mkdirSync(path.dirname(target), { recursive: true });
       if (kind === 'custom-copy') {
-        fs.cpSync(path.join(repo, 'skills/chora'), target, { recursive: true });
+        fs.cpSync(path.join(repo, 'skills/betty'), target, { recursive: true });
         write(path.join(target, 'local-customization.md'), 'preserve this user content\n');
       } else {
         external = path.join(paths.temporary, 'source-checkout-skill');
-        fs.cpSync(path.join(repo, 'skills/chora'), external, { recursive: true });
+        fs.cpSync(path.join(repo, 'skills/betty'), external, { recursive: true });
         fs.symlinkSync(external, target, 'dir');
       }
       originalDigest = digestTree(target);
@@ -565,9 +565,9 @@ catch (error) { console.log(JSON.stringify({ code: error.code, message: error.me
     expect(digestTree(target)).toBe(originalDigest);
     expect(fs.lstatSync(target).isSymbolicLink()).toBe(kind === 'source-link');
     if (kind === 'source-link') expect(fs.readlinkSync(target)).toBe(external);
-    expect(fs.existsSync(path.join(f.claudeHome, 'skills/chora'))).toBe(false);
+    expect(fs.existsSync(path.join(f.claudeHome, 'skills/betty'))).toBe(false);
     expect(fs.existsSync(f.paths.receipt)).toBe(false);
-    expect(fs.readdirSync(path.dirname(target))).toEqual(['chora']);
+    expect(fs.readdirSync(path.dirname(target))).toEqual(['betty']);
   });
 });
 
@@ -598,12 +598,12 @@ describe('review regressions through the complete installed package', { timeout:
   it('withdraws replaced custom Skill ownership, preserves it during automatic updates and reenrolls equivalent bundled paths', async () => {
     const f = await registryFixture(false, { fullPackage: true });
     const source = path.join(f.temporary, 'explicit-custom-source');
-    fs.cpSync(path.join(repo, 'skills/chora'), source, { recursive: true });
+    fs.cpSync(path.join(repo, 'skills/betty'), source, { recursive: true });
     write(path.join(source, 'custom-workflow.md'), 'explicit user-supplied custom workflow\n');
     const customDigest = digestTree(source);
     const custom = await f.cli(['skill', 'install', source, '--json']);
     expect(custom.status, custom.stderr || custom.stdout).toBe(0);
-    const targets = [path.join(f.home, '.agents/skills/chora'), path.join(f.claudeHome, 'skills/chora')];
+    const targets = [path.join(f.home, '.agents/skills/betty'), path.join(f.claudeHome, 'skills/betty')];
     const receipt = readJson<Installation>(f.paths.receipt)!;
     expect(receipt.skills).toEqual([]);
     expect(receipt.cliOnly).toBe(true);
@@ -622,18 +622,18 @@ describe('review regressions through the complete installed package', { timeout:
     const active = fs.realpathSync(f.paths.current);
     expect(readJson<Installation>(f.paths.receipt)!.skills).toEqual([]);
     const alias = path.join(f.temporary, 'bundled-source-alias');
-    fs.symlinkSync(path.join(active, 'skills/chora'), alias, 'dir');
+    fs.symlinkSync(path.join(active, 'skills/betty'), alias, 'dir');
     let customBackup: string | undefined;
-    for (const bundled of [`${active}/skills/chora/`, `${active}/skills/chora/../chora`, alias]) {
+    for (const bundled of [`${active}/skills/betty/`, `${active}/skills/betty/../betty`, alias]) {
       const restore = await f.cli(['skill', 'install', bundled, '--json']);
       expect(restore.status, restore.stderr || restore.stdout).toBe(0);
       const restored = readJson<Installation>(f.paths.receipt)!;
       expect(restored.skills).toHaveLength(2);
       expect(restored.cliOnly).toBe(false);
       for (const target of targets) {
-        expect(restored.skills.some((skill) => skill.target === target && skill.name === 'chora')).toBe(true);
-        expect(fs.realpathSync(target)).toBe(path.join(active, 'skills/chora'));
-        expect(digestTree(target)).toBe(digestTree(path.join(active, 'skills/chora')));
+        expect(restored.skills.some((skill) => skill.target === target && skill.name === 'betty')).toBe(true);
+        expect(fs.realpathSync(target)).toBe(path.join(active, 'skills/betty'));
+        expect(digestTree(target)).toBe(digestTree(path.join(active, 'skills/betty')));
       }
       // The genuine installer represents Claude as a link to the canonical
       // custom directory. Preserve that actual directory, not a second copy of
@@ -650,12 +650,12 @@ describe('review regressions through the complete installed package', { timeout:
   it('keeps nonselected managed targets when the real custom installer selects only codex', async () => {
     const f = await registryFixture(false, { fullPackage: true });
     const before = readJson<Installation>(f.paths.receipt)!;
-    const canonical = path.join(f.home, '.agents/skills/chora');
+    const canonical = path.join(f.home, '.agents/skills/betty');
     const untouched = before.skills.filter((skill) => skill.target !== canonical);
     const links = untouched.map((skill) => fs.readlinkSync(skill.target));
     const payloadDigest = digestTree(path.join(f.root, 'skills'));
     const source = path.join(f.temporary, 'codex-custom-source');
-    fs.cpSync(path.join(repo, 'skills/chora'), source, { recursive: true });
+    fs.cpSync(path.join(repo, 'skills/betty'), source, { recursive: true });
     write(path.join(source, 'custom-codex.txt'), 'codex-only custom workflow\n');
     const customDigest = digestTree(source);
     const custom = await f.cli(['skill', 'install', source, '--agent', 'codex', '--json']);
@@ -724,8 +724,8 @@ describe('real npm reinstall over an existing managed installation', { timeout: 
     ['forced same-version', '2.3.0', ['--force']]
   ] as const)('re-registers its own Skill links through a real %s reinstall', async (_kind, version, flags) => {
     const f = await registryFixture(false, { fullPackage: true });
-    const targets = [path.join(f.home, '.agents/skills/chora'), path.join(f.claudeHome, 'skills/chora')];
-    const desired = path.join(f.paths.current, 'skills/chora'), marker = path.join(f.paths.store, 'before-reinstall');
+    const targets = [path.join(f.home, '.agents/skills/betty'), path.join(f.claudeHome, 'skills/betty')];
+    const desired = path.join(f.paths.current, 'skills/betty'), marker = path.join(f.paths.store, 'before-reinstall');
     expect(readJson<Installation>(f.paths.receipt)!.skills.map((skill) => skill.target)).toEqual(targets);
     write(marker, 'only a replaced package directory loses this file\n');
     const result = await reinstall(f, version, flags);
@@ -734,10 +734,10 @@ describe('real npm reinstall over an existing managed installation', { timeout: 
     const receipt = readJson<Installation>(f.paths.receipt)!;
     expect(receipt).toMatchObject({ bootstrapVersion: version, cliOnly: false });
     expect(receipt.skills.map((skill) => skill.target)).toEqual(targets);
-    const payload = digestTree(path.join(f.payload(version), 'skills/chora'));
+    const payload = digestTree(path.join(f.payload(version), 'skills/betty'));
     for (const skill of receipt.skills) {
       expect(fs.readlinkSync(skill.target)).toBe(desired);
-      expect(fs.realpathSync(skill.target)).toBe(path.join(f.root, 'skills/chora'));
+      expect(fs.realpathSync(skill.target)).toBe(path.join(f.root, 'skills/betty'));
       expect(skill.digest).toBe(payload);
       expect(digestTree(skill.target)).toBe(payload);
       expect(backups(skill.target)).toEqual([]);
@@ -751,8 +751,8 @@ describe('real npm reinstall over an existing managed installation', { timeout: 
     expect(apply.status, apply.stderr || apply.stdout).toBe(0);
     expect(JSON.parse(apply.stdout)).toMatchObject({ ok: true, command: 'update apply', data: { phase: 'updated', activeVersion: '2.3.1' } });
     expect(fs.realpathSync(f.paths.current).startsWith(`${f.paths.generations}${path.sep}`)).toBe(true);
-    const targets = [path.join(f.home, '.agents/skills/chora'), path.join(f.claudeHome, 'skills/chora')];
-    const desired = path.join(f.paths.current, 'skills/chora'), payload = digestTree(path.join(f.payload('2.3.1'), 'skills/chora'));
+    const targets = [path.join(f.home, '.agents/skills/betty'), path.join(f.claudeHome, 'skills/betty')];
+    const desired = path.join(f.paths.current, 'skills/betty'), payload = digestTree(path.join(f.payload('2.3.1'), 'skills/betty'));
     const result = await reinstall(f, '2.3.1');
     expect(result.status, result.stderr || result.stdout).toBe(0);
     expect(fs.realpathSync(f.paths.current)).toBe(f.root);
@@ -765,16 +765,16 @@ describe('real npm reinstall over an existing managed installation', { timeout: 
       expect(digestTree(skill.target)).toBe(payload);
       expect(backups(skill.target)).toEqual([]);
     }
-    expect(fs.readdirSync(path.dirname(f.root)).filter((name) => name.startsWith('.chora-'))).toEqual([]);
+    expect(fs.readdirSync(path.dirname(f.root)).filter((name) => name.startsWith('.betty-'))).toEqual([]);
     success(await f.cli(['--version', '--no-auto-update']), '2.3.1');
   });
 
   it.each(['install', 'update'] as const)('completes skill %s after a real CLI-only reinstall left its own Skill links unregistered', async (command) => {
     const f = await registryFixture(false, { fullPackage: true });
-    const targets = [path.join(f.home, '.agents/skills/chora'), path.join(f.claudeHome, 'skills/chora')];
-    const desired = path.join(f.paths.current, 'skills/chora');
-    const payload = digestTree(path.join(f.payload('2.3.1'), 'skills/chora'));
-    const cliOnly = await reinstall(f, '2.3.1', [], { CHORA_SKIP_AUTO_SKILL_INSTALL: '1' });
+    const targets = [path.join(f.home, '.agents/skills/betty'), path.join(f.claudeHome, 'skills/betty')];
+    const desired = path.join(f.paths.current, 'skills/betty');
+    const payload = digestTree(path.join(f.payload('2.3.1'), 'skills/betty'));
+    const cliOnly = await reinstall(f, '2.3.1', [], { BETTY_SKIP_AUTO_SKILL_INSTALL: '1' });
     expect(cliOnly.status, cliOnly.stderr || cliOnly.stdout).toBe(0);
     expect(readJson<Installation>(f.paths.receipt)).toMatchObject({ bootstrapVersion: '2.3.1', cliOnly: true, skills: [] });
     for (const target of targets) {
@@ -797,16 +797,16 @@ describe('real npm reinstall over an existing managed installation', { timeout: 
 
   it('still refuses a link into another installation root, and npm rolls the reinstall back', async () => {
     const f = await registryFixture(false, { fullPackage: true });
-    const universal = path.join(f.home, '.agents/skills/chora'), claude = path.join(f.claudeHome, 'skills/chora');
-    const otherRoot = path.join(f.temporary, 'other-prefix/lib/node_modules/@reunion-labs/chora');
+    const universal = path.join(f.home, '.agents/skills/betty'), claude = path.join(f.claudeHome, 'skills/betty');
+    const otherRoot = path.join(f.temporary, 'other-prefix/lib/node_modules/@reunion-labs/betty');
     fs.mkdirSync(path.join(otherRoot, '.updates'), { recursive: true });
     fs.cpSync(path.join(f.payload('2.3.1'), 'skills'), path.join(otherRoot, 'skills'), { recursive: true });
     fs.symlinkSync(otherRoot, path.join(otherRoot, '.updates/current'), 'dir');
-    const foreign = path.join(otherRoot, '.updates/current/skills/chora');
+    const foreign = path.join(otherRoot, '.updates/current/skills/betty');
     fs.rmSync(universal);
     fs.symlinkSync(foreign, universal, 'dir');
     const receipt = fs.readFileSync(f.paths.receipt, 'utf8'), claudeLink = fs.readlinkSync(claude), foreignDigest = digestTree(foreign);
-    expect(foreignDigest).toBe(digestTree(path.join(f.payload('2.3.1'), 'skills/chora')));
+    expect(foreignDigest).toBe(digestTree(path.join(f.payload('2.3.1'), 'skills/betty')));
     const result = await reinstall(f, '2.3.1');
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain(`Unmanaged Skill link: ${universal}`);
@@ -825,10 +825,10 @@ describe('real npm reinstall over an existing managed installation', { timeout: 
       expect(apply.status, apply.stderr || apply.stdout).toBe(0);
       expect(JSON.parse(apply.stdout)).toMatchObject({ ok: true, command: 'update apply', data: { phase: 'updated', activeVersion: '2.3.1' } });
     }
-    const universal = path.join(f.home, '.agents/skills/chora'), claude = path.join(f.claudeHome, 'skills/chora');
+    const universal = path.join(f.home, '.agents/skills/betty'), claude = path.join(f.claudeHome, 'skills/betty');
     const active = fs.realpathSync(f.paths.current);
     expect(active === f.root).toBe(state === 'the bootstrap package');
-    expect(fs.realpathSync(universal)).toBe(path.join(active, 'skills/chora'));
+    expect(fs.realpathSync(universal)).toBe(path.join(active, 'skills/betty'));
     fs.appendFileSync(path.join(universal, 'SKILL.md'), '\nmy local note\n');
     write(path.join(universal, 'my-notes.md'), 'notes kept beside the Skill\n');
     const receipt = fs.readFileSync(f.paths.receipt, 'utf8'), edited = digestTree(universal);
@@ -841,13 +841,13 @@ describe('real npm reinstall over an existing managed installation', { timeout: 
     expect(fs.readFileSync(f.paths.receipt, 'utf8')).toBe(receipt);
     expect(fs.realpathSync(f.paths.current)).toBe(active);
     for (const target of [universal, claude]) {
-      expect(fs.realpathSync(target)).toBe(path.join(active, 'skills/chora'));
+      expect(fs.realpathSync(target)).toBe(path.join(active, 'skills/betty'));
       expect(digestTree(target)).toBe(edited);
       expect(fs.readFileSync(path.join(target, 'SKILL.md'), 'utf8')).toMatch(/\nmy local note\n$/);
       expect(fs.readFileSync(path.join(target, 'my-notes.md'), 'utf8')).toBe('notes kept beside the Skill\n');
       expect(backups(target)).toEqual([]);
     }
-    expect(fs.readdirSync(path.dirname(f.root)).filter((name) => name.startsWith('.chora-'))).toEqual([]);
+    expect(fs.readdirSync(path.dirname(f.root)).filter((name) => name.startsWith('.betty-'))).toEqual([]);
     success(await f.cli(['--version', '--no-auto-update']), state === 'an applied update' ? '2.3.1' : '2.3.0');
   });
 });

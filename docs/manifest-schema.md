@@ -1,6 +1,6 @@
 # Manifest Schema
 
-`context/manifest.yaml` is the source of truth for an active task. Chora accepts only `schema_version: 3`; it does not infer or upgrade other layouts at runtime.
+`context/manifest.yaml` is the source of truth for an active task. Betty accepts only `schema_version: 3`; it does not infer or upgrade other layouts at runtime.
 
 Repo names may contain letters, numbers, `.`, `_`, and `-`, but cannot be `.` or `..`. A logical repo path starts with `repos/` followed by one or more safe segments using the same character set. Absolute paths, backslashes, empty segments, `.` / `..`, Windows reserved device names (`CON`, `NUL`, `COM1`, and peers, including filename extensions), trailing dots, exact/prefix overlaps, symbolic-link ancestors, and unknown top-level repo fields are rejected. Start and add-repo create and verify parent directories one segment at a time before local refresh, source fetch, manifest persistence, mirror refresh, or checkout provisioning, then perform best-effort rechecks immediately before checkout. New path planning additionally rejects case-insensitive collisions at the same boundary. Existing manifests whose paths differ only by case remain readable as schema-v3 data for compatibility, but every lifecycle operation rejects the aliasing path set before repo access on every OS. The symlink checks reject existing and creation-time redirection; they do not provide OS-level isolation from a same-user process replacing a directory after the final check.
 
@@ -33,7 +33,7 @@ repos:
       preference: local-first
       git_url: git@example.com:team/service.git
       local_path: /tmp/source/api-service
-    cache: /home/alice/chora/cache/mirrors/api-service.git
+    cache: /home/alice/betty/cache/mirrors/api-service.git
     path: repos/team/service
     base_ref: main
     base_ref_resolved_sha: abc123
@@ -64,9 +64,9 @@ The stable fields are:
 
 `task.workspace_name` is always present. It is a string when the caller supplied a display name and `null` when display should fall back to `task.slug`. The task root is the directory containing `context/manifest.yaml`; it is not duplicated in the manifest.
 
-`task.personal_prompt` is an optional string or `null`. At `start`, the CLI snapshots the workspace personal prompt (the `chora prompt` Markdown file in the root's `.chora/` directory) into this field; `null` means no prompt was configured, and manifests written before this feature may omit the field entirely. The snapshot is rendered into the generated workspace `AGENTS.md` as its final `## User Instructions` section. It is immutable after creation: resume, `add-repo`, and surface repair derive the section from this field, and editing or clearing the workspace prompt never rewrites existing tasks.
+`task.personal_prompt` is an optional string or `null`. At `start`, the CLI snapshots the workspace personal prompt (the `betty prompt` Markdown file in the root's `.betty/` directory) into this field; `null` means no prompt was configured, and manifests written before this feature may omit the field entirely. The snapshot is rendered into the generated workspace `AGENTS.md` as its final `## User Instructions` section. It is immutable after creation: resume, `add-repo`, and surface repair derive the section from this field, and editing or clearing the workspace prompt never rewrites existing tasks.
 
-`task.parent_id` is present only on a child task created by `chora child create`; it is the `task.id` of the parent task. The parent's manifest does not list its children: they are found by scanning active tasks for this field. A child repo copies the parent repo's `source`, `cache`, `path`, `read_only` and `runtime` (always a worktree checkout) and records:
+`task.parent_id` is present only on a child task created by `betty child create`; it is the `task.id` of the parent task. The parent's manifest does not list its children: they are found by scanning active tasks for this field. A child repo copies the parent repo's `source`, `cache`, `path`, `read_only` and `runtime` (always a worktree checkout) and records:
 
 - `base_ref`: the branch checked out in the parent checkout, or the commit itself when the parent checkout was on a detached `HEAD`;
 - `base_ref_resolved_sha`: the exact parent checkout commit where the child's task branch starts;

@@ -15,7 +15,7 @@ import { fakeCheckoutProvider, fakeTerminalLauncher } from './testing/fakes.js';
 import { makeTempDirSync } from './testing/index.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const RENAMED: ProductIdentity = { name: 'chora', displayName: 'Chora', packageName: 'chora', legacyNames: ['chora'] };
+const RENAMED: ProductIdentity = { name: 'betty', displayName: 'Betty', packageName: 'betty', legacyNames: ['betty'] };
 const temporaries: string[] = [];
 const fixturePackage = path.join(repoRoot, 'node_modules', `at-test-plugin-${process.pid}`);
 
@@ -36,7 +36,7 @@ function moduleFile(directory: string, file: string, source: string): string {
 }
 
 function configure(root: string, entries: unknown[]): void {
-  fs.mkdirSync(path.join(root, '.chora'), { recursive: true });
+  fs.mkdirSync(path.join(root, '.betty'), { recursive: true });
   fs.writeFileSync(pluginsConfigPath(root), YAML.stringify({ schema_version: 1, plugins: entries }));
 }
 
@@ -138,7 +138,7 @@ describe('configured plugins', () => {
     ['unknown entry key', 'schema_version: 1\nplugins:\n  - module: x\n    bogus: 1\n']
   ])('reports an invalid plugins.yaml (%s) as one failed entry', async (_label, text) => {
     const root = temp();
-    fs.mkdirSync(path.join(root, '.chora'));
+    fs.mkdirSync(path.join(root, '.betty'));
     fs.writeFileSync(pluginsConfigPath(root), text);
     const registry = await load(root, [plugin({ name: 'bundled' })]);
     expect(registry.records.map((item) => [item.name, item.status])).toEqual([['bundled', 'loaded'], ['plugins.yaml', 'failed']]);
@@ -150,7 +150,7 @@ describe('configured plugins', () => {
 
   it('defaults to no entries when plugins is omitted, and skips disabled entries', async () => {
     const root = temp();
-    fs.mkdirSync(path.join(root, '.chora'));
+    fs.mkdirSync(path.join(root, '.betty'));
     fs.writeFileSync(pluginsConfigPath(root), 'schema_version: 1\n');
     expect((await load(root)).records).toEqual([]);
     configure(root, [{ module: path.join(root, 'missing.mjs'), enabled: false }]);
@@ -234,7 +234,7 @@ describe('loading for an invocation', () => {
     const objectFile = (root: string, name: string) => moduleFile(root, `${name}.mjs`, `export default { apiVersion: 1, name: '${name}', version: '1' };\n`);
     configure(byFlag, [{ module: objectFile(byFlag, 'flag') }]);
     configure(byEnv, [{ module: objectFile(byEnv, 'env') }]);
-    vi.stubEnv('CHORA_ROOT', byEnv);
+    vi.stubEnv('BETTY_ROOT', byEnv);
     expect((await loadPluginRegistry(['--root', byFlag, 'x'])).plugins.map((item) => item.name)).toEqual(['flag']);
     expect((await loadPluginRegistry([`--root=${byFlag}`])).plugins.map((item) => item.name)).toEqual(['flag']);
     expect((await loadPluginRegistry(['status'])).plugins.map((item) => item.name)).toEqual(['env']);
@@ -299,11 +299,11 @@ describe('errors and the list result', () => {
     expect(pluginsListResult()).toEqual({
       apiVersion: PLUGIN_API_VERSION,
       core: { name: pkg.name, version: pkg.version },
-      distribution: { name: '@reunion-labs/chora', version: pkg.version },
+      distribution: { name: '@reunion-labs/betty', version: pkg.version },
       plugins: []
     });
     setDistribution({ identity: RENAMED, version: '9.9.9' });
-    expect(pluginsListResult().distribution).toEqual({ name: 'chora', version: '9.9.9' });
+    expect(pluginsListResult().distribution).toEqual({ name: 'betty', version: '9.9.9' });
   });
 });
 

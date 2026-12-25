@@ -27,32 +27,32 @@ function write(file: string, content: string): void {
   fs.writeFileSync(file, content);
 }
 function payload(root: string, version: string): void {
-  write(path.join(root, 'package.json'), JSON.stringify({ name: updatePackage(), version, type: 'module', engines: { node: '>=20' }, bin: { 'chora': 'dist/launcher.js' } }));
+  write(path.join(root, 'package.json'), JSON.stringify({ name: updatePackage(), version, type: 'module', engines: { node: '>=20' }, bin: { 'betty': 'dist/launcher.js' } }));
   write(path.join(root, 'dist/launcher.js'), '// launcher\n');
   write(path.join(root, 'dist/index.js'), `console.log(${JSON.stringify(version)});\n`);
-  write(path.join(root, 'skills/chora/SKILL.md'), `---\nname: chora\nversion: "${version}"\n---\n`);
-  write(path.join(root, 'skills/chora/references/detail.md'), `resource ${version}\n`);
+  write(path.join(root, 'skills/betty/SKILL.md'), `---\nname: betty\nversion: "${version}"\n---\n`);
+  write(path.join(root, 'skills/betty/references/detail.md'), `resource ${version}\n`);
 }
 function fixture(skills = true) {
   const temporary = fs.realpathSync(makeTempDirSync('agent-updater-'));
   const prefix = path.join(temporary, 'prefix');
-  const root = path.join(prefix, 'lib/node_modules/@reunion-labs/chora');
+  const root = path.join(prefix, 'lib/node_modules/@reunion-labs/betty');
   const home = path.join(temporary, 'home');
   fs.mkdirSync(home);
   payload(root, '2.3.0');
   fs.mkdirSync(path.join(prefix, 'bin'), { recursive: true });
-  fs.symlinkSync(path.join(root, 'dist/launcher.js'), path.join(prefix, 'bin/chora'));
-  vi.stubEnv('npm_package_resolved', `${registry}/chora-2.3.0.tgz`);
+  fs.symlinkSync(path.join(root, 'dist/launcher.js'), path.join(prefix, 'bin/betty'));
+  vi.stubEnv('npm_package_resolved', `${registry}/betty-2.3.0.tgz`);
   vi.stubEnv('npm_package_integrity', 'sha512-fixture');
   vi.stubEnv('CLAUDE_CONFIG_DIR', path.join(home, '.claude'));
   initializeUpdateInstallation(root, !skills, home);
   if (skills) {
     for (const parent of ['.agents/skills', '.claude/skills']) {
-      const target = path.join(home, parent, 'chora');
+      const target = path.join(home, parent, 'betty');
       fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.cpSync(path.join(root, 'skills/chora'), target, { recursive: true });
+      fs.cpSync(path.join(root, 'skills/betty'), target, { recursive: true });
     }
-    registerManagedSkill('chora', root, home);
+    registerManagedSkill('betty', root, home);
   }
   return { temporary, prefix, root, home, paths: updatePaths(root) };
 }
@@ -70,19 +70,19 @@ function fakeRunner(f: Fixture, options: FakeRegistry = {}) {
   return vi.fn<typeof shell.runBounded>(async (_command, args, commandOptions) => {
     expect(commandOptions.cwd).toBe(f.prefix);
     expect(commandOptions.timeoutMs).toBeGreaterThan(0);
-    expect(commandOptions.env).toMatchObject({ CHORA_UPDATE_CHILD: '1', CHORA_AUTO_UPDATE: '0', CHORA_SKIP_AUTO_SKILL_INSTALL: '1', CHORA_UPDATE_ROOT: f.root });
+    expect(commandOptions.env).toMatchObject({ BETTY_UPDATE_CHILD: '1', BETTY_AUTO_UPDATE: '0', BETTY_SKIP_AUTO_SKILL_INSTALL: '1', BETTY_UPDATE_ROOT: f.root });
     await options.before?.(args);
     let stdout = '';
     if (args[1] === '--version') stdout = options.executionVersion || '2.4.0';
     else if (args[1] === 'prefix') stdout = commandOptions.env?.npm_config_prefix || options.prefix || f.prefix;
     else if (args[1] === 'config') stdout = registry;
     else if (args[1] === 'view' && args[3] === 'versions') stdout = JSON.stringify(options.versions || ['2.3.0', '2.4.0', '2.5.0-beta.1', '3.0.0']);
-    else if (args[1] === 'view') stdout = JSON.stringify({ name: updatePackage(), version: '2.4.0', engines: { node: '>=20' }, dist: { tarball: `${registry}/chora-2.4.0.tgz`, integrity: 'sha512-fixture-next' }, ...options.metadata });
+    else if (args[1] === 'view') stdout = JSON.stringify({ name: updatePackage(), version: '2.4.0', engines: { node: '>=20' }, dist: { tarball: `${registry}/betty-2.4.0.tgz`, integrity: 'sha512-fixture-next' }, ...options.metadata });
     else if (args[1] === 'install') {
       const stage = args[args.indexOf('--prefix') + 1];
-      const root = path.join(stage, 'node_modules/@reunion-labs/chora');
+      const root = path.join(stage, 'node_modules/@reunion-labs/betty');
       payload(root, options.installedVersion || '2.4.0');
-      atomicJson(path.join(stage, 'package-lock.json'), { packages: { 'node_modules/@reunion-labs/chora': { version: '2.4.0', resolved: `${registry}/chora-2.4.0.tgz`, integrity: 'sha512-fixture-next' } } });
+      atomicJson(path.join(stage, 'package-lock.json'), { packages: { 'node_modules/@reunion-labs/betty': { version: '2.4.0', resolved: `${registry}/betty-2.4.0.tgz`, integrity: 'sha512-fixture-next' } } });
       options.install?.(root);
     } else throw new Error(`Unexpected fixture subprocess: ${args.join(' ')}`);
     return { stdout, stderr: '', status: 0 };
@@ -166,7 +166,7 @@ describe('update version and status contracts', () => {
     expect(updateStatus(options(f))).toMatchObject({ runningRoot: store.packageRoot(), runningVersion: readJson<{ version: string }>(path.join(store.packageRoot(), 'package.json'))!.version });
     expect(await executeUpdate({ ...options(f), runner, automatic: true })).toMatchObject({ phase: 'disabled' });
     configureUpdates(true, options(f));
-    vi.stubEnv('CHORA_AUTO_UPDATE', '0');
+    vi.stubEnv('BETTY_AUTO_UPDATE', '0');
     expect(await executeUpdate({ ...options(f), runner, automatic: true })).toMatchObject({ phase: 'disabled' });
   });
 
@@ -193,7 +193,7 @@ describe('update version and status contracts', () => {
   it('makes the explicit read-only environment cover manual apply and configuration writes', async () => {
     const f = fixture();
     const runner = fakeRunner(f);
-    vi.stubEnv('CHORA_READ_ONLY', '1');
+    vi.stubEnv('BETTY_READ_ONLY', '1');
     expect((await executeUpdate({ ...options(f), runner })).phase).toBe('planned');
     expect(configureUpdates(false, options(f))).toMatchObject({ enabled: false, configuredEnabled: true, dryRun: true });
     expect(runner).not.toHaveBeenCalled();
@@ -204,27 +204,27 @@ describe('update version and status contracts', () => {
 describe('isolated generation installation and shared Skill pointer switching', () => {
   it('keeps the old package complete until readback and switches CLI plus managed Skills together', async () => {
     const f = fixture();
-    const oldDigest = digestTree(path.join(f.root, 'skills/chora'));
+    const oldDigest = digestTree(path.join(f.root, 'skills/betty'));
     const thirdParty = path.join(f.home, '.agents/skills/third-party/SKILL.md');
     write(thirdParty, 'keep third party');
     const runner = fakeRunner(f, { before: (args) => {
       if (args[1] === '--version') {
         expect(selectedRoot(f.root)).toBe(f.root);
-        expect(fs.readFileSync(path.join(f.home, '.agents/skills/chora/references/detail.md'), 'utf8')).toBe('resource 2.3.0\n');
+        expect(fs.readFileSync(path.join(f.home, '.agents/skills/betty/references/detail.md'), 'utf8')).toBe('resource 2.3.0\n');
       }
     } });
     const result = await executeUpdate({ ...options(f), runner });
     expect(result).toMatchObject({ phase: 'updated', activeVersion: '2.4.0', bootstrapVersion: '2.3.0' });
     expect(selectedRoot(f.root)).toBe(state(f).nextRoot);
-    expect(digestTree(path.join(f.root, 'skills/chora'))).toBe(oldDigest);
-    expect(fs.readFileSync(path.join(f.home, '.agents/skills/chora/references/detail.md'), 'utf8')).toBe('resource 2.4.0\n');
-    expect(fs.readFileSync(path.join(f.home, '.claude/skills/chora/references/detail.md'), 'utf8')).toBe('resource 2.4.0\n');
+    expect(digestTree(path.join(f.root, 'skills/betty'))).toBe(oldDigest);
+    expect(fs.readFileSync(path.join(f.home, '.agents/skills/betty/references/detail.md'), 'utf8')).toBe('resource 2.4.0\n');
+    expect(fs.readFileSync(path.join(f.home, '.claude/skills/betty/references/detail.md'), 'utf8')).toBe('resource 2.4.0\n');
     expect(fs.readFileSync(thirdParty, 'utf8')).toBe('keep third party');
-    expect(fs.existsSync(path.join(f.home, '.agents/skills/chora-extra'))).toBe(false);
+    expect(fs.existsSync(path.join(f.home, '.agents/skills/betty-extra'))).toBe(false);
     const install = runner.mock.calls.find(([, args]) => args[1] === 'install')!;
     expect(install[1]).toEqual(expect.arrayContaining(['--global=false', '--install-strategy=nested', '--package-lock=true', '--save-exact', '--ignore-scripts', '--no-audit', '--no-fund', '--fetch-retries=0', `${updatePackage()}@2.4.0`]));
     expect(install[1][install[1].indexOf('--prefix') + 1]).toContain(f.paths.generations);
-    expect(fs.realpathSync(path.join(f.prefix, 'bin/chora'))).toBe(path.join(f.root, 'dist/launcher.js'));
+    expect(fs.realpathSync(path.join(f.prefix, 'bin/betty'))).toBe(path.join(f.root, 'dist/launcher.js'));
     expect(fs.existsSync(f.paths.lock)).toBe(false);
     expect(fs.readFileSync(f.paths.log, 'utf8').trim().split('\n').map((line) => JSON.parse(line).phase)).toEqual(['checking', 'installing', 'ready', 'updated']);
   });
@@ -252,8 +252,8 @@ describe('isolated generation installation and shared Skill pointer switching', 
     ['missing bin declaration', { install: (root: string) => atomicJson(path.join(root, 'package.json'), { name: updatePackage(), version: '2.4.0' }) }],
     ['incompatible installed Node', { install: (root: string) => { const pkg = readJson<Record<string, unknown>>(path.join(root, 'package.json'))!; atomicJson(path.join(root, 'package.json'), { ...pkg, engines: { node: '<1' } }); } }],
     ['missing installed engine', { install: (root: string) => { const pkg = readJson<Record<string, unknown>>(path.join(root, 'package.json'))!; delete pkg.engines; atomicJson(path.join(root, 'package.json'), pkg); } }],
-    ['stale bundled Skill', { install: (root: string) => write(path.join(root, 'skills/chora/SKILL.md'), 'version: "2.3.0"\n') }],
-    ['missing Skill resource', { install: (root: string) => fs.rmSync(path.join(root, 'skills/chora/SKILL.md')) }]
+    ['stale bundled Skill', { install: (root: string) => write(path.join(root, 'skills/betty/SKILL.md'), 'version: "2.3.0"\n') }],
+    ['missing Skill resource', { install: (root: string) => fs.rmSync(path.join(root, 'skills/betty/SKILL.md')) }]
   ] as const)('rejects installer success with %s without switching', async (_label, settings) => {
     const f = fixture();
     const result = await executeUpdate({ ...options(f), runner: fakeRunner(f, settings) });
@@ -265,7 +265,7 @@ describe('isolated generation installation and shared Skill pointer switching', 
 
   it('does not overwrite local Skill edits made while installation is running', async () => {
     const f = fixture();
-    const target = path.join(f.home, '.agents/skills/chora/SKILL.md');
+    const target = path.join(f.home, '.agents/skills/betty/SKILL.md');
     const runner = fakeRunner(f, { install: () => write(target, 'user edit during install') });
     expect((await executeUpdate({ ...options(f), runner })).phase).toBe('failed');
     expect(state(f).error).toContain('Modified Skill content');
@@ -275,7 +275,7 @@ describe('isolated generation installation and shared Skill pointer switching', 
 
   it('rejects a concurrently changed pointer and rolls back a post-switch Skill verification failure', async () => {
     const f = fixture();
-    const alternative = path.join(f.paths.generations, 'alternative/node_modules/@reunion-labs/chora');
+    const alternative = path.join(f.paths.generations, 'alternative/node_modules/@reunion-labs/betty');
     payload(alternative, '2.3.1');
     const runner = fakeRunner(f, { install: () => linkAtomic(alternative, f.paths.current) });
     expect((await executeUpdate({ ...options(f), runner })).phase).toBe('failed');
@@ -289,7 +289,7 @@ describe('isolated generation installation and shared Skill pointer switching', 
     });
     expect((await executeUpdate({ ...options(f), runner: fakeRunner(f) })).phase).toBe('failed');
     expect(selectedRoot(f.root)).toBe(f.root);
-    expect(readJson<Installation>(f.paths.receipt)!.skills[0].digest).toBe(digestTree(path.join(f.root, 'skills/chora')));
+    expect(readJson<Installation>(f.paths.receipt)!.skills[0].digest).toBe(digestTree(path.join(f.root, 'skills/betty')));
   });
 
   it.each(['absent', 'empty', 'version', 'source', 'integrity'])('rejects staged package-lock %s mismatch', async (mismatch) => {
@@ -300,7 +300,7 @@ describe('isolated generation installation and shared Skill pointer switching', 
       else if (mismatch === 'empty') atomicJson(file, { packages: {} });
       else {
         const lock = readJson<{ packages: Record<string, Record<string, string>> }>(file)!;
-        const entry = lock.packages['node_modules/@reunion-labs/chora'];
+        const entry = lock.packages['node_modules/@reunion-labs/betty'];
         entry[mismatch === 'source' ? 'resolved' : mismatch] = 'mismatch';
         atomicJson(file, lock);
       }
@@ -315,7 +315,7 @@ describe('isolated generation installation and shared Skill pointer switching', 
     const runner = fakeRunner(f, { install: (root) => {
       const file = path.resolve(root, '../../..', 'package-lock.json');
       const lock = readJson<{ packages: Record<string, unknown> }>(file)!;
-      atomicJson(file, { packages: { '@reunion-labs/chora': lock.packages['node_modules/@reunion-labs/chora'] } });
+      atomicJson(file, { packages: { '@reunion-labs/betty': lock.packages['node_modules/@reunion-labs/betty'] } });
     } });
     expect((await executeUpdate({ ...options(f), runner })).phase).toBe('updated');
   });
@@ -380,7 +380,7 @@ describe('update failures, environment compatibility, backoff and recovery', () 
 
   it('does not suppress non-JSON filesystem failures while reading the selected manifest', () => {
     const f = fixture();
-    const generation = path.join(f.paths.generations, 'unreadable/node_modules/@reunion-labs/chora');
+    const generation = path.join(f.paths.generations, 'unreadable/node_modules/@reunion-labs/betty');
     payload(generation, '2.4.0');
     linkAtomic(generation, f.paths.current);
     const read = fs.readFileSync;
@@ -524,7 +524,7 @@ describe('update failures, environment compatibility, backoff and recovery', () 
 
   it('recovers a committed generation by independently verifying its package and Skills', async () => {
     const f = fixture();
-    const next = path.join(f.paths.generations, 'interrupted/lib/node_modules/@reunion-labs/chora');
+    const next = path.join(f.paths.generations, 'interrupted/lib/node_modules/@reunion-labs/betty');
     payload(next, '2.4.0');
     linkAtomic(next, f.paths.current);
     atomicJson(f.paths.state, recoveryJournal(f, next));
@@ -538,9 +538,9 @@ describe('update failures, environment compatibility, backoff and recovery', () 
 
   it('verifies the runtime of a distribution that bundles packages beyond its thin dist entries', async () => {
     const f = fixture();
-    const next = path.join(f.paths.generations, 'bundled/node_modules/@reunion-labs/chora');
+    const next = path.join(f.paths.generations, 'bundled/node_modules/@reunion-labs/betty');
     payload(next, '2.4.0');
-    write(path.join(next, 'package.json'), JSON.stringify({ name: updatePackage(), version: '2.4.0', type: 'module', engines: { node: '>=20' }, bin: { 'chora': 'dist/launcher.js' }, bundleDependencies: ['inner'] }));
+    write(path.join(next, 'package.json'), JSON.stringify({ name: updatePackage(), version: '2.4.0', type: 'module', engines: { node: '>=20' }, bin: { 'betty': 'dist/launcher.js' }, bundleDependencies: ['inner'] }));
     const runtime = path.join(next, 'node_modules/inner/dist/runtime.js');
     write(runtime, '// real runtime\n');
     atomicJson(f.paths.state, recoveryJournal(f, next));
@@ -554,9 +554,9 @@ describe('update failures, environment compatibility, backoff and recovery', () 
 
   it('keeps accepting update state written by an earlier release, which has only the dist-only runtimeDigest', async () => {
     const f = fixture();
-    const next = path.join(f.paths.generations, 'legacy/node_modules/@reunion-labs/chora');
+    const next = path.join(f.paths.generations, 'legacy/node_modules/@reunion-labs/betty');
     payload(next, '2.4.0');
-    write(path.join(next, 'package.json'), JSON.stringify({ name: updatePackage(), version: '2.4.0', type: 'module', engines: { node: '>=20' }, bin: { 'chora': 'dist/launcher.js' }, bundleDependencies: ['inner'] }));
+    write(path.join(next, 'package.json'), JSON.stringify({ name: updatePackage(), version: '2.4.0', type: 'module', engines: { node: '>=20' }, bin: { 'betty': 'dist/launcher.js' }, bundleDependencies: ['inner'] }));
     write(path.join(next, 'node_modules/inner/dist/runtime.js'), '// not covered by the earlier rule\n');
     const { bundledRuntimeDigest: _bundled, ...journal } = recoveryJournal(f, next);
     atomicJson(f.paths.state, journal);
@@ -566,7 +566,7 @@ describe('update failures, environment compatibility, backoff and recovery', () 
 
   it('ignores a full-runtime digest that belongs to another generation but still checks dist', async () => {
     const f = fixture();
-    const next = path.join(f.paths.generations, 'other/node_modules/@reunion-labs/chora');
+    const next = path.join(f.paths.generations, 'other/node_modules/@reunion-labs/betty');
     payload(next, '2.4.0');
     atomicJson(f.paths.state, { ...recoveryJournal(f, next), bundledRuntimeDigest: { nextRoot: f.root, digest: '0'.repeat(64) } });
     linkAtomic(next, f.paths.current);
@@ -575,7 +575,7 @@ describe('update failures, environment compatibility, backoff and recovery', () 
 
   it('rejects a full-runtime digest of this generation that no longer matches', async () => {
     const f = fixture();
-    const next = path.join(f.paths.generations, 'mismatch/node_modules/@reunion-labs/chora');
+    const next = path.join(f.paths.generations, 'mismatch/node_modules/@reunion-labs/betty');
     payload(next, '2.4.0');
     atomicJson(f.paths.state, { ...recoveryJournal(f, next), bundledRuntimeDigest: { nextRoot: next, digest: '0'.repeat(64) } });
     linkAtomic(next, f.paths.current);
@@ -589,7 +589,7 @@ describe('update failures, environment compatibility, backoff and recovery', () 
     const runner = fakeRunner(f, {
       install: (root) => {
         staged = root;
-        write(path.join(root, 'package.json'), JSON.stringify({ name: updatePackage(), version: '2.4.0', type: 'module', engines: { node: '>=20' }, bin: { 'chora': 'dist/launcher.js' }, bundleDependencies: ['inner'] }));
+        write(path.join(root, 'package.json'), JSON.stringify({ name: updatePackage(), version: '2.4.0', type: 'module', engines: { node: '>=20' }, bin: { 'betty': 'dist/launcher.js' }, bundleDependencies: ['inner'] }));
         write(path.join(root, 'node_modules/inner/dist/runtime.js'), '// bundled runtime\n');
       }
     });
@@ -609,7 +609,7 @@ describe('update failures, environment compatibility, backoff and recovery', () 
 
   it('retains the commit journal after failed recovery and re-verifies it before a successful retry', async () => {
     const f = fixture();
-    const next = path.join(f.paths.generations, 'retry/node_modules/@reunion-labs/chora');
+    const next = path.join(f.paths.generations, 'retry/node_modules/@reunion-labs/betty');
     payload(next, '2.4.0');
     const journal = recoveryJournal(f, next);
     atomicJson(f.paths.state, journal);
@@ -625,7 +625,7 @@ describe('update failures, environment compatibility, backoff and recovery', () 
 
   it.each(['skills', 'runtime', 'version', 'target'])('rejects interrupted commit with missing or mismatched %s evidence', async (missing) => {
     const f = fixture();
-    const next = path.join(f.paths.generations, 'invalid/node_modules/@reunion-labs/chora');
+    const next = path.join(f.paths.generations, 'invalid/node_modules/@reunion-labs/betty');
     payload(next, '2.4.0');
     const journal = recoveryJournal(f, next);
     if (missing === 'skills') delete journal.nextSkills;
@@ -639,7 +639,7 @@ describe('update failures, environment compatibility, backoff and recovery', () 
 
   it.each(['ready', 'updated'])('rebuilds an explicitly requested same version from a fresh generation when a %s runtime is damaged', async (phase) => {
     const f = fixture();
-    const next = path.join(f.paths.generations, 'damaged/node_modules/@reunion-labs/chora');
+    const next = path.join(f.paths.generations, 'damaged/node_modules/@reunion-labs/betty');
     payload(next, '2.4.0');
     const journal = recoveryJournal(f, next);
     atomicJson(f.paths.state, { ...journal, phase });
@@ -673,7 +673,7 @@ describe('update failures, environment compatibility, backoff and recovery', () 
 
   it('preserves the current Skill ownership journal when an explicit repair install fails, allowing a second repair', async () => {
     const f = fixture();
-    const next = path.join(f.paths.generations, 'pending/node_modules/@reunion-labs/chora');
+    const next = path.join(f.paths.generations, 'pending/node_modules/@reunion-labs/betty');
     payload(next, '2.4.0');
     const journal = recoveryJournal(f, next);
     atomicJson(f.paths.state, journal);
@@ -692,7 +692,7 @@ describe('update failures, environment compatibility, backoff and recovery', () 
 
   it('repairs a receipt from the previous verified Skill journal after an interrupted rollback', async () => {
     const f = fixture();
-    const next = path.join(f.paths.generations, 'rolled-back/node_modules/@reunion-labs/chora');
+    const next = path.join(f.paths.generations, 'rolled-back/node_modules/@reunion-labs/betty');
     payload(next, '2.4.0');
     const journal = recoveryJournal(f, next);
     atomicJson(f.paths.state, { ...journal, phase: 'failed' });
@@ -714,22 +714,22 @@ describe('explicit custom Skill transactions', () => {
   function skillFixture() {
     const f = fixture();
     temporaries.push(f.temporary);
-    const bundled = path.join(f.root, 'skills/chora');
+    const bundled = path.join(f.root, 'skills/betty');
     fs.rmSync(bundled, { recursive: true });
-    fs.cpSync(path.join(store.packageRoot(), 'skills/chora'), bundled, { recursive: true });
-    registerManagedSkill('chora', f.root, f.home);
+    fs.cpSync(path.join(store.packageRoot(), 'skills/betty'), bundled, { recursive: true });
+    registerManagedSkill('betty', f.root, f.home);
     const custom = path.join(f.temporary, 'custom-source');
-    fs.cpSync(path.join(f.root, 'skills/chora'), custom, { recursive: true });
+    fs.cpSync(path.join(f.root, 'skills/betty'), custom, { recursive: true });
     write(path.join(custom, 'custom-workflow.txt'), 'preserve the explicitly selected workflow\n');
     vi.stubEnv('HOME', f.home);
     vi.stubEnv('USERPROFILE', f.home);
     vi.stubEnv('CLAUDE_CONFIG_DIR', path.join(f.home, '.claude'));
-    vi.stubEnv('CHORA_UPDATE_ROOT', f.root);
+    vi.stubEnv('BETTY_UPDATE_ROOT', f.root);
     vi.spyOn(os, 'homedir').mockReturnValue(f.home);
     // Imported Skill functions execute from the source package. All receipt,
     // pointer, target and payload mutations remain confined to the temp prefix.
     vi.spyOn(store, 'selectedRoot').mockReturnValue(store.packageRoot());
-    const targets = [path.join(f.home, '.agents/skills/chora'), path.join(f.home, '.claude/skills/chora')];
+    const targets = [path.join(f.home, '.agents/skills/betty'), path.join(f.home, '.claude/skills/betty')];
     return { ...f, custom, targets };
   }
   function entry(target: string) {
@@ -738,7 +738,7 @@ describe('explicit custom Skill transactions', () => {
   }
   function backups(target: string) {
     const parent = path.dirname(target);
-    return fs.readdirSync(parent).filter((name) => name.startsWith(`${path.basename(target)}.chora-backup-`)).map((name) => path.join(parent, name)).sort();
+    return fs.readdirSync(parent).filter((name) => name.startsWith(`${path.basename(target)}.betty-backup-`)).map((name) => path.join(parent, name)).sort();
   }
   function copyInstaller(f: ReturnType<typeof skillFixture>, targets = f.targets, source = f.custom) {
     return vi.fn<typeof shell.run>(() => {
@@ -774,7 +774,7 @@ describe('explicit custom Skill transactions', () => {
     const schema = readJson(path.join(store.packageRoot(), 'docs/json-schemas/update-result.schema.json'))!;
     const validate = new Ajv2020({ allErrors: true }).compile(schema);
     const status = updateStatus(options(f));
-    expect(status.installation?.customSkills).toEqual(affected.map((target) => ({ name: 'chora', target, digest: customDigest })));
+    expect(status.installation?.customSkills).toEqual(affected.map((target) => ({ name: 'betty', target, digest: customDigest })));
     expect(validate({ ok: true, command: 'update status', data: JSON.parse(JSON.stringify(status)) }), JSON.stringify(validate.errors)).toBe(true);
     for (const target of affected) expect(entry(target)).toEqual({ link: null, digest: customDigest });
     for (const skill of after.skills) expect(entry(skill.target)).toEqual(snapshots.get(skill.target));
@@ -855,7 +855,7 @@ describe('explicit custom Skill transactions', () => {
         rename(source, target);
       });
     }
-    const copy = copyInstaller(f, f.targets, path.join(store.packageRoot(), 'skills/chora'));
+    const copy = copyInstaller(f, f.targets, path.join(store.packageRoot(), 'skills/betty'));
     const runner = vi.fn<typeof shell.run>((...args) => {
       copy(...args);
       return { stdout: '', stderr: 'synthetic bundled runner failure', status: failure === 'nonzero runner' ? 13 : 0 };
@@ -872,7 +872,7 @@ describe('explicit custom Skill transactions', () => {
   it.each(['bundled', 'custom'] as const)('does not leave stale ownership after %s installation with mixed supported and other agents', async (kind) => {
     const f = skillFixture();
     const before = readJson<Installation>(f.paths.receipt)!;
-    const source = kind === 'bundled' ? path.join(store.packageRoot(), 'skills/chora') : f.custom;
+    const source = kind === 'bundled' ? path.join(store.packageRoot(), 'skills/betty') : f.custom;
     const untouched = before.skills.filter((skill) => skill.target !== f.targets[0]);
     const snapshots = untouched.map((skill) => entry(skill.target));
     const runner = copyInstaller(f, [f.targets[0]], source);
@@ -892,7 +892,7 @@ describe('explicit custom Skill transactions', () => {
     const receipt = fs.readFileSync(f.paths.receipt, 'utf8');
     write(path.join(f.targets[0], 'custom-workflow.txt'), 'later local customization must survive');
     const snapshots = f.targets.map((target) => entry(target));
-    const runner = copyInstaller(f, f.targets, path.join(store.packageRoot(), 'skills/chora'));
+    const runner = copyInstaller(f, f.targets, path.join(store.packageRoot(), 'skills/betty'));
     await expect(operation === 'install' ? installSkill({ run: runner }) : updateSkill({ run: runner })).rejects.toThrow('Modified or unowned');
     expect(runner).not.toHaveBeenCalled();
     expect(f.targets.map((target) => entry(target))).toEqual(snapshots);
@@ -915,25 +915,25 @@ describe('explicit custom Skill transactions', () => {
     expect(fs.existsSync(f.paths.lock)).toBe(false);
     const retained = backups(f.targets[0]).filter((backup) => !initial.includes(backup));
     expect(retained).toHaveLength(1);
-    expect(fs.readlinkSync(retained[0])).toBe(path.join(f.paths.current, 'skills/chora'));
+    expect(fs.readlinkSync(retained[0])).toBe(path.join(f.paths.current, 'skills/betty'));
   });
 
   it.each([
     ['install', undefined], ['codex install', ['codex']], ['update', undefined]
   ] as const)('removes the backups made redundant by a bundled %s over managed links and keeps earlier backups', async (operation, agents) => {
     const f = skillFixture();
-    const payload = path.join(f.root, 'skills/chora'), managed = path.join(f.paths.current, 'skills/chora');
-    const earlier = f.targets.map((target) => `${target}.chora-backup-earlier`);
+    const payload = path.join(f.root, 'skills/betty'), managed = path.join(f.paths.current, 'skills/betty');
+    const earlier = f.targets.map((target) => `${target}.betty-backup-earlier`);
     fs.cpSync(payload, earlier[0], { recursive: true });
     fs.symlinkSync(managed, earlier[1]);
-    const runner = copyInstaller(f, agents ? [f.targets[0]] : f.targets, path.join(store.packageRoot(), 'skills/chora'));
+    const runner = copyInstaller(f, agents ? [f.targets[0]] : f.targets, path.join(store.packageRoot(), 'skills/betty'));
     const done = operation === 'update' ? (await updateSkill({ run: runner })).updated : (await installSkill({ agents: agents ? [...agents] : undefined, run: runner })).installed;
     expect(done).toBe(true);
     expect(runner).toHaveBeenCalledOnce();
     const receipt = readJson<Installation>(f.paths.receipt)!;
     expect(receipt.cliOnly).toBe(false);
     expect(receipt.skills).toHaveLength(2);
-    for (const target of f.targets) expect(receipt.skills).toContainEqual({ name: 'chora', target, digest: digestTree(payload) });
+    for (const target of f.targets) expect(receipt.skills).toContainEqual({ name: 'betty', target, digest: digestTree(payload) });
     expect(() => store.verifyManagedSkills(receipt, f.root)).not.toThrow();
     for (const [index, target] of f.targets.entries()) {
       expect(fs.readlinkSync(target)).toBe(managed);
@@ -946,7 +946,7 @@ describe('explicit custom Skill transactions', () => {
 
   it.each(['install', 'update'] as const)('restores managed links when bundled %s registration fails after the installer ran', async (operation) => {
     const f = skillFixture();
-    const managed = path.join(f.paths.current, 'skills/chora');
+    const managed = path.join(f.paths.current, 'skills/betty');
     const receipt = fs.readFileSync(f.paths.receipt, 'utf8');
     const rename = fs.renameSync;
     let failed = false;
@@ -957,7 +957,7 @@ describe('explicit custom Skill transactions', () => {
       }
       rename(source, target);
     });
-    const runner = copyInstaller(f, f.targets, path.join(store.packageRoot(), 'skills/chora'));
+    const runner = copyInstaller(f, f.targets, path.join(store.packageRoot(), 'skills/betty'));
     await expect(operation === 'install' ? installSkill({ run: runner }) : updateSkill({ run: runner })).rejects.toThrow('synthetic receipt write failure');
     expect(runner).toHaveBeenCalledOnce();
     expect(fs.readFileSync(f.paths.receipt, 'utf8')).toBe(receipt);
@@ -970,7 +970,7 @@ describe('explicit custom Skill transactions', () => {
 
   it.each(['standard alias', 'payload copy'] as const)('keeps only the differing custom backup when the bundled Skill restores a custom directory with a Claude %s', async (claude) => {
     const f = skillFixture();
-    const payload = path.join(f.root, 'skills/chora'), managed = path.join(f.paths.current, 'skills/chora');
+    const payload = path.join(f.root, 'skills/betty'), managed = path.join(f.paths.current, 'skills/betty');
     const customDigest = digestTree(f.custom);
     const initial = f.targets.map((target) => backups(target));
     await installSkill({ source: f.custom, run: copyInstaller(f) });
@@ -979,9 +979,9 @@ describe('explicit custom Skill transactions', () => {
     if (claude === 'standard alias') fs.symlinkSync(f.targets[0], f.targets[1]);
     else fs.cpSync(payload, f.targets[1], { recursive: true });
     const before = f.targets.map((target) => backups(target));
-    const runner = copyInstaller(f, f.targets, path.join(store.packageRoot(), 'skills/chora'));
+    const runner = copyInstaller(f, f.targets, path.join(store.packageRoot(), 'skills/betty'));
     expect((await installSkill({ run: runner })).installed).toBe(true);
-    expect(readJson<Installation>(f.paths.receipt)).toMatchObject({ cliOnly: false, customSkills: [], skills: f.targets.map((target) => ({ name: 'chora', target, digest: digestTree(payload) })) });
+    expect(readJson<Installation>(f.paths.receipt)).toMatchObject({ cliOnly: false, customSkills: [], skills: f.targets.map((target) => ({ name: 'betty', target, digest: digestTree(payload) })) });
     const added = backups(f.targets[0]).filter((backup) => !before[0].includes(backup));
     expect(added).toHaveLength(1);
     expect(fs.lstatSync(added[0]).isDirectory()).toBe(true);
@@ -996,7 +996,7 @@ describe('explicit custom Skill transactions', () => {
 
   it('keeps every backup of custom replacements, including copies of the content they install', async () => {
     const f = skillFixture();
-    const managed = path.join(f.paths.current, 'skills/chora'), customDigest = digestTree(f.custom);
+    const managed = path.join(f.paths.current, 'skills/betty'), customDigest = digestTree(f.custom);
     const initial = f.targets.map((target) => backups(target));
     await installSkill({ source: f.custom, run: copyInstaller(f) });
     const first = f.targets.map((target) => backups(target));
@@ -1014,22 +1014,22 @@ describe('explicit custom Skill transactions', () => {
       expect(digestTree(added[0])).toBe(customDigest);
       expect(digestTree(target)).toBe(customDigest);
     }
-    expect(readJson<Installation>(f.paths.receipt)!.customSkills).toEqual(f.targets.map((target) => ({ name: 'chora', target, digest: customDigest })));
+    expect(readJson<Installation>(f.paths.receipt)!.customSkills).toEqual(f.targets.map((target) => ({ name: 'betty', target, digest: customDigest })));
   });
 
   it.each(['install', 'update'] as const)('succeeds and keeps the redundant backups it cannot remove after a bundled %s', async (operation) => {
     const f = skillFixture();
-    const payload = path.join(f.root, 'skills/chora');
+    const payload = path.join(f.root, 'skills/betty');
     const initial = f.targets.map((target) => backups(target));
     const rm = fs.rmSync;
     const removal = vi.spyOn(fs, 'rmSync').mockImplementation((target, opts) => {
-      if (String(target).includes('.chora-backup-')) throw Object.assign(new Error('synthetic backup removal denied'), { code: 'EPERM' });
+      if (String(target).includes('.betty-backup-')) throw Object.assign(new Error('synthetic backup removal denied'), { code: 'EPERM' });
       rm(target, opts);
     });
-    const runner = copyInstaller(f, f.targets, path.join(store.packageRoot(), 'skills/chora'));
+    const runner = copyInstaller(f, f.targets, path.join(store.packageRoot(), 'skills/betty'));
     expect(operation === 'install' ? (await installSkill({ run: runner })).installed : (await updateSkill({ run: runner })).updated).toBe(true);
     const receipt = readJson<Installation>(f.paths.receipt)!;
-    expect(receipt.skills).toEqual(f.targets.map((target) => ({ name: 'chora', target, digest: digestTree(payload) })));
+    expect(receipt.skills).toEqual(f.targets.map((target) => ({ name: 'betty', target, digest: digestTree(payload) })));
     expect(() => store.verifyManagedSkills(receipt, f.root)).not.toThrow();
     for (const [index, target] of f.targets.entries()) {
       const kept = backups(target).filter((backup) => !initial[index].includes(backup));
@@ -1046,8 +1046,8 @@ describe('explicit custom Skill transactions', () => {
     const f = skillFixture();
     await installSkill({ source: f.custom, run: copyInstaller(f) });
     const customDigest = digestTree(f.custom);
-    const bundled = path.join(store.packageRoot(), 'skills/chora');
-    let source = form === 'trailing separator' ? `${bundled}/` : `${bundled}/../chora`;
+    const bundled = path.join(store.packageRoot(), 'skills/betty');
+    let source = form === 'trailing separator' ? `${bundled}/` : `${bundled}/../betty`;
     if (form === 'symlink alias') {
       source = path.join(f.temporary, 'bundled-alias');
       fs.symlinkSync(bundled, source, 'dir');
@@ -1060,8 +1060,8 @@ describe('explicit custom Skill transactions', () => {
     expect(after.cliOnly).toBe(false);
     expect(after.skills).toHaveLength(2);
     for (const target of f.targets) {
-      expect(after.skills.some((skill) => skill.name === 'chora' && skill.target === target)).toBe(true);
-      expect(fs.realpathSync(target)).toBe(path.join(f.root, 'skills/chora'));
+      expect(after.skills.some((skill) => skill.name === 'betty' && skill.target === target)).toBe(true);
+      expect(fs.realpathSync(target)).toBe(path.join(f.root, 'skills/betty'));
       const siblings = fs.readdirSync(path.dirname(target)).map((name) => path.join(path.dirname(target), name));
       expect(siblings.some((candidate) => candidate !== target && fs.lstatSync(candidate).isDirectory() && digestTree(candidate) === customDigest)).toBe(true);
     }
@@ -1073,13 +1073,13 @@ describe('explicit custom Skill transactions', () => {
 describe('update process lock ownership and automatic scheduling', () => {
   it('detects edits through an owned Skill symlink before either explicit installer runs', async () => {
     const f = fixture();
-    const source = path.join(f.root, 'skills/chora');
+    const source = path.join(f.root, 'skills/betty');
     fs.rmSync(source, { recursive: true });
-    fs.cpSync(path.join(store.packageRoot(), 'skills/chora'), source, { recursive: true });
-    registerManagedSkill('chora', f.root, f.home);
-    const edited = path.join(f.home, '.agents/skills/chora/SKILL.md');
+    fs.cpSync(path.join(store.packageRoot(), 'skills/betty'), source, { recursive: true });
+    registerManagedSkill('betty', f.root, f.home);
+    const edited = path.join(f.home, '.agents/skills/betty/SKILL.md');
     write(edited, 'user edits through owned link');
-    vi.stubEnv('CHORA_UPDATE_ROOT', f.root);
+    vi.stubEnv('BETTY_UPDATE_ROOT', f.root);
     vi.spyOn(os, 'homedir').mockReturnValue(f.home);
     vi.spyOn(store, 'selectedRoot').mockReturnValue(store.packageRoot());
     const runner = vi.fn(() => ({ stdout: '', stderr: '', status: 0 }));
@@ -1092,12 +1092,12 @@ describe('update process lock ownership and automatic scheduling', () => {
 
   it.each(['copy', 'source-link'])('rejects unowned Skill %s content before the installer can touch it', async (kind) => {
     const f = fixture(false);
-    vi.stubEnv('CHORA_UPDATE_ROOT', f.root);
+    vi.stubEnv('BETTY_UPDATE_ROOT', f.root);
     vi.spyOn(os, 'homedir').mockReturnValue(f.home);
     vi.spyOn(store, 'selectedRoot').mockReturnValue(store.packageRoot());
     const source = path.join(f.temporary, 'custom-source');
-    const target = path.join(f.home, '.agents/skills/chora');
-    fs.cpSync(path.join(store.packageRoot(), 'skills/chora'), source, { recursive: true });
+    const target = path.join(f.home, '.agents/skills/betty');
+    fs.cpSync(path.join(store.packageRoot(), 'skills/betty'), source, { recursive: true });
     fs.mkdirSync(path.dirname(target), { recursive: true });
     if (kind === 'source-link') fs.symlinkSync(source, target);
     else {
@@ -1116,20 +1116,20 @@ describe('update process lock ownership and automatic scheduling', () => {
 
   it('serializes explicit bundled Skill installs and updates with the CLI updater and releases on failures', async () => {
     const f = fixture();
-    fs.rmSync(path.join(f.root, 'skills/chora'), { recursive: true });
-    fs.cpSync(path.join(store.packageRoot(), 'skills/chora'), path.join(f.root, 'skills/chora'), { recursive: true });
-    registerManagedSkill('chora', f.root, f.home);
-    vi.stubEnv('CHORA_UPDATE_ROOT', f.root);
+    fs.rmSync(path.join(f.root, 'skills/betty'), { recursive: true });
+    fs.cpSync(path.join(store.packageRoot(), 'skills/betty'), path.join(f.root, 'skills/betty'), { recursive: true });
+    registerManagedSkill('betty', f.root, f.home);
+    vi.stubEnv('BETTY_UPDATE_ROOT', f.root);
     vi.spyOn(os, 'homedir').mockReturnValue(f.home);
     // Imported functions stand in for the installed package; receipt and target
     // mutations still use the isolated prefix and HOME.
     vi.spyOn(store, 'selectedRoot').mockReturnValue(store.packageRoot());
     const source = path.join(f.temporary, 'fixture-skill');
-    fs.cpSync(path.join(f.root, 'skills/chora'), source, { recursive: true });
+    fs.cpSync(path.join(f.root, 'skills/betty'), source, { recursive: true });
     const runner = vi.fn<typeof shell.run>((_command, args) => {
       expect(fs.existsSync(f.paths.lock)).toBe(true);
       for (const parent of ['.agents/skills', '.claude/skills']) {
-        fs.cpSync(args[2], path.join(f.home, parent, 'chora'), { recursive: true });
+        fs.cpSync(args[2], path.join(f.home, parent, 'betty'), { recursive: true });
       }
       return { stdout: 'installed', stderr: '', status: 0 };
     });
@@ -1141,7 +1141,7 @@ describe('update process lock ownership and automatic scheduling', () => {
     await expect(installSkill({ source, run: runner })).rejects.toMatchObject({
       code: 'VALIDATION_ERROR',
       message: expect.stringContaining('owns this installation'),
-      hint: expect.stringMatching(/\(inspect `chora update status --json`\).* `chora update recover --json` takes over a lock/)
+      hint: expect.stringMatching(/\(inspect `betty update status --json`\).* `betty update recover --json` takes over a lock/)
     });
     await expect(updateSkill({ run: runner })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
     expect((await installSkill({ source, run: runner, dryRun: true })).dryRun).toBe(true);
@@ -1156,7 +1156,7 @@ describe('update process lock ownership and automatic scheduling', () => {
 
   it('refuses writes from a process pinned to an older package after another updater switches the current pointer', async () => {
     const f = fixture();
-    vi.stubEnv('CHORA_UPDATE_ROOT', f.root);
+    vi.stubEnv('BETTY_UPDATE_ROOT', f.root);
     vi.spyOn(os, 'homedir').mockReturnValue(f.home);
     const runner = vi.fn(() => ({ stdout: '', stderr: '', status: 0 }));
     await expect(installSkill({ run: runner })).rejects.toMatchObject({ code: 'VALIDATION_ERROR', message: expect.stringContaining('generation') });
@@ -1164,7 +1164,7 @@ describe('update process lock ownership and automatic scheduling', () => {
     expect(runner).not.toHaveBeenCalled();
     expect(fs.existsSync(f.paths.lock)).toBe(false);
     expect(selectedRoot(f.root)).toBe(f.root);
-    expect(fs.readFileSync(path.join(f.root, 'skills/chora/references/detail.md'), 'utf8')).toBe('resource 2.3.0\n');
+    expect(fs.readFileSync(path.join(f.root, 'skills/betty/references/detail.md'), 'utf8')).toBe('resource 2.3.0\n');
   });
 
   it('deduplicates active owners and never removes a replaced lock when releasing', () => {
@@ -1244,15 +1244,15 @@ describe('update process lock ownership and automatic scheduling', () => {
 
   it('lets bundled Skill commands take over a lock whose recorded owner is gone', async () => {
     const f = fixture();
-    fs.rmSync(path.join(f.root, 'skills/chora'), { recursive: true });
-    fs.cpSync(path.join(store.packageRoot(), 'skills/chora'), path.join(f.root, 'skills/chora'), { recursive: true });
-    registerManagedSkill('chora', f.root, f.home);
-    vi.stubEnv('CHORA_UPDATE_ROOT', f.root);
+    fs.rmSync(path.join(f.root, 'skills/betty'), { recursive: true });
+    fs.cpSync(path.join(store.packageRoot(), 'skills/betty'), path.join(f.root, 'skills/betty'), { recursive: true });
+    registerManagedSkill('betty', f.root, f.home);
+    vi.stubEnv('BETTY_UPDATE_ROOT', f.root);
     vi.spyOn(os, 'homedir').mockReturnValue(f.home);
     vi.spyOn(store, 'selectedRoot').mockReturnValue(store.packageRoot());
     const runner = vi.fn<typeof shell.run>((_command, args) => {
       expect(readJson(path.join(f.paths.lock, 'owner.json'))).toMatchObject({ pid: process.pid });
-      for (const parent of ['.agents/skills', '.claude/skills']) fs.cpSync(args[2], path.join(f.home, parent, 'chora'), { recursive: true });
+      for (const parent of ['.agents/skills', '.claude/skills']) fs.cpSync(args[2], path.join(f.home, parent, 'betty'), { recursive: true });
       return { stdout: 'installed', stderr: '', status: 0 };
     });
     fs.mkdirSync(f.paths.lock);
@@ -2122,17 +2122,17 @@ describe('update process lock ownership and automatic scheduling', () => {
     expect(shouldScheduleUpdate(['status', 'update'], {})).toBe(true);
     expect(shouldScheduleUpdate(['start', 'skill'], {})).toBe(true);
     expect(shouldScheduleUpdate(['--root', '/update', '--log-dir', '/skill', '--json', 'update', 'status'], {})).toBe(false);
-    for (const env of [{ CHORA_UPDATE_CHILD: '1' }, { CHORA_AUTO_UPDATE: '0' }, { CHORA_READ_ONLY: '1' }]) expect(shouldScheduleUpdate(['status'], env)).toBe(false);
+    for (const env of [{ BETTY_UPDATE_CHILD: '1' }, { BETTY_AUTO_UPDATE: '0' }, { BETTY_READ_ONLY: '1' }]) expect(shouldScheduleUpdate(['status'], env)).toBe(false);
     for (const flag of ['--no-auto-update', '--dry-run', 'update', 'skill']) expect(shouldScheduleUpdate([flag], {})).toBe(false);
     // Fixed remote discovery argv over non-interactive SSH must never schedule
     // on the remote host: the locate argv carries the flag, the locate command
     // itself is read-only even without it, and the version probe relies on the
     // remote-shell env switch so old CLIs (no flag) stay compatible.
-    const remoteTarget = { ssh_host: 'dev-main', task_root: '/srv/agent', executable: 'chora', connect_timeout_seconds: 10 };
+    const remoteTarget = { ssh_host: 'dev-main', task_root: '/srv/agent', executable: 'betty', connect_timeout_seconds: 10 };
     expect(shouldScheduleUpdate(remoteLocateArgv(remoteTarget, 'demo'), {})).toBe(false);
     expect(shouldScheduleUpdate(['--root', '/srv/agent', '--json', 'locate', '--', 'demo'], {})).toBe(false);
     expect(shouldScheduleUpdate(['--version'], remoteReadOnlyEnv())).toBe(false);
-    expect(shouldScheduleUpdate(['--version'], { ...remoteReadOnlyEnv(), CHORA_AUTO_UPDATE: '1' })).toBe(true);
+    expect(shouldScheduleUpdate(['--version'], { ...remoteReadOnlyEnv(), BETTY_AUTO_UPDATE: '1' })).toBe(true);
   });
 
   it('never schedules for an invocation the CLI refuses on an unsupported Node.js', () => {
@@ -2161,7 +2161,7 @@ describe('update process lock ownership and automatic scheduling', () => {
     scheduleUpdate(['status'], f.root);
     scheduleUpdate(['status'], f.root);
     expect(spawn).toHaveBeenCalledTimes(2);
-    expect(spawn).toHaveBeenCalledWith(process.execPath, [path.join(f.root, 'dist/worker.js'), 'update'], { cwd: f.home, env: { CHORA_UPDATE_ROOT: f.root, CHORA_UPDATE_CHILD: '1' } });
+    expect(spawn).toHaveBeenCalledWith(process.execPath, [path.join(f.root, 'dist/worker.js'), 'update'], { cwd: f.home, env: { BETTY_UPDATE_ROOT: f.root, BETTY_UPDATE_CHILD: '1' } });
     configureUpdates(false, options(f));
     scheduleUpdate(['status'], f.root);
     scheduleUpdate(['--dry-run'], f.root);
@@ -2170,7 +2170,7 @@ describe('update process lock ownership and automatic scheduling', () => {
     configureUpdates(true, options(f));
     spawn.mockImplementationOnce(() => { throw new Error('spawn denied'); });
     expect(() => scheduleUpdate(['status'], f.root)).not.toThrow();
-    vi.stubEnv('CHORA_UPDATE_ROOT', f.root);
+    vi.stubEnv('BETTY_UPDATE_ROOT', f.root);
     scheduleUpdate(['status']);
     expect(spawn).toHaveBeenCalledTimes(4);
   });

@@ -13,7 +13,7 @@ afterEach(async () => {
   await removeTemporaries();
 });
 
-describe('@reunion-labs/chora/testing', () => {
+describe('@reunion-labs/betty/testing', () => {
   it('creates and removes temporary directories, roots, sources and executables', async () => {
     const directory = await makeTempDir('testing-helper-');
     expect(path.basename(directory)).toMatch(/^testing-helper-/);
@@ -36,11 +36,11 @@ describe('@reunion-labs/chora/testing', () => {
     const listed = await runCli(['--json', 'plugins', 'list'], { root });
     expect(listed.exitCode).toBe(0);
     expect(JSON.parse(listed.stdout)).toMatchObject({ ok: true, command: 'plugins list', data: { plugins: [] } });
-    const failed = await runCli(['--json', 'status', 'nobody'], { root, name: 'chora' });
+    const failed = await runCli(['--json', 'status', 'nobody'], { root, name: 'betty' });
     expect(failed.exitCode).not.toBe(0);
     expect(failed.stderr).not.toBe('');
     // Without a root option the root comes from the environment, as for any CLI run.
-    vi.stubEnv('CHORA_ROOT', root);
+    vi.stubEnv('BETTY_ROOT', root);
     const fromEnvironment = await runCli(['--json', 'plugins', 'list']);
     expect(fromEnvironment.exitCode).toBe(0);
   });

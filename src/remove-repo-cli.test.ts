@@ -39,11 +39,11 @@ let root = '';
 let sources = '';
 
 beforeEach(async () => {
-  base = await makeTempDir('chora-remove-cli-');
+  base = await makeTempDir('betty-remove-cli-');
   root = path.join(base, 'root');
   sources = path.join(base, 'sources');
-  vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
-  vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
+  vi.stubEnv('BETTY_CONFIG_HOME', path.join(base, 'config'));
+  vi.stubEnv('BETTY_POOL_AUTOFILL', '0');
   await initRoot(root);
   for (const name of ['repo-a', 'repo-b']) {
     const repo = path.join(sources, name);
@@ -66,7 +66,7 @@ async function cli(...args: string[]): Promise<{ code: number; stdout: string; s
   const stdout: string[] = [];
   const stderr: string[] = [];
   let code = 0;
-  await runCliEntrypoint(['node', 'chora', '--root', root, ...args], {
+  await runCliEntrypoint(['node', 'betty', '--root', root, ...args], {
     stdout: (value) => stdout.push(value),
     stderr: (value) => stderr.push(value),
     stdin: Readable.from(['']),
@@ -92,7 +92,7 @@ async function startWith(slug: string, repos: string[]): Promise<string> {
 }
 
 const runLogs = async (taskRoot: string, command: string): Promise<string[]> =>
-  (await fs.readdir(path.join(taskRoot, 'context', 'runs')).catch(() => [] as string[])).filter((name) => name.startsWith(`chora-${command}-`));
+  (await fs.readdir(path.join(taskRoot, 'context', 'runs')).catch(() => [] as string[])).filter((name) => name.startsWith(`betty-${command}-`));
 
 describe('remove-repo and restore-repo through the CLI', () => {
   it('prints schema-valid JSON for a dry run (no run log), an execution and a no-op, and logs executions into the task', async () => {
@@ -159,7 +159,7 @@ describe('remove-repo and restore-repo through the CLI', () => {
       expect(result.err).toMatchObject({ ok: false, command, error: { code: 'CONFIG_ERROR', message: `At least one --repo is required for ${command}.` } });
       expect(result.err.error.hint).toBe(
         command === 'remove-repo'
-          ? 'Pass --repo <name>, repeated for more repos; `chora status <task> --json` lists the repos of the task.'
+          ? 'Pass --repo <name>, repeated for more repos; `betty status <task> --json` lists the repos of the task.'
           : 'Pass --repo <name>, repeated for more repos: the repos whose newest restore point is removed (context/restore-points/<repo>/ in the task).'
       );
       expect(await runLogs(taskRoot, command)).toHaveLength(1);

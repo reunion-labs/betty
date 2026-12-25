@@ -56,7 +56,7 @@ interface Call {
 }
 
 async function callTogether(calls: Call[]): Promise<string[]> {
-  const barrier = await makeTempDir('chora-root-lock-barrier-');
+  const barrier = await makeTempDir('betty-root-lock-barrier-');
   const go = path.join(barrier, 'go');
   const runs = calls.map((call, index) => {
     const child = spawn(

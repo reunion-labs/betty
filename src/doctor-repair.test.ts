@@ -85,7 +85,7 @@ async function runCli(args: string[]): Promise<{ stdout: string; stderr: string;
   const stdout: string[] = [];
   const stderr: string[] = [];
   let exitCode = 0;
-  await runCliEntrypoint(['node', 'chora', ...args], {
+  await runCliEntrypoint(['node', 'betty', ...args], {
     stdout: (value) => stdout.push(value),
     stderr: (value) => stderr.push(value),
     stdin: Readable.from(['']),
@@ -102,8 +102,8 @@ function checks(result: Record<string, unknown>): Array<Record<string, unknown>>
 
 describe('doctor classifications and repair', () => {
   it('separates drift and repairable generated state while keeping the task operational', async () => {
-    const root = await makeTempDir('chora-doctor-root-');
-    const sources = await makeTempDir('chora-doctor-src-');
+    const root = await makeTempDir('betty-doctor-root-');
+    const sources = await makeTempDir('betty-doctor-src-');
     await initRoot(root);
     const source = await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -175,8 +175,8 @@ describe('doctor classifications and repair', () => {
   });
 
   it('supports explicit CLI dry-run and idempotent execute while rejecting incomplete flag combinations', async () => {
-    const root = await makeTempDir('chora-doctor-root-');
-    const sources = await makeTempDir('chora-doctor-src-');
+    const root = await makeTempDir('betty-doctor-root-');
+    const sources = await makeTempDir('betty-doctor-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -238,8 +238,8 @@ describe('doctor classifications and repair', () => {
   });
 
   it('classifies structural Git corruption as non-operational and never offers a repair action', async () => {
-    const root = await makeTempDir('chora-doctor-root-');
-    const sources = await makeTempDir('chora-doctor-src-');
+    const root = await makeTempDir('betty-doctor-root-');
+    const sources = await makeTempDir('betty-doctor-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -254,7 +254,7 @@ describe('doctor classifications and repair', () => {
     const gitDir = checks(doctor).find((check) => check.repo === 'repo-a' && check.check === 'git-dir');
     expect(gitDir).toMatchObject({ ok: false, state: 'error' });
     expect(gitDir).not.toHaveProperty('repairAction');
-    expect(gitDir?.hint).toContain('Resume the task with `chora start doctor-corruption --repo repo-a --json`');
+    expect(gitDir?.hint).toContain('Resume the task with `betty start doctor-corruption --repo repo-a --json`');
 
     const dryRun = await doctorTask(taskRoot, { repair: 'dry-run' });
     expect(dryRun).toMatchObject({
@@ -273,7 +273,7 @@ describe('doctor classifications and repair', () => {
   });
 
   it('keeps unreadable manifests inspectable and reports failed or unverifiable repairs', async () => {
-    const invalidRoot = await makeTempDir('chora-doctor-invalid-');
+    const invalidRoot = await makeTempDir('betty-doctor-invalid-');
     const invalid = await doctorTask(invalidRoot);
     expect(invalid).toMatchObject({ ok: false, health: 'unhealthy', operational: false, task: null });
     expect(checks(invalid)).toEqual([
@@ -307,8 +307,8 @@ describe('doctor classifications and repair', () => {
     );
     vi.doUnmock('./manifest.js');
 
-    const root = await makeTempDir('chora-doctor-root-');
-    const sources = await makeTempDir('chora-doctor-src-');
+    const root = await makeTempDir('betty-doctor-root-');
+    const sources = await makeTempDir('betty-doctor-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -347,8 +347,8 @@ describe('doctor classifications and repair', () => {
   });
 
   it('reports default source-branch messages for skipped, switched, pending, and inferred runtime states', async () => {
-    const root = await makeTempDir('chora-doctor-root-');
-    const sources = await makeTempDir('chora-doctor-src-');
+    const root = await makeTempDir('betty-doctor-root-');
+    const sources = await makeTempDir('betty-doctor-src-');
     await initRoot(root, { repoBackend: 'dangerously-cursor-source' });
     const source = await makeSourceRepo(sources, 'repo-a');
     await fs.writeFile(path.join(source, 'scratch.txt'), 'dirty\n');
@@ -458,9 +458,9 @@ describe('doctor classifications and repair', () => {
   });
 
   it('classifies unreadable branch, status, and bare probes without hiding the specific failed check', async () => {
-    const root = await makeTempDir('chora-doctor-root-');
-    const sources = await makeTempDir('chora-doctor-src-');
-    const bin = await makeTempDir('chora-doctor-bin-');
+    const root = await makeTempDir('betty-doctor-root-');
+    const sources = await makeTempDir('betty-doctor-src-');
+    const bin = await makeTempDir('betty-doctor-bin-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -490,7 +490,7 @@ describe('doctor classifications and repair', () => {
     expect(checks(bareFailure)).toContainEqual(
       expect.objectContaining({
         check: 'worktree-not-bare', actual: null, state: 'error', category: 'git-structure',
-        hint: expect.stringMatching(/^The checkout has become a bare repository\. Resume the task with `chora start doctor-git-probes --repo repo-a --json`/)
+        hint: expect.stringMatching(/^The checkout has become a bare repository\. Resume the task with `betty start doctor-git-probes --repo repo-a --json`/)
       })
     );
     // The failing query fails doctor's batched rev-parse too; the separate calls it falls back to give every other check the same result.

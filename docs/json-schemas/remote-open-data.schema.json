@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "remote-open-data.schema.json",
-  "title": "ChoraRemoteOpenData",
+  "title": "BettyRemoteOpenData",
   "description": "Success data, or error.details.result for needs-user-action/unsupported. Separate from the unchanged local open shape.",
   "type": "object",
   "allOf": [{ "$ref": "driver-response.schema.json" }],

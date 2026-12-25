@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Chora cache gc result data",
+  "title": "Betty cache gc result data",
   "description": "`cache gc [<repo>...]`: the loose objects and packs of each mirror (every mirror, or the ones named). With `--execute`, each mirror is maintained in turn under its mirror lock with `git maintenance run --task=loose-objects --task=incremental-repack`, run twice; no Git object is ever pruned. When the maintenance of at least one mirror failed, the command fails with `GIT_CACHE_ERROR` after every mirror was attempted, and this object is the error's `details`.",
   "type": "object",
   "additionalProperties": false,

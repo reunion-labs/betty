@@ -9,11 +9,11 @@ let root: string;
 let config: string;
 
 beforeEach(async () => {
-  const base = await makeTempDir('chora-hooks-status-');
+  const base = await makeTempDir('betty-hooks-status-');
   root = path.join(base, 'root');
   config = path.join(base, 'config');
   await fs.mkdir(config);
-  vi.stubEnv('CHORA_CONFIG_HOME', config);
+  vi.stubEnv('BETTY_CONFIG_HOME', config);
   await initRoot(root);
 });
 
@@ -25,7 +25,7 @@ async function cli(...args: string[]): Promise<{ code: number; data: any; error:
   const out: string[] = [];
   const err: string[] = [];
   let code = 0;
-  await runCli(['node', 'chora', '--no-auto-update', '--root', root, '--json', ...args], {
+  await runCli(['node', 'betty', '--no-auto-update', '--root', root, '--json', ...args], {
     stdout: (value) => out.push(value), stderr: (value) => err.push(value), setExitCode: (value) => { code = value; }
   });
   return { code, data: out.length ? JSON.parse(out.join('\n')).data : null, error: err.length ? JSON.parse(err.join('\n')).error : null };

@@ -74,7 +74,7 @@ async function waitUntilGone(file: string): Promise<void> {
 }
 
 beforeEach(async () => {
-  base = await makeTempDir('chora-pool-store-');
+  base = await makeTempDir('betty-pool-store-');
   paths = poolPaths(base, 'alpha');
 });
 
@@ -353,12 +353,12 @@ function lockTree(mirror: string, tree: string, reason?: string): void {
 describe('locks that a claim takes while it moves its worktree', () => {
   it('names the claim in the reason, and recognizes only such reasons', async () => {
     const claim = { id: 'aaaa0001', pid: 4242, claimedAt: 1_700_000_000_000 };
-    expect(poolLockReason('alpha', claim)).toBe('chora pool alpha/aaaa0001 pid 4242 at 1700000000000');
+    expect(poolLockReason('alpha', claim)).toBe('betty pool alpha/aaaa0001 pid 4242 at 1700000000000');
     const { mirror, trees } = await mirrorWithTrees(['aaaa0001', 'bbbb0001', 'cccc0001', 'dddd0001', 'eeee0001', 'ffff0001']);
     lockTree(mirror, trees.aaaa0001, poolLockReason('alpha', claim));
     lockTree(mirror, trees.bbbb0001, 'on a portable drive');
-    lockTree(mirror, trees.cccc0001, 'chora pool alpha/cccc0001 pid x at y');
-    lockTree(mirror, trees.dddd0001, 'chora pool alpha/dddd0001 pid 7 at 8 and more');
+    lockTree(mirror, trees.cccc0001, 'betty pool alpha/cccc0001 pid x at y');
+    lockTree(mirror, trees.dddd0001, 'betty pool alpha/dddd0001 pid 7 at 8 and more');
     lockTree(mirror, trees.eeee0001);
 
     // Git lists the real path of the worktree (/private/var on macOS).

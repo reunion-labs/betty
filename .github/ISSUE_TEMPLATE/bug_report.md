@@ -23,7 +23,7 @@ labels: bug
 
 ## Environment
 
-- `chora --version`:
+- `betty --version`:
 - Node.js version:
 - OS:
-- Plugins (`chora plugins list --json`):
+- Plugins (`betty plugins list --json`):

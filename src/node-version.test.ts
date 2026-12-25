@@ -21,7 +21,7 @@ function expectRefusal(node: string, error = unsupportedNodeError(node)): void {
     name: 'CliError',
     code: 'NODE_UNSUPPORTED',
     exitCode: 1,
-    message: `chora ${packageJson.version} requires Node.js ${packageJson.engines.node}; this process runs Node.js ${node}.`
+    message: `betty ${packageJson.version} requires Node.js ${packageJson.engines.node}; this process runs Node.js ${node}.`
   });
   expect(error?.details).toEqual({ node, requiredNode: packageJson.engines.node, execPath: process.execPath, version: packageJson.version });
   expect(error?.hint).toContain('Node.js 22');

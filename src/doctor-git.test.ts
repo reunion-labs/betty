@@ -14,7 +14,7 @@ afterEach(() => {
 
 // The git processes a call starts, from Git's own trace (one `start` event per process), with their working directories.
 async function tracedGitProcesses<T>(action: () => Promise<T>): Promise<{ result: T; processes: string[][] }> {
-  const trace = path.join(await makeTempDir('chora-doctor-trace-'), 'trace.json');
+  const trace = path.join(await makeTempDir('betty-doctor-trace-'), 'trace.json');
   vi.stubEnv('GIT_TRACE2_EVENT', trace);
   const result = await action();
   vi.unstubAllEnvs();

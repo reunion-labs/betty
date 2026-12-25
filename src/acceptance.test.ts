@@ -27,7 +27,7 @@ function correctAnswer(rootCause: string = 'BFF config missing caused SCHEMA_CON
 }
 
 async function makeRunDir(content: string): Promise<string> {
-  const runDir = await makeTempDir('chora-acceptance-');
+  const runDir = await makeTempDir('betty-acceptance-');
   await fs.writeFile(path.join(runDir, 'output.txt'), content);
   return runDir;
 }
@@ -43,7 +43,7 @@ async function makeFakeCodex(dir: string): Promise<string> {
 
 describe('acceptance output evaluation', () => {
   it('rejects missing run dirs and outputs without required answers', async () => {
-    const missing = path.join(os.tmpdir(), `chora-acceptance-missing-${Date.now()}`);
+    const missing = path.join(os.tmpdir(), `betty-acceptance-missing-${Date.now()}`);
     await expect(evaluateAcceptance(missing)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
 
     const noJson = await makeRunDir('not json and not an answer');
@@ -99,7 +99,7 @@ describe('acceptance output evaluation', () => {
   });
 
   it('uses a default run directory when no acceptance output dir is provided', async () => {
-    const root = await makeTempDir('chora-acceptance-task-');
+    const root = await makeTempDir('betty-acceptance-task-');
     const bin = await makeFakeCodex(root);
     const oldPath = process.env.PATH;
     process.env.PATH = `${bin}${path.delimiter}${oldPath || ''}`;

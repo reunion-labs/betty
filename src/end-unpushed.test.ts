@@ -54,7 +54,7 @@ async function makeSourceRepo(parent: string, name: string): Promise<string> {
   await fs.writeFile(path.join(repo, 'README.md'), `# ${name}\n`);
   git(['init', '-b', 'main'], repo, true);
   git(['config', 'user.email', 'test@example.local'], repo);
-  git(['config', 'user.name', 'Chora Unpushed Test'], repo);
+  git(['config', 'user.name', 'Betty Unpushed Test'], repo);
   git(['add', '.'], repo);
   git(['commit', '-m', 'init'], repo);
   return repo;
@@ -63,7 +63,7 @@ async function makeSourceRepo(parent: string, name: string): Promise<string> {
 function commitFile(repoPath: string, file: string, subject: string): string {
   writeFileSync(path.join(repoPath, file), `${subject}\n`);
   git(['add', file], repoPath);
-  git(['-c', 'user.email=test@example.local', '-c', 'user.name=Chora Unpushed Test', 'commit', '--quiet', '-m', subject], repoPath);
+  git(['-c', 'user.email=test@example.local', '-c', 'user.name=Betty Unpushed Test', 'commit', '--quiet', '-m', subject], repoPath);
   return git(['rev-parse', 'HEAD'], repoPath).stdout.trim();
 }
 
@@ -87,8 +87,8 @@ interface WorktreeFixture {
 }
 
 async function startWorktreeTask(slug: string): Promise<WorktreeFixture> {
-  const root = await makeTempDir('chora-unpushed-root-');
-  const sources = await makeTempDir('chora-unpushed-src-');
+  const root = await makeTempDir('betty-unpushed-root-');
+  const sources = await makeTempDir('betty-unpushed-src-');
   await initRoot(root);
   const source = await makeSourceRepo(sources, 'repo-a');
   await scanRepos(root, sources, true);
@@ -181,7 +181,7 @@ describe('end planning for unpushed commits', () => {
     const fixture = await startWorktreeTask('unpushed-local-tag');
     const tagged = commitFile(fixture.repoPath, 'tagged.txt', 'tagged work');
     git(['tag', 'keep-tagged-work'], fixture.repoPath);
-    git(['-c', 'user.email=test@example.local', '-c', 'user.name=Chora Unpushed Test', 'tag', '--annotate', '--message', 'annotated', 'keep-annotated-work'], fixture.repoPath);
+    git(['-c', 'user.email=test@example.local', '-c', 'user.name=Betty Unpushed Test', 'tag', '--annotate', '--message', 'annotated', 'keep-annotated-work'], fixture.repoPath);
     expect(git(['for-each-ref', '--format=%(refname)', 'refs/remotes'], fixture.repoPath).stdout.trim()).toBe('');
 
     const dry = await endTask(fixture.root, fixture.taskRoot, false);
@@ -201,7 +201,7 @@ describe('end planning for unpushed commits', () => {
     expect(ended.unpushedBundles).toEqual([
       { repo: 'repo-a', bundle, refs: ['HEAD', `refs/heads/${fixture.taskBranch}`], commits: [tagged] }
     ]);
-    const restore = path.join(await makeTempDir('chora-unpushed-tag-restore-'), 'restore');
+    const restore = path.join(await makeTempDir('betty-unpushed-tag-restore-'), 'restore');
     git(['clone', '--quiet', fixture.source, restore]);
     git(['fetch', '--quiet', bundle, `refs/heads/${fixture.taskBranch}:refs/heads/restored`], restore);
     expect(git(['rev-parse', 'restored'], restore).stdout.trim()).toBe(tagged);
@@ -331,7 +331,7 @@ describe('end --execute with unpushed commits', () => {
     const mirror = mirrorPath(fixture.root, 'repo-a');
     expect(git(['--git-dir', mirror, 'rev-parse', '--verify', '--quiet', `refs/heads/${fixture.taskBranch}`], undefined, true).status).not.toBe(0);
 
-    const restore = path.join(await makeTempDir('chora-unpushed-restore-'), 'restore');
+    const restore = path.join(await makeTempDir('betty-unpushed-restore-'), 'restore');
     git(['clone', '--quiet', fixture.source, restore]);
     expect(git(['bundle', 'verify', bundle], restore, true).status).toBe(0);
     expect(git(['bundle', 'list-heads', bundle], restore).stdout.trim().split('\n').sort()).toEqual(
@@ -386,7 +386,7 @@ describe('end --execute with unpushed commits', () => {
     expect(ended.unpushedBundles).toEqual([{ repo: 'repo-a', bundle, refs: [`refs/heads/${fixture.taskBranch}`], commits: [ahead] }]);
     expectSchemaValid('end-result.schema.json', `end result with HEAD on ${label}`, { ok: true, command: 'end', data: ended });
 
-    const restore = path.join(await makeTempDir('chora-unpushed-refs-restore-'), 'restore');
+    const restore = path.join(await makeTempDir('betty-unpushed-refs-restore-'), 'restore');
     git(['clone', '--quiet', fixture.source, restore]);
     expect(git(['bundle', 'list-heads', bundle], restore).stdout.trim()).toBe(`${ahead} refs/heads/${fixture.taskBranch}`);
     git(['fetch', '--quiet', bundle, `refs/heads/${fixture.taskBranch}:refs/heads/restored`], restore);
@@ -397,7 +397,7 @@ describe('end --execute with unpushed commits', () => {
   it('appends one archive index line per ended task, carrying the workspace name', async () => {
     const fixture = await startWorktreeTask('unpushed-index-first');
     await endTask(fixture.root, fixture.taskRoot, true, { reclaim: 'sync' });
-    const sources = await makeTempDir('chora-unpushed-index-src-');
+    const sources = await makeTempDir('betty-unpushed-index-src-');
     await makeSourceRepo(sources, 'repo-b');
     await scanRepos(fixture.root, sources, true);
     const named = await startTask(fixture.root, 'unpushed-index-named', ['repo-b'], { workspaceName: 'Index Display Name' }, {
@@ -560,7 +560,7 @@ describe('end --execute final check after protected files were moved', () => {
     await expect(fs.readFile(path.join(fixture.repoPath, '.env.local'), 'utf8')).resolves.toBe('SECRET=1\n');
     await expect(fs.readFile(path.join(fixture.repoPath, 'notes', 'todo.md'), 'utf8')).resolves.toBe('original todo\n');
     await expect(fs.readFile(path.join(fixture.repoPath, 'notes', 'deep', 'more.md'), 'utf8')).resolves.toBe('original more\n');
-    expect(readdirSync(fixture.repoPath).filter((entry) => entry.includes('chora-restored'))).toEqual([]);
+    expect(readdirSync(fixture.repoPath).filter((entry) => entry.includes('betty-restored'))).toEqual([]);
     // Nothing was committed to the archive: no staging directory, no final archive directory, no index line.
     expect(await archiveEntries(fixture.root)).toEqual([]);
     await expect(fs.access(path.join(fixture.taskRoot, 'context', 'manifest.yaml'))).resolves.toBeUndefined();
@@ -594,12 +594,12 @@ describe('end --execute final check after protected files were moved', () => {
     });
     const restoredAside = error.details.restoredAside as string[];
     expect(restoredAside).toEqual([
-      expect.stringMatching(/^repo-a\/\.env\.local\.chora-restored-\d+$/),
-      expect.stringMatching(/^repo-a\/notes\.chora-restored-\d+$/)
+      expect.stringMatching(/^repo-a\/\.env\.local\.betty-restored-\d+$/),
+      expect.stringMatching(/^repo-a\/notes\.betty-restored-\d+$/)
     ]);
     const suffix = restoredAside[0].slice('repo-a/.env.local'.length);
     expect(restoredAside[1]).toBe(`repo-a/notes${suffix}`);
-    const stamp = Number(suffix.slice('.chora-restored-'.length));
+    const stamp = Number(suffix.slice('.betty-restored-'.length));
     expect(stamp).toBeGreaterThanOrEqual(before);
     expect(stamp).toBeLessThanOrEqual(after);
 

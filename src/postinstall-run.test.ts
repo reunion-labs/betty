@@ -6,7 +6,7 @@ import { makeTempDir } from './testing/index.js';
 
 // `runPostinstall` in this process, with the updater store and the Skill installer replaced by
 // recorders; the script that calls it is covered by postinstall.test.ts.
-const bundled = path.join(corePackageRoot(), 'skills', 'chora');
+const bundled = path.join(corePackageRoot(), 'skills', 'betty');
 let home: string;
 let claude: string;
 let log: ReturnType<typeof vi.spyOn>;
@@ -23,7 +23,7 @@ async function load(install: () => Promise<unknown>) {
 
 async function copyBundled(...targets: string[]): Promise<{ skill: string }> {
   for (const target of targets) await fs.cp(bundled, target, { recursive: true });
-  return { skill: 'chora' };
+  return { skill: 'betty' };
 }
 
 beforeEach(async () => {
@@ -32,7 +32,7 @@ beforeEach(async () => {
   vi.stubEnv('HOME', home);
   vi.stubEnv('USERPROFILE', home);
   vi.stubEnv('CLAUDE_CONFIG_DIR', claude);
-  vi.stubEnv('CHORA_SKIP_AUTO_SKILL_INSTALL', '');
+  vi.stubEnv('BETTY_SKIP_AUTO_SKILL_INSTALL', '');
   log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
   error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
   initialize.mockReset();
@@ -51,44 +51,44 @@ afterEach(async () => {
 
 describe('the global postinstall step', () => {
   it('installs the bundled Skill, verifies both targets and registers the installation', async () => {
-    const install = vi.fn(() => copyBundled(path.join(home, '.agents', 'skills', 'chora'), path.join(claude, 'skills', 'chora')));
+    const install = vi.fn(() => copyBundled(path.join(home, '.agents', 'skills', 'betty'), path.join(claude, 'skills', 'betty')));
     await expect((await load(install))()).resolves.toBe(0);
     expect(install).toHaveBeenCalledOnce();
     expect(initialize.mock.calls).toEqual([[]]);
-    expect(register.mock.calls).toEqual([['chora']]);
-    expect(log.mock.calls).toEqual([['[chora] Installed bundled chora skill for Codex, Cursor, and Claude Code.']]);
+    expect(register.mock.calls).toEqual([['betty']]);
+    expect(log.mock.calls).toEqual([['[betty] Installed bundled betty skill for Codex, Cursor, and Claude Code.']]);
     expect(error).not.toHaveBeenCalled();
   });
 
   it('looks for the Claude Code copy under ~/.claude when no config directory is set', async () => {
     vi.stubEnv('CLAUDE_CONFIG_DIR', '   ');
-    const install = vi.fn(() => copyBundled(path.join(home, '.agents', 'skills', 'chora'), path.join(home, '.claude', 'skills', 'chora')));
+    const install = vi.fn(() => copyBundled(path.join(home, '.agents', 'skills', 'betty'), path.join(home, '.claude', 'skills', 'betty')));
     await expect((await load(install))()).resolves.toBe(0);
   });
 
-  it.each(['1', 'true', ' TRUE '])('skips the Skill and only records a CLI-only installation for CHORA_SKIP_AUTO_SKILL_INSTALL=%j', async (value) => {
-    vi.stubEnv('CHORA_SKIP_AUTO_SKILL_INSTALL', value);
+  it.each(['1', 'true', ' TRUE '])('skips the Skill and only records a CLI-only installation for BETTY_SKIP_AUTO_SKILL_INSTALL=%j', async (value) => {
+    vi.stubEnv('BETTY_SKIP_AUTO_SKILL_INSTALL', value);
     const install = vi.fn();
     await expect((await load(install))()).resolves.toBe(0);
     expect(install).not.toHaveBeenCalled();
     expect(initialize.mock.calls).toEqual([[undefined, true]]);
     expect(register).not.toHaveBeenCalled();
-    expect(log.mock.calls).toEqual([['[chora] Skipped automatic bundled skill installation.']]);
+    expect(log.mock.calls).toEqual([['[betty] Skipped automatic bundled skill installation.']]);
   });
 
   it('fails when an installed file differs from or is missing in the package, naming each one', async () => {
-    const universal = path.join(home, '.agents', 'skills', 'chora');
+    const universal = path.join(home, '.agents', 'skills', 'betty');
     const install = vi.fn(async () => {
       await copyBundled(universal);
       await fs.writeFile(path.join(universal, 'SKILL.md'), '# stale\n');
-      return { skill: 'chora' };
+      return { skill: 'betty' };
     });
     await expect((await load(install))()).resolves.toBe(1);
     const messages = error.mock.calls.map((call) => String(call[0]));
     expect(messages[0]).toContain('installed skill does not match the bundled package files:');
     expect(messages[0]).toContain(path.join(universal, 'SKILL.md'));
-    expect(messages[0]).toContain(path.join(claude, 'skills', 'chora', 'SKILL.md'));
-    expect(messages.at(-1)).toContain('CHORA_SKIP_AUTO_SKILL_INSTALL=1');
+    expect(messages[0]).toContain(path.join(claude, 'skills', 'betty', 'SKILL.md'));
+    expect(messages.at(-1)).toContain('BETTY_SKIP_AUTO_SKILL_INSTALL=1');
     expect(register).not.toHaveBeenCalled();
   });
 
@@ -96,12 +96,12 @@ describe('the global postinstall step', () => {
     const hinted = Object.assign(new Error('synthetic install failure'), { hint: 'synthetic recovery hint' });
     await expect((await load(async () => { throw hinted; }))()).resolves.toBe(1);
     expect(error.mock.calls.map((call) => String(call[0])).slice(0, 2)).toEqual([
-      '[chora] Automatic bundled skill installation failed: synthetic install failure',
-      '[chora] synthetic recovery hint'
+      '[betty] Automatic bundled skill installation failed: synthetic install failure',
+      '[betty] synthetic recovery hint'
     ]);
     error.mockClear();
     await expect((await load(async () => { throw 'plain text'; }))()).resolves.toBe(1);
-    expect(String(error.mock.calls[0][0])).toBe('[chora] Automatic bundled skill installation failed: plain text');
+    expect(String(error.mock.calls[0][0])).toBe('[betty] Automatic bundled skill installation failed: plain text');
     expect(error).toHaveBeenCalledTimes(2);
     error.mockClear();
     await expect((await load(async () => { throw Object.assign(new Error('x'), { hint: 7 }); }))()).resolves.toBe(1);

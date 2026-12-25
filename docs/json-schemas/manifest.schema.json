@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ChoraManifest",
+  "title": "BettyManifest",
   "type": "object",
   "required": ["schema_version", "task", "defaults", "repos"],
   "properties": {
@@ -15,7 +15,7 @@
         "created_at": { "type": "string", "minLength": 1 },
         "personal_prompt": {
           "type": ["string", "null"],
-          "description": "Snapshot of the workspace personal prompt (.chora/personal-prompt.md) captured at task creation; null (or absent on older tasks) renders no AGENTS.md section and later prompt edits never update it."
+          "description": "Snapshot of the workspace personal prompt (.betty/personal-prompt.md) captured at task creation; null (or absent on older tasks) renders no AGENTS.md section and later prompt edits never update it."
         },
         "parent_id": {
           "type": "string",

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Chora pool prune result data",
+  "title": "Betty pool prune result data",
   "description": "`pool prune`: leftovers and unusable entries. Lists only unless --execute is given.",
   "type": "object",
   "additionalProperties": false,

@@ -11,11 +11,11 @@ const argvApp = { kind: 'argv-v1', executable: 'remote-client', platforms: ['lin
 const driverApp = { kind: 'exec-json-v1', executable: 'remote-driver', platforms: ['darwin', 'linux', 'win32'] };
 
 async function parse(config: unknown) {
-  const configDir = await makeTempDir('chora-remote-config-');
+  const configDir = await makeTempDir('betty-remote-config-');
   const configPath = path.join(configDir, 'launch.yaml');
   const raw = YAML.stringify(config);
   await fs.writeFile(configPath, raw);
-  const result = await readLaunchConfig({ platform: 'linux', homedir: '/home/test', env: { CHORA_CONFIG_HOME: configDir } });
+  const result = await readLaunchConfig({ platform: 'linux', homedir: '/home/test', env: { BETTY_CONFIG_HOME: configDir } });
   expect(await fs.readFile(configPath, 'utf8')).toBe(raw);
   return result.config;
 }
@@ -40,7 +40,7 @@ describe('launch schema v2 remote configuration', () => {
     const result = await parse({ schema_version: 2, ...local, remote_targets: { dev: target }, remote_apps: { client: argvApp, driver: driverApp } });
     expect(result).toMatchObject({
       schema_version: 2,
-      remote_targets: { dev: { ...target, executable: 'chora', connect_timeout_seconds: 10 } },
+      remote_targets: { dev: { ...target, executable: 'betty', connect_timeout_seconds: 10 } },
       remote_apps: { client: argvApp, driver: driverApp }
     });
   });

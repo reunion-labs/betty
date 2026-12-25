@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ChoraChildCreateCommandResult",
+  "title": "BettyChildCreateCommandResult",
   "description": "child create makes a one-level child task: each selected repo gets a new task branch at the exact commit checked out in the parent task, only the explicitly selected files of the parent context/ and Git-ignored repo files are copied, and the child manifest records the parent id. Nothing syncs afterwards. Dry-run is read-only and cannot discover unmaterialized Repo Hooks. Hook results follow start; no dependency readiness is inferred.",
   "type": "object",
   "required": ["ok", "command", "data"],

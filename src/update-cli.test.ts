@@ -27,7 +27,7 @@ describe('structured explicit update CLI contract', () => {
     async function cli(args: string[]) {
       const stdout: string[] = [], stderr: string[] = [];
       let exitCode = 0;
-      await runCli(['node', 'chora', '--json', '--no-auto-update', 'update', ...args], {
+      await runCli(['node', 'betty', '--json', '--no-auto-update', 'update', ...args], {
         stdout: (text) => stdout.push(text), stderr: (text) => stderr.push(text),
         setExitCode: (value) => { exitCode = value; }
       });
@@ -71,14 +71,14 @@ describe('pinned-generation launch and background worker entry', () => {
     const select = vi.spyOn(store, 'selectedRoot').mockImplementation(() => { throw new Error('selected runtime unavailable'); });
     const { launch } = await import('./launch.js');
     for (const subcommand of ['status', 'config', 'recover']) {
-      const argv = ['node', 'chora', '--root', '/task-root', '--json', 'update', subcommand];
+      const argv = ['node', 'betty', '--root', '/task-root', '--json', 'update', subcommand];
       await launch(argv);
       expect(runCli).toHaveBeenLastCalledWith(argv);
       expect(scheduleUpdate).toHaveBeenLastCalledWith(argv.slice(2), repoRoot);
     }
     expect(select).not.toHaveBeenCalled();
     for (const args of [['update'], ['update', 'apply'], ['update', 'check']]) {
-      await expect(launch(['node', 'chora', ...args])).rejects.toThrow('selected runtime unavailable');
+      await expect(launch(['node', 'betty', ...args])).rejects.toThrow('selected runtime unavailable');
     }
   });
 
@@ -88,16 +88,16 @@ describe('pinned-generation launch and background worker entry', () => {
     fs.writeFileSync(path.join(temporary, 'package.json'), '{"type":"module"}');
     const capture = path.join(temporary, 'calls.jsonl');
     fs.writeFileSync(path.join(temporary, 'dist/index.js'), `import fs from 'node:fs';
-export async function runCli(args) { fs.appendFileSync(${JSON.stringify(capture)}, JSON.stringify({ operation: 'run', args, root: process.env.CHORA_UPDATE_ROOT }) + '\\n'); }
+export async function runCli(args) { fs.appendFileSync(${JSON.stringify(capture)}, JSON.stringify({ operation: 'run', args, root: process.env.BETTY_UPDATE_ROOT }) + '\\n'); }
 `);
     fs.writeFileSync(path.join(temporary, 'dist/update.js'), `import fs from 'node:fs';
 export function scheduleUpdate(args, root) { fs.appendFileSync(${JSON.stringify(capture)}, JSON.stringify({ operation: 'schedule', args, root }) + '\\n'); }
 `);
-    vi.stubEnv('CHORA_UPDATE_ROOT', 'before-launch');
+    vi.stubEnv('BETTY_UPDATE_ROOT', 'before-launch');
     const store = await import('./update-store.js');
     const selector = vi.spyOn(store, 'selectedRoot').mockReturnValue(temporary);
     const { launch } = await import('./launch.js');
-    const argv = ['node', 'chora', '--json', 'status', 'update'];
+    const argv = ['node', 'betty', '--json', 'status', 'update'];
     await launch(argv);
     await launch();
     expect(selector).toHaveBeenCalledTimes(2);

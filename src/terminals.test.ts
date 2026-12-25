@@ -74,7 +74,7 @@ describe('terminal executable resolution', () => {
   });
 
   it('uses the default filesystem probe to detect launchable files and app bundles', async () => {
-    const dir = await makeTempDir('chora-probe-');
+    const dir = await makeTempDir('betty-probe-');
     const execFile = path.join(dir, 'runnable');
     const plainFile = path.join(dir, 'plain');
     const appDir = path.join(dir, 'Some.app');

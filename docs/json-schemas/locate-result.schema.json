@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "locate-result.schema.json",
-  "title": "ChoraLocateCommandResult",
+  "title": "BettyLocateCommandResult",
   "type": "object", "required": ["ok", "command", "data"],
   "properties": {
     "ok": { "const": true }, "command": { "const": "locate" },

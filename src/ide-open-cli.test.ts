@@ -34,7 +34,7 @@ async function cli(args: string[], env: NodeJS.ProcessEnv = {}): Promise<{ stdou
   const stderr: string[] = [];
   let exitCode = 0;
   try {
-    await runCli(['node', 'chora', ...args], {
+    await runCli(['node', 'betty', ...args], {
       stdout: (s) => stdout.push(s),
       stderr: (s) => stderr.push(s),
       setExitCode: (n) => {
@@ -88,7 +88,7 @@ async function assertSchema(value: unknown, expectedValid = true): Promise<void>
   expect(validate(value), JSON.stringify(validate.errors, null, 2)).toBe(expectedValid);
 }
 
-describe('chora open --ide CLI wiring', () => {
+describe('betty open --ide CLI wiring', () => {
   it.each([
     ['--target', 'dev'],
     ['--app', 'client'],
@@ -296,7 +296,7 @@ describe('open-result schema three-branch regression', () => {
     const localResult = await cli(
       ['--root', root, '--json', 'open', 'demo', '--dry-run', '--terminal', 'local-client'],
       noIpcEnv({
-        CHORA_CONFIG_HOME: configDir,
+        BETTY_CONFIG_HOME: configDir,
         PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ''}`
       })
     );
@@ -317,7 +317,7 @@ describe('open-result schema three-branch regression', () => {
         task: { id: 't1', slug: 'task-1', displayName: 'Task 1', remoteTaskRoot: '/remote/agent/tasks/task-1' },
         target: { id: 'dev', sshHost: 'dev-main', agentRoot: '/remote/agent' },
         app: { id: 'client', kind: 'argv-v1', executablePath: '/bin/remote-client' },
-        configPath: '/home/alice/.config/chora/launch.yaml',
+        configPath: '/home/alice/.config/betty/launch.yaml',
         dryRun: true,
         opened: false,
         pid: null,

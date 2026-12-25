@@ -1,4 +1,4 @@
-# Contributing to Chora
+# Contributing to Betty
 
 Thanks for helping. This guide covers setup, the quality gates and the rules every change follows.
 
@@ -9,7 +9,7 @@ Requirements: Node.js 22 and pnpm (through Corepack).
 ```bash
 corepack enable
 pnpm install
-pnpm dev --root /tmp/chora-root init --json   # run from source against a throwaway root
+pnpm dev --root /tmp/betty-root init --json   # run from source against a throwaway root
 ```
 
 Never point development or tests at your real agent root.
@@ -26,7 +26,7 @@ pnpm validate
 | --- | --- |
 | `typecheck` | `tsc --noEmit` |
 | `docs:check` | docs, JSON schemas, skill and package metadata agree with the code; also runs `name:check` |
-| `skill:check` | the bundled skill in `skills/chora/` is valid and its version matches `package.json` |
+| `skill:check` | the bundled skill in `skills/betty/` is valid and its version matches `package.json` |
 | `changelog:check` | `CHANGELOG.md` has a section for the `package.json` version |
 | `test` | Vitest suite (a local loop; `validate` does not run it separately) |
 | `test:coverage` | the Vitest suite with 100% statements, branches, functions and lines; the one test run of `validate` |
@@ -41,7 +41,7 @@ CI runs the same gate on Linux with Node 22, checks the packed file list, and sc
 - All subprocesses (Git and others) go through the command runner helpers. Do not call `child_process` directly.
 - Mutating lifecycle commands are idempotent or offer `--dry-run`.
 - Preserve compatibility by default: existing flags, JSON shapes, manifests, registries and generated files keep working. A breaking change needs an explicit maintainer decision, a CHANGELOG entry and a migration note.
-- A behaviour change updates, in the same pull request: `docs/cli-contract.md`, the JSON schema in `docs/json-schemas/` for any new or changed output shape, and the bundled skill in `skills/chora/`. Run `pnpm docs:check` and `pnpm skill:check`.
+- A behaviour change updates, in the same pull request: `docs/cli-contract.md`, the JSON schema in `docs/json-schemas/` for any new or changed output shape, and the bundled skill in `skills/betty/`. Run `pnpm docs:check` and `pnpm skill:check`.
 - Tests use temporary roots and a temporary `HOME` and config directory. They must not read or write real user data.
 - Coverage stays at 100%. Add a `c8 ignore` directive only for a defensive path that cannot be reached from a test, with an inline comment saying why and a justification in the pull request description. Prefer a real test.
 

@@ -35,10 +35,10 @@ let root = '';
 let source = '';
 
 beforeEach(async () => {
-  base = await makeTempDir('chora-pool-fill-schema-');
+  base = await makeTempDir('betty-pool-fill-schema-');
   root = path.join(base, 'root');
-  vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
-  vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
+  vi.stubEnv('BETTY_CONFIG_HOME', path.join(base, 'config'));
+  vi.stubEnv('BETTY_POOL_AUTOFILL', '0');
   await initRoot(root);
   source = path.join(base, 'sources', 'alpha');
   await fs.mkdir(source, { recursive: true });

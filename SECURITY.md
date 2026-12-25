@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Chora is pre-1.0. Security fixes are made on the latest released minor version only. Once 1.0 is released, this section will list the supported release lines.
+Betty is pre-1.0. Security fixes are made on the latest released minor version only. Once 1.0 is released, this section will list the supported release lines.
 
 | Version | Supported |
 | --- | --- |
@@ -17,7 +17,7 @@ Report it privately through GitHub Security Advisories: open the repository's **
 
 Include:
 
-- the affected version (`chora --version`) and platform;
+- the affected version (`betty --version`) and platform;
 - steps or a minimal repository that reproduces the problem;
 - the impact you expect, for example arbitrary command execution, path escape from a task root, or leakage of credentials into logs.
 
@@ -25,4 +25,4 @@ You can expect an acknowledgement within a few working days. Maintainers will wo
 
 ## Scope notes
 
-Chora runs Git and user-configured hooks, terminals and agents with your own privileges. It is not a sandbox. Reports that require an attacker who can already edit your user configuration, hook files or plugin list are generally out of scope; plugins are trusted code and load only when explicitly configured.
+Betty runs Git and user-configured hooks, terminals and agents with your own privileges. It is not a sandbox. Reports that require an attacker who can already edit your user configuration, hook files or plugin list are generally out of scope; plugins are trusted code and load only when explicitly configured.

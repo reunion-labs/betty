@@ -21,16 +21,16 @@ const LONG_NAME = 'Fix the login timeout when the session cookie expires during 
 const DASH_SLUG = slugify(LONG_NAME);
 
 async function emptyRoot(): Promise<string> {
-  const root = path.join(await makeTempDir('chora-start-name-'), 'root');
+  const root = path.join(await makeTempDir('betty-start-name-'), 'root');
   await initRoot(root);
   return root;
 }
 
 // A root with one registered worktree repo, `app`.
 async function rootWithRepo(): Promise<string> {
-  const base = await makeTempDir('chora-start-name-repo-');
+  const base = await makeTempDir('betty-start-name-repo-');
   const root = path.join(base, 'root');
-  vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
+  vi.stubEnv('BETTY_POOL_AUTOFILL', '0');
   await initRoot(root);
   const source = await makeSourceRepo(path.join(base, 'sources'), 'app');
   await writeRegistry(root, { repos: { app: { local_path: source, source_preference: 'local-first', base_ref: 'main', read_only: false } } });
@@ -272,7 +272,7 @@ describe('start that resumes a task through a name that is not its slug', () => 
     expect(validate({ ok: true, command: 'start', data }), JSON.stringify(validate.errors)).toBe(true);
   }
   // The command for a new task, with the selection of the resumed task.
-  const NEW_TASK = (selection: string) => `If you meant a new task, start one under a name whose slug differs, \`chora start <new-name>${selection} --json\` with that name in place of <new-name>: `;
+  const NEW_TASK = (selection: string) => `If you meant a new task, start one under a name whose slug differs, \`betty start <new-name>${selection} --json\` with that name in place of <new-name>: `;
   const SHARED = "the slug keeps only a-z, 0-9, '.', '_' and '-' of the lower-cased name and at most 80 characters, so names that differ only in other characters, in case or after the 80th character share a slug (a name with none of those characters and a character outside ASCII gets a slug from a hash of the whole name instead).";
 
   it('says which name was given, which task its slug resumed and how to get a new task, a dry run included, and changes nothing else', async () => {
@@ -327,7 +327,7 @@ describe('start that resumes a task through a name that is not its slug', () => 
     expect(resumed.resumedHint).toBe(`The name "fix login?" has the slug \`fix-login\`, the slug of the task this start resumed: ${path.basename(created.taskRoot)}, created at ${created.task.created_at}. ${NEW_TASK('')}${SHARED}`);
     expectStartResult(resumed);
     // A repository-free task gets the command without a selection, which creates a repository-free task.
-    const command = /`chora ([^`]+)`/.exec(resumed.resumedHint)![1]!.replace('<new-name>', 'fix-login-2').split(' ');
+    const command = /`betty ([^`]+)`/.exec(resumed.resumedHint)![1]!.replace('<new-name>', 'fix-login-2').split(' ');
     expect(command).toEqual(['start', 'fix-login-2', '--json']);
     const second = await runCli(command, { root });
     expect(JSON.parse(second.stdout).data).toMatchObject({ resumed: false, task: { slug: 'fix-login-2' }, repos: [] });
@@ -389,7 +389,7 @@ describe('start that resumes a task through a name that is not its slug', () => 
     expectStartResult(resumed.data);
     expect(await taskDirs(root)).toEqual([path.basename(created.taskRoot)]);
     // The command it prints, with a name in place of the placeholder, creates a new task with the same repos.
-    const command = /`chora ([^`]+)`/.exec(resumed.data.resumedHint)![1]!.replace('<new-name>', 'app-work-two').split(' ');
+    const command = /`betty ([^`]+)`/.exec(resumed.data.resumedHint)![1]!.replace('<new-name>', 'app-work-two').split(' ');
     expect(command).toEqual(['start', 'app-work-two', '--repo', 'app', '--json']);
     const second = await runCli([...command, '--no-refresh-local'], { root });
     expect(second.exitCode).toBe(0);

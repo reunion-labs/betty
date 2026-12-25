@@ -78,12 +78,12 @@ function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** `chora` -> `CHORA` (an env prefix without its trailing underscore). */
+/** `betty` -> `BETTY` (an env prefix without its trailing underscore). */
 function envWord(name) {
   return name.toUpperCase().replace(/[^A-Z0-9]/g, '_');
 }
 
-/** `chora` -> `Chora`. */
+/** `betty` -> `Betty`. */
 function titleCase(name) {
   return name
     .split(/[^A-Za-z0-9]+/)
@@ -92,7 +92,7 @@ function titleCase(name) {
     .join(' ');
 }
 
-/** `chora` -> `Chora`. */
+/** `betty` -> `Betty`. */
 function pascalCase(name) {
   return titleCase(name).replace(/ /g, '');
 }

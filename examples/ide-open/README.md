@@ -3,8 +3,8 @@
 Source-repository examples for the third `open` branch:
 
 ```bash
-chora open task-demo-20260924 --ide cursor --dry-run --json
-chora open task-demo-20260924 --ide cursor --json
+betty open task-demo-20260924 --ide cursor --dry-run --json
+betty open task-demo-20260924 --ide cursor --json
 ```
 
 Run on the remote Linux host, from the integrated terminal of a Cursor window

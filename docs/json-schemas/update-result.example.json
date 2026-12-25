@@ -13,13 +13,13 @@
     "bootstrapVersion": "0.1.0",
     "activeVersion": "0.1.1",
     "runningVersion": "0.1.0",
-    "runningRoot": "/opt/node/lib/node_modules/@reunion-labs/chora",
-    "executionRoot": "/opt/node/lib/node_modules/@reunion-labs/chora/.updates/generations/example/node_modules/@reunion-labs/chora",
+    "runningRoot": "/opt/node/lib/node_modules/@reunion-labs/betty",
+    "executionRoot": "/opt/node/lib/node_modules/@reunion-labs/betty/.updates/generations/example/node_modules/@reunion-labs/betty",
     "locked": false,
     "state": null,
     "installation": {
       "schemaVersion": 1,
-      "root": "/opt/node/lib/node_modules/@reunion-labs/chora",
+      "root": "/opt/node/lib/node_modules/@reunion-labs/betty",
       "prefix": "/opt/node",
       "home": "/home/example",
       "node": "/opt/node/bin/node",
@@ -27,14 +27,14 @@
       "cliOnly": true,
       "skills": [],
       "customSkills": [{
-        "name": "chora",
-        "target": "/home/example/.agents/skills/chora",
+        "name": "betty",
+        "target": "/home/example/.agents/skills/betty",
         "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }],
-      "source": { "resolved": "https://registry.example.test/chora-0.1.0.tgz", "integrity": "sha512-example" }
+      "source": { "resolved": "https://registry.example.test/betty-0.1.0.tgz", "integrity": "sha512-example" }
     },
-    "statePath": "/opt/node/lib/node_modules/@reunion-labs/chora/.updates/state.json",
-    "logPath": "/opt/node/lib/node_modules/@reunion-labs/chora/.updates/events.jsonl",
+    "statePath": "/opt/node/lib/node_modules/@reunion-labs/betty/.updates/state.json",
+    "logPath": "/opt/node/lib/node_modules/@reunion-labs/betty/.updates/events.jsonl",
     "policy": "same-major-stable",
     "requestedVersion": null
   }

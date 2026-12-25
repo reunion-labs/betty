@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ChoraDoctorResult",
+  "title": "BettyDoctorResult",
   "description": "Doctor reports workspace/Git health and repairability. Operational health does not assert Hook success or dependency readiness; inspect durable Hook runs with hooks status. Under the global --brief the result says brief: true, keeps only the checks that did not pass (summary still counts every check), gives personalPromptChars in its task block instead of personal_prompt, and has no before and after; the same shape is the error details of a failing doctor under --brief.",
   "$defs": {
     "check": {

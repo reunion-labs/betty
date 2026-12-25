@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ChoraRunIndexEntry",
+  "title": "BettyRunIndexEntry",
   "description": "One line of <task>/context/runs/index.jsonl, appended each time a task-scoped command that changes the task writes its command log. Lines are in write order; read-only commands and --log-dir destinations add no line.",
   "type": "object",
   "required": ["loggedAt", "command", "ok", "error", "dir"],
@@ -33,7 +33,7 @@
     "dir": {
       "type": "string",
       "minLength": 1,
-      "description": "Run directory name relative to context/runs/, for example chora-start-1790000000000. It holds command-result.json."
+      "description": "Run directory name relative to context/runs/, for example betty-start-1790000000000. It holds command-result.json."
     },
     "durationMs": {
       "type": "integer",

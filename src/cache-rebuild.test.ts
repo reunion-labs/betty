@@ -23,11 +23,11 @@ let root = '';
 let sources = '';
 
 beforeEach(async () => {
-  base = await makeTempDir('chora-cache-rebuild-');
+  base = await makeTempDir('betty-cache-rebuild-');
   root = path.join(base, 'root');
   sources = path.join(base, 'sources');
-  vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
-  vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
+  vi.stubEnv('BETTY_CONFIG_HOME', path.join(base, 'config'));
+  vi.stubEnv('BETTY_POOL_AUTOFILL', '0');
 });
 
 afterEach(() => {
@@ -66,7 +66,7 @@ describe('cache rebuild refuses a mirror that is still in use', () => {
         await expect(rebuildCache(spelling, 'repo-a', entry, execute)).rejects.toMatchObject({
           code: 'VALIDATION_ERROR',
           message: 'Mirror is still referenced by active tasks: repo-a',
-          hint: 'End the tasks in details.activeTasks first (`chora cache inspect --json` lists them).',
+          hint: 'End the tasks in details.activeTasks first (`betty cache inspect --json` lists them).',
           details: { activeTasks: [path.join(spelling, 'tasks', path.basename(taskRoot))] }
         });
       }
@@ -94,7 +94,7 @@ describe('cache rebuild refuses a mirror that is still in use', () => {
       // Repairing is the one fix: a task moved out of tasks/ to get past the refusal keeps worktrees on this mirror
       // that the rebuild no longer sees, and their unpushed commits go with the mirror.
       expect(refusal?.hint).toMatch(/^Repair the manifest/);
-      expect(refusal?.hint).toContain('(`chora status <task> --json` and `chora doctor <task> --json` name the error)');
+      expect(refusal?.hint).toContain('(`betty status <task> --json` and `betty doctor <task> --json` name the error)');
       expect(refusal?.hint).not.toMatch(/move/i);
     }
     expect(await exists(mirrorHead(root))).toBe(true);
@@ -154,7 +154,7 @@ describe('cache rebuild refuses a mirror that is still in use', () => {
         await expect(rebuildCache(root, 'repo-a', entry, execute)).rejects.toMatchObject({
           code: 'VALIDATION_ERROR',
           message: 'Mirror is still needed by restore points of removed repositories: repo-a',
-          hint: expect.stringContaining('(`chora restore-repo <task> --repo repo-a --json`)'),
+          hint: expect.stringContaining('(`betty restore-repo <task> --repo repo-a --json`)'),
           details: { activeTasks: [], unreadableTasks: [], worktrees: [], restorePoints: [{ taskRoot, repo: 'repo-a', id: point.id, state }] }
         });
       }

@@ -105,7 +105,7 @@ describe('slugify', () => {
 
 describe('start with a name that has nothing ASCII left', () => {
   async function emptyRoot(): Promise<string> {
-    const root = await makeTempDir('chora-slug-root-');
+    const root = await makeTempDir('betty-slug-root-');
     await initRoot(root);
     return root;
   }
@@ -147,7 +147,7 @@ describe('start with a name that has nothing ASCII left', () => {
 describe('start and child create with a name whose slug used to be refused or shared', () => {
   // A root with one registered worktree repo, `alpha`, whose source has one commit.
   async function rootWithRepo(): Promise<string> {
-    const base = await makeTempDir('chora-slug-repo-');
+    const base = await makeTempDir('betty-slug-repo-');
     const source = path.join(base, 'sources', 'alpha');
     await fs.mkdir(source, { recursive: true });
     await fs.writeFile(path.join(source, 'README.md'), 'alpha\n');
@@ -161,7 +161,7 @@ describe('start and child create with a name whose slug used to be refused or sh
   }
 
   it('resumes a repository-free task whose name ends in dots, which used to fail with CONFIG_ERROR on resume', async () => {
-    const root = await makeTempDir('chora-slug-root-');
+    const root = await makeTempDir('betty-slug-root-');
     await initRoot(root);
     const created = await startTask(root, 'Fix: login...', [], {});
     expect(created).toMatchObject({ resumed: false, task: { slug: 'fix-login' } });
@@ -202,7 +202,7 @@ describe('start and child create with a name whose slug used to be refused or sh
 
 describe('a slug with two dots in a row, which Git refuses in a branch name', () => {
   async function rootWithRepo(): Promise<string> {
-    const base = await makeTempDir('chora-slug-dots-');
+    const base = await makeTempDir('betty-slug-dots-');
     const source = path.join(base, 'sources', 'alpha');
     await fs.mkdir(source, { recursive: true });
     await fs.writeFile(path.join(source, 'README.md'), 'alpha\n');

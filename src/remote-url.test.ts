@@ -16,7 +16,7 @@ function globalRule(key: string, value: string): void {
 }
 
 beforeEach(async () => {
-  base = await makeTempDir('chora-remote-url-');
+  base = await makeTempDir('betty-remote-url-');
   globalConfig = path.join(base, 'user.gitconfig');
   await fs.writeFile(globalConfig, '');
   vi.stubEnv('GIT_CONFIG_GLOBAL', globalConfig);

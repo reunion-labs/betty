@@ -14,15 +14,15 @@ let manifest: Manifest;
 let taskRoot: string;
 const hook = { id: 'one', events: ['workspace.create.after'], enabled: true, script: 'scripts/run.sh', interpreter: '/bin/sh' };
 async function config(hooks: unknown[] = [hook], extra: Record<string, unknown> = {}) {
-  await fs.writeFile(path.join(repoRoot, '.chora/hooks.json'), JSON.stringify({ schema_version: 1, hooks, ...extra }));
+  await fs.writeFile(path.join(repoRoot, '.betty/hooks.json'), JSON.stringify({ schema_version: 1, hooks, ...extra }));
 }
 beforeEach(async () => {
-  base = await makeTempDir('chora-hook-config-');
+  base = await makeTempDir('betty-hook-config-');
   root = path.join(base, 'root'); taskRoot = path.join(base, 'task'); repoRoot = path.join(taskRoot, 'repos', 'one'); configHome = path.join(base, 'config');
-  await fs.mkdir(path.join(repoRoot, '.chora'), { recursive: true });
+  await fs.mkdir(path.join(repoRoot, '.betty'), { recursive: true });
   await fs.mkdir(path.join(repoRoot, 'scripts')); await fs.mkdir(configHome);
   await fs.writeFile(path.join(repoRoot, 'scripts/run.sh'), 'echo fixture');
-  vi.stubEnv('CHORA_CONFIG_HOME', configHome);
+  vi.stubEnv('BETTY_CONFIG_HOME', configHome);
   manifest = { schema_version: 3, task: { id: 'abc', slug: 'fixture', workspace_name: null, created_at: '2026-09-12T00:00:00Z' }, defaults: { freshness_window_seconds: 300 },
     repos: { one: { source: { canonical: 'local:one', value: repoRoot, type: 'local_path', preference: 'local-first', git_url: null, local_path: repoRoot }, cache: path.join(base, 'mirror'),
       path: 'repos/one', base_ref: 'main', base_ref_resolved_sha: null, task_branch: 'task/test', read_only: false, runtime: { checkout: { type: 'full' }, materialization: { type: 'worktree' } }, fetch: { last_at: null, last_status: 'unfetched' } } } };
@@ -81,7 +81,7 @@ describe('strict two-scope Hook configuration', () => {
     expect((await readHookConfig(repoRoot, 'repo'))!.digest).not.toBe(first.digest);
     await config([{ ...hook, resources: ['scripts'] }]);
     await expect(readHookConfig(repoRoot, 'repo')).rejects.toMatchObject({ code: 'CONFIG_ERROR', message: expect.stringContaining('regular files'),
-      details: { path: path.join(repoRoot, 'scripts'), configPath: path.join(repoRoot, '.chora/hooks.json'), hookId: 'one' } });
+      details: { path: path.join(repoRoot, 'scripts'), configPath: path.join(repoRoot, '.betty/hooks.json'), hookId: 'one' } });
     await config([{ ...hook, resources: ['missing.txt'] }]);
     await expect(readHookConfig(repoRoot, 'repo')).rejects.toMatchObject({ code: 'ENOENT' });
   });
@@ -90,8 +90,8 @@ describe('strict two-scope Hook configuration', () => {
     await config();
     const linkedRepo = path.join(base, 'linked'); await fs.symlink(repoRoot, linkedRepo);
     await expect(readHookConfig(linkedRepo, 'repo')).rejects.toMatchObject({ code: 'CONFIG_ERROR', message: expect.stringContaining('real directory'),
-      details: { base: linkedRepo, configPath: path.join(linkedRepo, '.chora/hooks.json') } });
-    const cfg = path.join(repoRoot, '.chora/hooks.json'); await fs.rename(cfg, path.join(base, 'config.json')); await fs.symlink(path.join(base, 'config.json'), cfg);
+      details: { base: linkedRepo, configPath: path.join(linkedRepo, '.betty/hooks.json') } });
+    const cfg = path.join(repoRoot, '.betty/hooks.json'); await fs.rename(cfg, path.join(base, 'config.json')); await fs.symlink(path.join(base, 'config.json'), cfg);
     // The configuration file itself names no Hook; a script or resource names the Hook that declares it.
     const symlinked = (file: string, hookId?: string) => ({ code: 'CONFIG_ERROR', message: expect.stringContaining('symlinks'), details: { path: file, configPath: cfg, ...(hookId ? { hookId } : {}) } });
     await expect(readHookConfig(repoRoot, 'repo')).rejects.toMatchObject(symlinked(cfg));
@@ -106,16 +106,16 @@ describe('strict two-scope Hook configuration', () => {
   });
 
   it('does not treat read errors as missing configuration and refuses missing interpreters only for executable plans', async () => {
-    await config([{ ...hook, enabled: false, interpreter: 'chora-fixture-missing-interpreter' }]);
+    await config([{ ...hook, enabled: false, interpreter: 'betty-fixture-missing-interpreter' }]);
     expect((await planHooks(root, taskRoot, manifest, 'workspace.create.after'))[0]).toMatchObject({ reason: 'disabled', interpreterPath: null });
-    await config([{ ...hook, interpreter: 'chora-fixture-missing-interpreter' }]);
+    await config([{ ...hook, interpreter: 'betty-fixture-missing-interpreter' }]);
     await expect(planHooks(root, taskRoot, manifest, 'workspace.create.after')).rejects.toThrow('interpreter is unavailable');
     await writeRegistry(root, { repos: { one: { local_path: repoRoot, source_preference: 'local-first', read_only: false, hooks: false } } });
     expect(await planHooks(root, taskRoot, manifest, 'workspace.create.after')).toEqual([]);
     await writeRegistry(root, { repos: {} });
     await config([{ ...hook, interpreter: './tool' }]);
     await expect(planHooks(root, taskRoot, manifest, 'workspace.create.after')).rejects.toMatchObject({ code: 'CONFIG_ERROR', message: expect.stringContaining('PATH name or absolute'),
-      details: { configPath: path.join(repoRoot, '.chora/hooks.json'), hookId: 'one', interpreter: './tool' } });
+      details: { configPath: path.join(repoRoot, '.betty/hooks.json'), hookId: 'one', interpreter: './tool' } });
     const stat = vi.spyOn(fs, 'lstat').mockRejectedValueOnce(Object.assign(new Error('permission denied'), { code: 'EACCES' }));
     await expect(readHookConfig(repoRoot, 'repo')).rejects.toThrow('permission denied'); stat.mockRestore();
   });

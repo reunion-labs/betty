@@ -7,7 +7,7 @@ import { writeRegistry } from './registry.js';
 import { makeTempDir } from './testing/index.js';
 
 async function makeRootWithRepos(): Promise<string> {
-  const root = await makeTempDir('chora-business-root-');
+  const root = await makeTempDir('betty-business-root-');
   await initRoot(root);
   await writeRegistry(root, {
     repos: {

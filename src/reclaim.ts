@@ -155,7 +155,7 @@ function skippedHint(skipped: GcSkipped[]): string {
 
 // Synchronously remove the leftover `*.terminating-*` sentinels under tasks/ and archive/, except the archive staging
 // directories the classification leaves (`skipped`, with a `hint` when there is any). This is the safety net that
-// reclaims sentinels left by interrupted background reclaims or crashes mid-teardown, and the worker behind `chora
+// reclaims sentinels left by interrupted background reclaims or crashes mid-teardown, and the worker behind `betty
 // gc`. It is idempotent: a second run over an already-clean root reaps nothing.
 export async function reapTerminating(root: string, options: GcOptions = {}): Promise<{ reaped: string[]; skipped: GcSkipped[]; hint?: string }> {
   const reaped: string[] = [];

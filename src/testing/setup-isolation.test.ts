@@ -12,9 +12,9 @@ describe('test isolation', () => {
   });
 
   it('runs without proxy variables, injected Git config or product variables other than the temporary config home', () => {
-    const left = Object.keys(process.env).filter((name) => /^(?:NODE_USE_ENV_PROXY|(?:HTTPS?|ALL)_PROXY|(?:https?|all)_proxy|GIT_CONFIG_(?:PARAMETERS|COUNT|KEY_\d+|VALUE_\d+)|CHORA_.*)$/.test(name));
-    expect(left).toEqual(['CHORA_CONFIG_HOME']);
-    expect(process.env.CHORA_CONFIG_HOME).toBe(process.env.XDG_CONFIG_HOME);
+    const left = Object.keys(process.env).filter((name) => /^(?:NODE_USE_ENV_PROXY|(?:HTTPS?|ALL)_PROXY|(?:https?|all)_proxy|GIT_CONFIG_(?:PARAMETERS|COUNT|KEY_\d+|VALUE_\d+)|BETTY_.*)$/.test(name));
+    expect(left).toEqual(['BETTY_CONFIG_HOME']);
+    expect(process.env.BETTY_CONFIG_HOME).toBe(process.env.XDG_CONFIG_HOME);
     expect([process.env.NO_PROXY, process.env.no_proxy]).toEqual(['*', '*']);
   });
 });

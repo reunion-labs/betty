@@ -157,7 +157,7 @@ async function snapshot(root: string): Promise<Record<string, string>> {
 beforeEach(() => resetDistribution());
 afterEach(async () => {
   resetDistribution();
-  delete process.env.CHORA_ROOT;
+  delete process.env.BETTY_ROOT;
   for (const directory of temporaries.splice(0)) await fs.rm(directory, { recursive: true, force: true });
 });
 
@@ -172,8 +172,8 @@ describe('the command table', () => {
 });
 
 describe.each([
-  ['the core identity', undefined, 'other', 'chora'],
-  ['a profile identity', OTHER, 'chora', 'other']
+  ['the core identity', undefined, 'other', 'betty'],
+  ['a profile identity', OTHER, 'betty', 'other']
 ])('%s against a root of the other product', (_label, identity, foreignSlug, ownSlug) => {
   const invocations = [
     ...Object.entries(ROOT_COMMANDS).map(([name, args]) => [name, [...name.split(' '), ...args]] as const),
@@ -205,7 +205,7 @@ describe.each([
     if (identity) setDistribution({ identity });
     const root = await productRoot(foreignSlug);
     const before = await snapshot(root);
-    process.env.CHORA_ROOT = root;
+    process.env.BETTY_ROOT = root;
     process.env.OTHER_ROOT = root;
     try {
       const result = await runCli(['--json', 'hooks', 'prune', '--older-than', '0', '--execute'], { name: ownSlug });

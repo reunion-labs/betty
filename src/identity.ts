@@ -20,9 +20,9 @@ export interface ProductIdentity {
 }
 
 export const DEFAULT_IDENTITY: ProductIdentity = {
-  name: 'chora',
-  displayName: 'Chora',
-  packageName: '@reunion-labs/chora',
+  name: 'betty',
+  displayName: 'Betty',
+  packageName: '@reunion-labs/betty',
   legacyNames: []
 };
 
@@ -42,7 +42,7 @@ export function identityDefaultRoot(identity: ProductIdentity): string {
   return identity.defaultRoot ?? `~/${identity.name}`;
 }
 
-/** `chora` -> `CHORA_`. */
+/** `betty` -> `BETTY_`. */
 export function envPrefix(name: string): string {
   return `${name.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_`;
 }

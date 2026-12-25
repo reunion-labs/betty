@@ -12,7 +12,7 @@ async function runCli(args: string[]): Promise<{ stdout: string[]; stderr: strin
   const stdout: string[] = [];
   const stderr: string[] = [];
   let exitCode = 0;
-  await runCliEntrypoint(['node', 'chora', '--no-auto-update', ...args], {
+  await runCliEntrypoint(['node', 'betty', '--no-auto-update', ...args], {
     stdout: (value) => stdout.push(value),
     stderr: (value) => stderr.push(value),
     stdin: Readable.from(['']),
@@ -28,30 +28,30 @@ afterEach(() => {
 
 describe('usage errors', () => {
   it.each([
-    [['ls', '--bogus'], 'ls', "unknown option '--bogus'", 'commander.unknownOption', 'chora ls --help'],
-    [['end', 'demo', '--dryrun'], 'end', "unknown option '--dryrun'\n(Did you mean --dry-run?)", 'commander.unknownOption', 'chora end --help'],
-    [['--bogus'], 'chora', "unknown option '--bogus'", 'commander.unknownOption', 'chora --help'],
-    [['frobnicate'], 'chora', "unknown command 'frobnicate'", 'commander.unknownCommand', 'chora --help'],
-    [['hooks', 'complete', 'x'], 'hooks', "unknown command 'complete'", 'commander.unknownCommand', 'chora hooks --help'],
-    [['status'], 'status', "missing required argument 'task'", 'commander.missingArgument', 'chora status --help'],
-    [['child', 'create', 'parent'], 'child create', "missing required argument 'slug'", 'commander.missingArgument', 'chora child create --help'],
-    [['hooks', 'wait', 'run', '--timeout'], 'hooks wait', "option '--timeout <seconds>' argument missing", 'commander.optionMissingArgument', 'chora hooks wait --help'],
-    [['status', 'demo', '--root'], 'chora', "option '--root <path>' argument missing", 'commander.optionMissingArgument', 'chora --help'],
-    [['hooks', 'plan', 'demo'], 'hooks plan', "required option '--event <event>' not specified", 'commander.missingMandatoryOptionValue', 'chora hooks plan --help'],
+    [['ls', '--bogus'], 'ls', "unknown option '--bogus'", 'commander.unknownOption', 'betty ls --help'],
+    [['end', 'demo', '--dryrun'], 'end', "unknown option '--dryrun'\n(Did you mean --dry-run?)", 'commander.unknownOption', 'betty end --help'],
+    [['--bogus'], 'betty', "unknown option '--bogus'", 'commander.unknownOption', 'betty --help'],
+    [['frobnicate'], 'betty', "unknown command 'frobnicate'", 'commander.unknownCommand', 'betty --help'],
+    [['hooks', 'complete', 'x'], 'hooks', "unknown command 'complete'", 'commander.unknownCommand', 'betty hooks --help'],
+    [['status'], 'status', "missing required argument 'task'", 'commander.missingArgument', 'betty status --help'],
+    [['child', 'create', 'parent'], 'child create', "missing required argument 'slug'", 'commander.missingArgument', 'betty child create --help'],
+    [['hooks', 'wait', 'run', '--timeout'], 'hooks wait', "option '--timeout <seconds>' argument missing", 'commander.optionMissingArgument', 'betty hooks wait --help'],
+    [['status', 'demo', '--root'], 'betty', "option '--root <path>' argument missing", 'commander.optionMissingArgument', 'betty --help'],
+    [['hooks', 'plan', 'demo'], 'hooks plan', "required option '--event <event>' not specified", 'commander.missingMandatoryOptionValue', 'betty hooks plan --help'],
     // An excess positional argument: `start fix-login api-service` (no --repo) used to create a repository-free task.
-    [['start', 'fix-login', 'api-service'], 'start', "too many arguments for 'start'. Expected 1 argument but got 2.", 'commander.excessArguments', 'chora start --help'],
-    [['end', 'demo', 'execute'], 'end', "too many arguments for 'end'. Expected 1 argument but got 2.", 'commander.excessArguments', 'chora end --help'],
-    [['ls', 'demo'], 'ls', "too many arguments for 'ls'. Expected 0 arguments but got 1.", 'commander.excessArguments', 'chora ls --help'],
-    [['config', 'set', 'checkout-workers', '4', '8'], 'config set', "too many arguments for 'set'. Expected 2 arguments but got 3.", 'commander.excessArguments', 'chora config set --help'],
-    [['hooks', 'status', 'run-a', 'run-b'], 'hooks status', "too many arguments for 'status'. Expected 1 argument but got 2.", 'commander.excessArguments', 'chora hooks status --help'],
+    [['start', 'fix-login', 'api-service'], 'start', "too many arguments for 'start'. Expected 1 argument but got 2.", 'commander.excessArguments', 'betty start --help'],
+    [['end', 'demo', 'execute'], 'end', "too many arguments for 'end'. Expected 1 argument but got 2.", 'commander.excessArguments', 'betty end --help'],
+    [['ls', 'demo'], 'ls', "too many arguments for 'ls'. Expected 0 arguments but got 1.", 'commander.excessArguments', 'betty ls --help'],
+    [['config', 'set', 'checkout-workers', '4', '8'], 'config set', "too many arguments for 'set'. Expected 2 arguments but got 3.", 'commander.excessArguments', 'betty config set --help'],
+    [['hooks', 'status', 'run-a', 'run-b'], 'hooks status', "too many arguments for 'status'. Expected 1 argument but got 2.", 'commander.excessArguments', 'betty hooks status --help'],
     // An operand after `--` counts, and so does one more than a command with two arguments takes.
-    [['status', '--', 'demo', 'extra'], 'status', "too many arguments for 'status'. Expected 1 argument but got 2.", 'commander.excessArguments', 'chora status --help'],
-    [['child', 'create', 'parent', 'kid', 'extra'], 'child create', "too many arguments for 'create'. Expected 2 arguments but got 3.", 'commander.excessArguments', 'chora child create --help'],
+    [['status', '--', 'demo', 'extra'], 'status', "too many arguments for 'status'. Expected 1 argument but got 2.", 'commander.excessArguments', 'betty status --help'],
+    [['child', 'create', 'parent', 'kid', 'extra'], 'child create', "too many arguments for 'create'. Expected 2 arguments but got 3.", 'commander.excessArguments', 'betty child create --help'],
     // `add-repo <task> api` (without --repo) used to fail with a misleading CONFIG_ERROR, `doctor <task> repair` ran a plain doctor.
-    [['add-repo', 'demo', 'api'], 'add-repo', "too many arguments for 'add-repo'. Expected 1 argument but got 2.", 'commander.excessArguments', 'chora add-repo --help'],
-    [['doctor', 'demo', 'repair'], 'doctor', "too many arguments for 'doctor'. Expected 1 argument but got 2.", 'commander.excessArguments', 'chora doctor --help']
+    [['add-repo', 'demo', 'api'], 'add-repo', "too many arguments for 'add-repo'. Expected 1 argument but got 2.", 'commander.excessArguments', 'betty add-repo --help'],
+    [['doctor', 'demo', 'repair'], 'doctor', "too many arguments for 'doctor'. Expected 1 argument but got 2.", 'commander.excessArguments', 'betty doctor --help']
   ])('reports %j under --json as one VALIDATION_ERROR envelope on stderr, exit 1', async (args, command, message, commanderCode, help) => {
-    const root = await makeTempDir('chora-usage-');
+    const root = await makeTempDir('betty-usage-');
     // --json goes first: `--root` at the end has no value in one case.
     const result = await runCli(['--json', '--root', root, ...args]);
     expect(result.exitCode).toBe(1);
@@ -67,7 +67,7 @@ describe('usage errors', () => {
   });
 
   it('keeps the text of Commander without --json, through the runtime, exit 1', async () => {
-    const root = await makeTempDir('chora-usage-');
+    const root = await makeTempDir('betty-usage-');
     expect(await runCli(['--root', root, 'status'])).toEqual({ stdout: [], stderr: ["error: missing required argument 'task'"], exitCode: 1 });
     expect(await runCli(['--root', root, 'end', 'demo', '--dryrun'])).toEqual({
       stdout: [], stderr: ["error: unknown option '--dryrun'\n(Did you mean --dry-run?)"], exitCode: 1
@@ -83,7 +83,7 @@ describe('usage errors', () => {
   });
 
   it('leaves variadic and optional arguments, operands after `--` and the removed deps commands as they were', async () => {
-    const root = await makeTempDir('chora-usage-');
+    const root = await makeTempDir('betty-usage-');
     const notUsageError = async (args: string[]) => {
       const result = await runCli(['--root', root, '--json', ...args]);
       const envelope = JSON.parse([...result.stdout, ...result.stderr].join('\n')) as { error?: { details?: { commanderCode?: string } } };
@@ -104,14 +104,14 @@ describe('usage errors', () => {
   });
 
   it('takes --json from anywhere before `--`, as every command does', async () => {
-    const root = await makeTempDir('chora-usage-');
+    const root = await makeTempDir('betty-usage-');
     const result = await runCli(['--root', root, 'ls', '--bogus', '--json']);
     expect(JSON.parse(result.stderr.join('\n'))).toMatchObject({ command: 'ls', error: { details: { commanderCode: 'commander.unknownOption' } } });
   });
 
   it('writes the envelope to an explicit --log-dir, and nothing into the root', async () => {
-    const root = await makeTempDir('chora-usage-');
-    const logDir = path.join(await makeTempDir('chora-usage-log-'), 'logs');
+    const root = await makeTempDir('betty-usage-');
+    const logDir = path.join(await makeTempDir('betty-usage-log-'), 'logs');
     const result = await runCli(['--root', root, '--log-dir', logDir, 'hooks', 'plan', 'demo']);
     expect(result.stderr).toEqual(["error: required option '--event <event>' not specified"]);
     const logged = JSON.parse(await fs.readFile(path.join(logDir, 'command-result.json'), 'utf8'));
@@ -121,7 +121,7 @@ describe('usage errors', () => {
       error: {
         code: 'VALIDATION_ERROR',
         message: "required option '--event <event>' not specified",
-        hint: 'Run `chora hooks plan --help` for usage.',
+        hint: 'Run `betty hooks plan --help` for usage.',
         details: { commanderCode: 'commander.missingMandatoryOptionValue' }
       },
       loggedAt: expect.any(String),
@@ -134,7 +134,7 @@ describe('usage errors', () => {
   });
 
   it('stays a usage error while a plugin failed to load: Commander parses before the plugin gate', async () => {
-    const root = await makeTempDir('chora-usage-');
+    const root = await makeTempDir('betty-usage-');
     await fs.mkdir(path.dirname(pluginsConfigPath(root)), { recursive: true });
     await fs.writeFile(pluginsConfigPath(root), YAML.stringify({ schema_version: 1, plugins: [{ module: path.join(root, 'missing.mjs') }] }));
     const usage = await runCli(['--root', root, '--json', 'status']);
@@ -150,7 +150,7 @@ describe('usage errors', () => {
       expect(JSON.parse(excess.stderr.join('\n'))).toEqual({
         ok: false,
         command: 'ls',
-        error: { code: 'VALIDATION_ERROR', message: "too many arguments for 'ls'. Expected 0 arguments but got 1.", hint: 'Run `chora ls --help` for usage.', details: { commanderCode: 'commander.excessArguments' } }
+        error: { code: 'VALIDATION_ERROR', message: "too many arguments for 'ls'. Expected 0 arguments but got 1.", hint: 'Run `betty ls --help` for usage.', details: { commanderCode: 'commander.excessArguments' } }
       });
     }
   });
@@ -159,10 +159,10 @@ describe('usage errors', () => {
     const exit = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => { throw new Error(`exit ${code}`); }) as never);
     const written = vi.spyOn(process.stderr, 'write').mockImplementation((() => true) as never);
     vi.spyOn(process.stdout, 'write').mockImplementation((() => true) as never);
-    const root = await makeTempDir('chora-usage-');
+    const root = await makeTempDir('betty-usage-');
     // A group without a subcommand prints its help to stderr and exits 1.
     await expect(runCli(['--root', root, '--json', 'hooks'])).rejects.toThrow('exit 1');
-    expect(written.mock.calls.map(([chunk]) => String(chunk)).join('')).toContain('Usage: chora hooks');
+    expect(written.mock.calls.map(([chunk]) => String(chunk)).join('')).toContain('Usage: betty hooks');
     await expect(runCli(['--root', root, '--json', 'hooks', '--help'])).rejects.toThrow('exit 0');
     await expect(runCli(['--root', root, '--json', '--version'])).rejects.toThrow('exit 0');
     expect(exit.mock.calls).toEqual([[1], [0], [0]]);
@@ -171,7 +171,7 @@ describe('usage errors', () => {
   it('rejects the parse of a program built with createProgram instead of ending the process', async () => {
     const stderr: string[] = [];
     const program = createProgram({ stdout: () => undefined, stderr: (value) => stderr.push(value), setExitCode: () => undefined });
-    const parsed = program.parseAsync(['node', 'chora', 'status'], { from: 'node' });
+    const parsed = program.parseAsync(['node', 'betty', 'status'], { from: 'node' });
     await expect(parsed).rejects.toBeInstanceOf(UsageError);
     await expect(parsed).rejects.toMatchObject({ code: 'VALIDATION_ERROR', exitCode: 1, command: 'status', details: { commanderCode: 'commander.missingArgument' } });
     expect(stderr).toEqual(["error: missing required argument 'task'"]);

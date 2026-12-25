@@ -26,8 +26,8 @@ function runSkillCheck(dir: string): ReturnType<typeof spawnSync> {
 }
 
 describe('skill validation script', () => {
-  it('accepts the bundled chora skill shape', async () => {
-    const result = runSkillCheck(path.join(repoRoot, 'skills', 'chora'));
+  it('accepts the bundled betty skill shape', async () => {
+    const result = runSkillCheck(path.join(repoRoot, 'skills', 'betty'));
 
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('skill:check passed');

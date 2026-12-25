@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ChoraConfigCommandResult",
+  "title": "BettyConfigCommandResult",
   "description": "Root config describes workspace materialization and checkout only (repo backend, checkout worker count). Lifecycle Hook declarations belong to versioned Repo or user-global hooks.json files; there is no root Hook override.",
   "type": "object",
   "required": ["ok", "command", "data"],

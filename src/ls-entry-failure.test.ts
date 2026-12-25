@@ -28,7 +28,7 @@ vi.mock('./manifest.js', async (importOriginal) => {
 let root = '';
 
 beforeEach(async () => {
-  root = await makeTempDir('chora-ls-entry-');
+  root = await makeTempDir('betty-ls-entry-');
   await initRoot(root);
 });
 

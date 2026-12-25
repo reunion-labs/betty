@@ -22,7 +22,7 @@ async function makeRepo(parent: string, name: string): Promise<string> {
   await fs.writeFile(path.join(repo, 'README.md'), `# ${name}\n`);
   run('git', ['init', '-b', 'main'], { cwd: repo, allowFailure: true });
   run('git', ['config', 'user.email', 'test@example.local'], { cwd: repo });
-  run('git', ['config', 'user.name', 'Chora Module Test'], { cwd: repo });
+  run('git', ['config', 'user.name', 'Betty Module Test'], { cwd: repo });
   run('git', ['add', '.'], { cwd: repo });
   run('git', ['commit', '-m', 'init'], { cwd: repo });
   return repo;
@@ -85,7 +85,7 @@ const runningAsRoot = process.getuid?.() === 0;
 
 describe('filesystem, path, and shell utilities', () => {
   it('handles fallback reads, directory sizing, copying, and removal', async () => {
-    const root = await makeTempDir('chora-modules-');
+    const root = await makeTempDir('betty-modules-');
     const missingJson = await readJson(path.join(root, 'missing.json'), { fallback: true });
     const missingYaml = await readYaml(path.join(root, 'missing.yaml'), { fallback: true });
     expect(missingJson).toEqual({ fallback: true });
@@ -112,7 +112,7 @@ describe('filesystem, path, and shell utilities', () => {
   });
 
   it.skipIf(runningAsRoot)('removeTree removes nested read-only directories without following a symlink out of the tree', async () => {
-    const root = await makeTempDir('chora-remove-tree-');
+    const root = await makeTempDir('betty-remove-tree-');
     const outside = path.join(root, 'outside');
     const tree = path.join(root, 'tree');
     const locked = path.join(tree, 'locked');
@@ -145,7 +145,7 @@ describe('filesystem, path, and shell utilities', () => {
   });
 
   it('removeTree retries after EACCES by making each directory owner-writable and skipping files and symlinks', async () => {
-    const root = await makeTempDir('chora-remove-tree-');
+    const root = await makeTempDir('betty-remove-tree-');
     const outside = path.join(root, 'outside');
     const tree = path.join(root, 'tree');
     const sticky = path.join(tree, 'sticky');
@@ -180,7 +180,7 @@ describe('filesystem, path, and shell utilities', () => {
   });
 
   it('removeTree rethrows a failure other than EACCES without chmodding or retrying', async () => {
-    const root = await makeTempDir('chora-remove-tree-');
+    const root = await makeTempDir('betty-remove-tree-');
     const tree = path.join(root, 'tree');
     await fs.mkdir(tree);
     await fs.writeFile(path.join(tree, 'file.txt'), 'file');
@@ -199,7 +199,7 @@ describe('filesystem, path, and shell utilities', () => {
   });
 
   it.skipIf(runningAsRoot)('removeTree rethrows EACCES for a file in a read-only directory and leaves that directory unchanged', async () => {
-    const root = await makeTempDir('chora-remove-tree-');
+    const root = await makeTempDir('betty-remove-tree-');
     const parent = path.join(root, 'locked');
     const file = path.join(parent, 'file.txt');
     await fs.mkdir(parent);
@@ -221,7 +221,7 @@ describe('filesystem, path, and shell utilities', () => {
   });
 
   it('counts a hard-linked file once across dirSize calls that share a seen set', async () => {
-    const root = await makeTempDir('chora-modules-');
+    const root = await makeTempDir('betty-modules-');
     await fs.mkdir(path.join(root, 'tree', 'nested'), { recursive: true });
     await fs.writeFile(path.join(root, 'tree', 'data.txt'), '12345');
     await fs.writeFile(path.join(root, 'tree', 'other.txt'), 'abc');
@@ -239,25 +239,25 @@ describe('filesystem, path, and shell utilities', () => {
   });
 
   it('expands roots and slugifies unsafe names', () => {
-    const oldRoot = process.env.CHORA_ROOT;
-    process.env.CHORA_ROOT = '/tmp/chora-env-root';
+    const oldRoot = process.env.BETTY_ROOT;
+    process.env.BETTY_ROOT = '/tmp/betty-env-root';
     try {
       expect(expandHome('~')).toBe(os.homedir());
       expect(expandHome('~/project')).toBe(path.join(os.homedir(), 'project'));
       expect(expandHome('/tmp/project')).toBe('/tmp/project');
-      expect(defaultRoot()).toBe(path.join(os.homedir(), 'chora'));
-      expect(resolveRoot()).toBe('/tmp/chora-env-root');
+      expect(defaultRoot()).toBe(path.join(os.homedir(), 'betty'));
+      expect(resolveRoot()).toBe('/tmp/betty-env-root');
       expect(resolveRoot('~/explicit')).toBe(path.join(os.homedir(), 'explicit'));
-      delete process.env.CHORA_ROOT;
+      delete process.env.BETTY_ROOT;
       expect(resolveRoot()).toBe(defaultRoot());
       expect(rootPaths('/tmp/root')).toMatchObject({ mirrors: '/tmp/root/cache/mirrors' });
       expect(slugify('  Hello, Task!!  ')).toBe('hello-task');
       expect(slugify('***')).toBe('task');
     } finally {
       if (oldRoot === undefined) {
-        delete process.env.CHORA_ROOT;
+        delete process.env.BETTY_ROOT;
       } else {
-        process.env.CHORA_ROOT = oldRoot;
+        process.env.BETTY_ROOT = oldRoot;
       }
     }
   });
@@ -280,7 +280,7 @@ describe('manifest and registry boundaries', () => {
   afterEach(() => resetDistribution());
 
   it('validates manifest paths and resolves repo paths safely', async () => {
-    const root = await makeTempDir('chora-manifest-');
+    const root = await makeTempDir('betty-manifest-');
     const taskRoot = path.join(root, 'tasks', 'task-demo-1');
     const manifest = manifestFor(taskRoot, 'demo', ['repo-a']);
 
@@ -307,8 +307,8 @@ describe('manifest and registry boundaries', () => {
   });
 
   it('reads, writes, requires, and scans registry entries', async () => {
-    const root = await makeTempDir('chora-registry-root-');
-    const sources = await makeTempDir('chora-registry-src-');
+    const root = await makeTempDir('betty-registry-root-');
+    const sources = await makeTempDir('betty-registry-src-');
     await expect(scanRepos(root, path.join(sources, 'missing'), false)).rejects.toMatchObject({
       code: 'VALIDATION_ERROR'
     });
@@ -334,7 +334,7 @@ describe('manifest and registry boundaries', () => {
     expect(dryScan.scanned['repo-c']).toMatchObject({ base_ref: 'main' });
     expect(dryScan.registry).toBeUndefined();
 
-    const initRootDir = await makeTempDir('chora-init-root-');
+    const initRootDir = await makeTempDir('betty-init-root-');
     await expect(initRoot(initRootDir, { repoDir: sources })).resolves.toMatchObject({
       registeredRepos: ['repo-a', 'repo-b', 'repo-c']
     });
@@ -355,7 +355,7 @@ describe('manifest and registry boundaries', () => {
     expect(() => requireRepo({ repos: { mixed: { local_path: repoA, remote: '/legacy' } as never } }, 'mixed')).toThrowError(
       expect.objectContaining({ code: 'CONFIG_ERROR' })
     );
-    await writeYaml(path.join(root, '.chora', 'repos.yaml'), {
+    await writeYaml(path.join(root, '.betty', 'repos.yaml'), {
       repos: {
         mixed: {
           local_path: repoA,
@@ -411,7 +411,7 @@ describe('manifest and registry boundaries', () => {
       code: 'CONFIG_ERROR'
     });
 
-    const addRoot = await makeTempDir('chora-add-root-');
+    const addRoot = await makeTempDir('betty-add-root-');
     await expect(addRepo(addRoot, 'direct-git', { gitUrl: 'https://example.test/direct.git' })).resolves.toMatchObject({
       repo: 'direct-git',
       entry: {
@@ -424,7 +424,7 @@ describe('manifest and registry boundaries', () => {
 
   it('accepts exactly the three manifest v3 checkout and materialization combinations', async () => {
     useFakeCheckoutProvider();
-    const root = await makeTempDir('chora-manifest-v3-valid-');
+    const root = await makeTempDir('betty-manifest-v3-valid-');
     const worktree = manifestFor('', 'worktree', ['repo-a']);
     const source = manifestFor('', 'source', ['repo-a']);
     source.repos['repo-a'].runtime = {
@@ -463,7 +463,7 @@ describe('manifest and registry boundaries', () => {
 
   it('rejects clone remnants and every inconsistent or incomplete manifest v3 runtime', async () => {
     useFakeCheckoutProvider();
-    const root = await makeTempDir('chora-manifest-v3-invalid-');
+    const root = await makeTempDir('betty-manifest-v3-invalid-');
     const invalid: Array<{ name: string; mutate: (repo: Record<string, unknown>, manifest: Record<string, unknown>) => void }> = [
       {
         name: 'clone-object',
@@ -585,7 +585,7 @@ describe('manifest and registry boundaries', () => {
 
 describe('task resolver and templates', () => {
   it('resolves direct, named, partial, missing, and ambiguous task inputs', async () => {
-    const root = await makeTempDir('chora-resolver-');
+    const root = await makeTempDir('betty-resolver-');
     await expect(resolveTask(root, 'anything')).rejects.toMatchObject({ code: 'CONFIG_ERROR' });
 
     const tasks = rootPaths(root).tasks;
@@ -640,7 +640,7 @@ describe('task resolver and templates', () => {
   });
 
   it('renders task files and surfaces unexpected write failures', async () => {
-    const root = await makeTempDir('chora-template-');
+    const root = await makeTempDir('betty-template-');
     expect(codexAppNewThreadUrl('/tmp/my task/root?a=1&b=two')).toBe(
       'codex://threads/new?path=%2Ftmp%2Fmy%20task%2Froot%3Fa%3D1%26b%3Dtwo'
     );
@@ -693,10 +693,10 @@ describe('task resolver and templates', () => {
       `cursor --new-window "${path.join(gitTaskRoot, 'Git Template Workspace.code-workspace')}"`
     );
     // The in-session Remote-SSH Tooling line directs agents to the IPC-verified
-    // `chora open <taskDir> --ide cursor` branch instead of a PATH cursor.
+    // `betty open <taskDir> --ide cursor` branch instead of a PATH cursor.
     const gitAgentsMd = await fs.readFile(path.join(gitTaskRoot, 'AGENTS.md'), 'utf8');
     expect(gitAgentsMd).toContain(
-      `chora open ${path.basename(gitTaskRoot)} --ide cursor --json`
+      `betty open ${path.basename(gitTaskRoot)} --ide cursor --json`
     );
     expect(gitAgentsMd).toMatch(/From the Cursor Remote-SSH integrated terminal/);
     const gitWorkspace = JSON.parse(await fs.readFile(path.join(gitTaskRoot, 'Git Template Workspace.code-workspace'), 'utf8'));

@@ -32,7 +32,7 @@ function driverResponse(request: RemoteDriverRequest): RemoteDriverResponse {
 }
 
 async function fixture(config: unknown = { schema_version: 2, remote_targets: { dev: target }, remote_apps: { client: argvApp, driver: driverApp } }) {
-  const configDir = await makeTempDir('chora-remote-open-');
+  const configDir = await makeTempDir('betty-remote-open-');
   const configPath = path.join(configDir, 'launch.yaml');
   const rawConfig = YAML.stringify(config);
   await fs.writeFile(configPath, rawConfig);
@@ -42,7 +42,7 @@ async function fixture(config: unknown = { schema_version: 2, remote_targets: { 
     const data = executable.endsWith('/ssh') ? { ok: true, command: 'locate', data: location } : driverResponse(JSON.parse(options.input!) as RemoteDriverRequest);
     return { status: 0, stderr: '', stdout: JSON.stringify(data) };
   };
-  const options: RemoteOpenOptions = { target: 'dev', app: 'client', userConfigEnv: { platform: 'linux', homedir: '/home/test', env: { CHORA_CONFIG_HOME: configDir } }, probe: probe(), runner };
+  const options: RemoteOpenOptions = { target: 'dev', app: 'client', userConfigEnv: { platform: 'linux', homedir: '/home/test', env: { BETTY_CONFIG_HOME: configDir } }, probe: probe(), runner };
   return { configDir, configPath, rawConfig, calls, runner, options };
 }
 

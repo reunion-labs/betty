@@ -24,7 +24,7 @@ async function makeSourceRepo(parent: string, name: string): Promise<string> {
   await fs.writeFile(path.join(repo, 'README.md'), `# ${name}\n`);
   git(['init', '-b', 'main'], repo, true);
   git(['config', 'user.email', 'coverage@example.local'], repo);
-  git(['config', 'user.name', 'Chora Coverage'], repo);
+  git(['config', 'user.name', 'Betty Coverage'], repo);
   git(['add', '.'], repo);
   git(['commit', '-m', 'init'], repo);
   return repo;
@@ -34,7 +34,7 @@ async function runCliInProcess(args: string[]): Promise<{ stdout: string[]; stde
   const stdout: string[] = [];
   const stderr: string[] = [];
   let exitCode = 0;
-  await runCli(['node', 'chora', ...args], {
+  await runCli(['node', 'betty', ...args], {
     stdin: Readable.from(['']),
     stdout: (value) => stdout.push(value),
     stderr: (value) => stderr.push(value),
@@ -47,14 +47,14 @@ async function runCliInProcess(args: string[]): Promise<{ stdout: string[]; stde
 
 describe('small module coverage', () => {
   it('covers path helpers and filesystem utility fallbacks', async () => {
-    const root = await makeTempDir('chora-coverage-');
-    const originalRoot = process.env.CHORA_ROOT;
-    process.env.CHORA_ROOT = path.join(root, 'env-root');
+    const root = await makeTempDir('betty-coverage-');
+    const originalRoot = process.env.BETTY_ROOT;
+    process.env.BETTY_ROOT = path.join(root, 'env-root');
     try {
       expect(expandHome('~')).toBe(os.homedir());
       expect(expandHome('~/work')).toBe(path.join(os.homedir(), 'work'));
       expect(expandHome('/tmp/work')).toBe('/tmp/work');
-      expect(defaultRoot()).toBe(path.join(os.homedir(), 'chora'));
+      expect(defaultRoot()).toBe(path.join(os.homedir(), 'betty'));
       expect(resolveRoot()).toBe(path.join(root, 'env-root'));
       expect(resolveRoot(path.join(root, 'explicit'))).toBe(path.join(root, 'explicit'));
       expect(rootPaths(root).lastFetch).toBe(path.join(root, 'cache', 'metadata', 'last-fetch.json'));
@@ -63,18 +63,18 @@ describe('small module coverage', () => {
       expect(slugify('x'.repeat(100))).toHaveLength(80);
     } finally {
       if (originalRoot === undefined) {
-        delete process.env.CHORA_ROOT;
+        delete process.env.BETTY_ROOT;
       } else {
-        process.env.CHORA_ROOT = originalRoot;
+        process.env.BETTY_ROOT = originalRoot;
       }
     }
-    const savedRoot = process.env.CHORA_ROOT;
-    delete process.env.CHORA_ROOT;
+    const savedRoot = process.env.BETTY_ROOT;
+    delete process.env.BETTY_ROOT;
     try {
       expect(resolveRoot()).toBe(defaultRoot());
     } finally {
       if (savedRoot !== undefined) {
-        process.env.CHORA_ROOT = savedRoot;
+        process.env.BETTY_ROOT = savedRoot;
       }
     }
 
@@ -145,7 +145,7 @@ describe('small module coverage', () => {
   });
 
   it('covers logged shell output, allowed failures, missing commands, and thrown failures', async () => {
-    const root = await makeTempDir('chora-run-logged-');
+    const root = await makeTempDir('betty-run-logged-');
     const okStdout = path.join(root, 'ok.stdout.log');
     const okStderr = path.join(root, 'ok.stderr.log');
     const ok = await runLogged(process.execPath, ['-e', 'process.stdout.write("out"); process.stderr.write("err")'], {
@@ -208,8 +208,8 @@ describe('small module coverage', () => {
   });
 
   it('covers registry scanning branches', async () => {
-    const root = await makeTempDir('chora-registry-');
-    const sources = await makeTempDir('chora-sources-');
+    const root = await makeTempDir('betty-registry-');
+    const sources = await makeTempDir('betty-sources-');
     await fs.writeFile(path.join(sources, 'plain-file'), 'skip');
     await fs.mkdir(path.join(sources, 'not-git'));
     const repo = await makeSourceRepo(sources, 'repo-a');
@@ -240,13 +240,13 @@ describe('small module coverage', () => {
     }
     expect(misspelt).toMatchObject({
       code: 'CONFIG_ERROR',
-      hint: 'Check the repo name: details.registered lists the registered repos. To register a new one, run `chora repo scan <dir> --write`.',
+      hint: 'Check the repo name: details.registered lists the registered repos. To register a new one, run `betty repo scan <dir> --write`.',
       details: { repo: 'repo-b', registered: ['existing', 'repo-a'] }
     });
   });
 
   it('keeps exact-directory and legacy partial resolution compatible with malformed manifests', async () => {
-    const root = await makeTempDir('chora-resolve-');
+    const root = await makeTempDir('betty-resolve-');
     await expect(resolveTask(root, 'missing')).rejects.toMatchObject({ code: 'CONFIG_ERROR' });
     const tasks = rootPaths(root).tasks;
     const a = path.join(tasks, 'task-alpha-1111');
@@ -306,7 +306,7 @@ describe('small module coverage', () => {
   });
 
   it('covers manifest missing and unsafe path resolution', async () => {
-    const root = await makeTempDir('chora-manifest-');
+    const root = await makeTempDir('betty-manifest-');
     await expect(readManifest(root)).rejects.toMatchObject({ code: 'CONFIG_ERROR' });
     expect(resolveRepoPath(root, 'repos/repo-a')).toBe(path.join(root, 'repos', 'repo-a'));
     expect(() => resolveRepoPath(root, '../outside')).toThrow('outside the task repos directory');
@@ -337,7 +337,7 @@ describe('small module coverage', () => {
   });
 
   it('reports malformed root config with structured schema issues', async () => {
-    const root = await makeTempDir('chora-config-');
+    const root = await makeTempDir('betty-config-');
     await initRoot(root);
     await writeYaml(rootPaths(root).config, {
       schema_version: 1,
@@ -358,8 +358,8 @@ describe('small module coverage', () => {
 
 describe('edge lifecycle and acceptance coverage', () => {
   it('covers cache inspect, rebuild, missing entry, stale fetch, and invalid mirror branches', async () => {
-    const root = await makeTempDir('chora-cache-');
-    const sources = await makeTempDir('chora-cache-src-');
+    const root = await makeTempDir('betty-cache-');
+    const sources = await makeTempDir('betty-cache-src-');
     await initRoot(root);
     expect(await inspectCache(root)).toEqual([]);
     expect(await cacheGc(root)).toMatchObject({ destructivePrune: false, mirrors: [] });
@@ -383,7 +383,7 @@ describe('edge lifecycle and acceptance coverage', () => {
     git(['clone', '--mirror', source, noMetaMirror]);
     expect((await inspectCache(root)).find((entry) => entry.repo === 'no-meta')?.lastFetch).toBeNull();
 
-    const staleRoot = await makeTempDir('chora-cache-stale-');
+    const staleRoot = await makeTempDir('betty-cache-stale-');
     await initRoot(staleRoot);
     const staleSource = await makeSourceRepo(sources, 'stale');
     await ensureMirrorForTest(staleRoot, staleSource);
@@ -394,8 +394,8 @@ describe('edge lifecycle and acceptance coverage', () => {
   });
 
   it('covers start conflict, doctor failure, and clean teardown', async () => {
-    const root = await makeTempDir('chora-edge-');
-    const sources = await makeTempDir('chora-edge-src-');
+    const root = await makeTempDir('betty-edge-');
+    const sources = await makeTempDir('betty-edge-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await makeSourceRepo(sources, 'repo-b');
@@ -413,7 +413,7 @@ describe('edge lifecycle and acceptance coverage', () => {
     const doctor = await doctorTask(first.taskRoot as string);
     expect(doctor.ok).toBe(false);
 
-    const cleanRoot = await makeTempDir('chora-clean-end-');
+    const cleanRoot = await makeTempDir('betty-clean-end-');
     await initRoot(cleanRoot);
     await makeSourceRepo(sources, 'repo-c');
     await scanRepos(cleanRoot, sources, true);
@@ -425,9 +425,9 @@ describe('edge lifecycle and acceptance coverage', () => {
   });
 
   it('covers acceptance parser failures and nested JSON forms', async () => {
-    const missing = path.join(os.tmpdir(), `chora-missing-${Date.now()}`);
+    const missing = path.join(os.tmpdir(), `betty-missing-${Date.now()}`);
     await expect(evaluateAcceptance(missing)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
-    const runDir = await makeTempDir('chora-acceptance-');
+    const runDir = await makeTempDir('betty-acceptance-');
     await fs.writeFile(path.join(runDir, 'bad.txt'), 'no json here');
     await expect(evaluateAcceptance(runDir)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
 
@@ -441,7 +441,7 @@ describe('edge lifecycle and acceptance coverage', () => {
     };
     await fs.writeFile(path.join(runDir, 'nested.json'), JSON.stringify({ response: JSON.stringify({ output: [answer] }) }));
     await expect(evaluateAcceptance(runDir)).resolves.toMatchObject({ ok: true });
-    const arrayWithoutAnswer = await makeTempDir('chora-acceptance-array-');
+    const arrayWithoutAnswer = await makeTempDir('betty-acceptance-array-');
     await fs.writeFile(path.join(arrayWithoutAnswer, 'array.json'), JSON.stringify([{ ignored: true }]));
     await expect(evaluateAcceptance(arrayWithoutAnswer)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
     for (const rootCause of [
@@ -452,13 +452,13 @@ describe('edge lifecycle and acceptance coverage', () => {
       await fs.writeFile(path.join(runDir, 'nested.json'), JSON.stringify({ ...answer, root_cause: rootCause }));
       await expect(evaluateAcceptance(runDir)).resolves.toMatchObject({ ok: true });
     }
-    const wrongRunDir = await makeTempDir('chora-acceptance-wrong-');
+    const wrongRunDir = await makeTempDir('betty-acceptance-wrong-');
     await fs.writeFile(path.join(wrongRunDir, 'fenced.txt'), `before\n\`\`\`json\n${JSON.stringify({ ...answer, root_cause: 'route caused failure' })}\n\`\`\``);
     await expect(evaluateAcceptance(wrongRunDir)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
   });
 
   it('covers acceptance runner failures for codex and cursor surfaces', async () => {
-    const root = await makeTempDir('chora-runner-');
+    const root = await makeTempDir('betty-runner-');
     const bin = path.join(root, 'bin');
     await fs.mkdir(bin, { recursive: true });
     for (const name of ['codex', 'cursor-agent']) {
@@ -501,8 +501,8 @@ describe('edge lifecycle and acceptance coverage', () => {
     const previousExitCode = process.exitCode;
     try {
       const program = createProgram();
-      expect(program.name()).toBe('chora');
-      await runCli(['node', 'chora', '--json', 'repo', 'scan', '/missing']);
+      expect(program.name()).toBe('betty');
+      await runCli(['node', 'betty', '--json', 'repo', 'scan', '/missing']);
       expect(process.exitCode).toBe(1);
       expect(errorSpy).toHaveBeenCalled();
     } finally {
@@ -513,11 +513,11 @@ describe('edge lifecycle and acceptance coverage', () => {
   });
 
   it('covers task listing, repo health resume branches, dirty status, and teardown classifiers', async () => {
-    const missingRoot = await makeTempDir('chora-missing-list-');
+    const missingRoot = await makeTempDir('betty-missing-list-');
     expect(await listTasks(missingRoot)).toEqual([]);
 
-    const root = await makeTempDir('chora-health-');
-    const sources = await makeTempDir('chora-health-src-');
+    const root = await makeTempDir('betty-health-');
+    const sources = await makeTempDir('betty-health-src-');
     await initRoot(root);
     await fs.writeFile(path.join(rootPaths(root).tasks, 'plain-file'), 'skip');
     await fs.mkdir(path.join(rootPaths(root).tasks, 'task-no-manifest'));
@@ -525,7 +525,7 @@ describe('edge lifecycle and acceptance coverage', () => {
     await makeSourceRepo(sources, 'repo-a');
     await makeSourceRepo(sources, 'repo-b');
     await scanRepos(root, sources, true);
-    const rootWithoutTasks = await makeTempDir('chora-no-tasks-');
+    const rootWithoutTasks = await makeTempDir('betty-no-tasks-');
     await writeRegistry(rootWithoutTasks, { repos: { solo: { local_path: path.join(sources, 'repo-a'), source_preference: 'local-first', read_only: false } } });
     await expect(startTask(rootWithoutTasks, 'solo', ['solo'], {})).resolves.toMatchObject({ resumed: false });
     await fs.mkdir(path.join(rootPaths(root).tasks, 'task-pending-no-manifest'));

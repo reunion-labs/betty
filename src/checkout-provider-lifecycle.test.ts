@@ -1,5 +1,5 @@
 // Start, add-repo, resume, doctor and repair with a checkout provider loaded, driven by the
-// fake provider of `@reunion-labs/chora/testing` (plain Git, no real plugin).
+// fake provider of `@reunion-labs/betty/testing` (plain Git, no real plugin).
 import { chmodSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -143,7 +143,7 @@ describe('a task with a provider-backed repo', () => {
     const task = path.basename(taskRoot);
     const failed = await addReposToTask(root, taskRoot, ['service_api'], {}, options).catch((error: unknown) => error) as { hint: string };
     expect(failed).toMatchObject({ code: 'VALIDATION_ERROR', message: 'Task doctor failed after add-repo.', details: { taskRoot, incompleteRepos: ['gateway_app'] } });
-    expect(failed.hint).toContain(`\`chora remove-repo ${task} --repo gateway_app --json\``);
+    expect(failed.hint).toContain(`\`betty remove-repo ${task} --repo gateway_app --json\``);
     expect(failed.hint).not.toContain('--repair');
 
     control.failing = false;
@@ -159,7 +159,7 @@ describe('a task with a provider-backed repo', () => {
   it('finishes a provider repo left by a failed add-repo with the add-repo command of the doctor failure hint', async () => {
     const { taskRoot, repoPath, control } = await failedProviderAddRepo('add-provider-hint');
     const failed = await addReposToTask(root, taskRoot, ['service_api'], {}, options).catch((error: unknown) => error) as { hint: string };
-    const hinted = /Finish them with `chora (add-repo [^`]+)`/.exec(failed.hint)?.[1];
+    const hinted = /Finish them with `betty (add-repo [^`]+)`/.exec(failed.hint)?.[1];
     expect(hinted).toBeDefined();
 
     control.failing = false;
@@ -191,7 +191,7 @@ describe('a task with a provider-backed repo', () => {
     const finish = `add-repo ${task} --business-repo webapp/gateway_app --business-repo growth/gateway_app --business-repo webapp/service_api --json`;
     expect(failed).toMatchObject({
       code: 'VALIDATION_ERROR', message: 'Task doctor failed after add-repo.', details: { incompleteRepos: ['gateway_app', 'service_api'] },
-      hint: `These repos have no finished checkout: gateway_app, service_api. Finish them with \`chora ${finish}\`. Run \`chora doctor ${task} --json\` for details before using this workspace.`
+      hint: `These repos have no finished checkout: gateway_app, service_api. Finish them with \`betty ${finish}\`. Run \`betty doctor ${task} --json\` for details before using this workspace.`
     });
 
     failing = false;

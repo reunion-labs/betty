@@ -14,7 +14,7 @@ import type { HookDefinition, HookEvent, HookPlanEntry } from './hooks-config.js
 import type { Manifest } from './types.js';
 
 // handed-off: a caller prompt given to the calling Agent, which performs it;
-// Chora neither executes nor tracks its outcome.
+// Betty neither executes nor tracks its outcome.
 export type HookStatus = 'handed-off' | 'prepared' | 'queued' | 'running' | 'succeeded' | 'failed' | 'timed-out' | 'unknown' | 'disabled' | 'abandoned';
 export interface HookContext {
   schemaVersion: 1;

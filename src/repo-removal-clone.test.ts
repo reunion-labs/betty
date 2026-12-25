@@ -1,5 +1,5 @@
 // remove-repo and restore-repo for a repository that is a standalone clone made by a checkout provider
-// (usesMirror: false, a `restore` block), driven by the fake provider of `@reunion-labs/chora/testing`.
+// (usesMirror: false, a `restore` block), driven by the fake provider of `@reunion-labs/betty/testing`.
 // The core does everything that is plain Git; the provider supplies only how its clone is created and a branch moved.
 import { chmodSync, readdirSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -74,11 +74,11 @@ async function makeSource(name: string): Promise<string> {
 
 beforeEach(async () => {
   useFakeCheckoutProvider();
-  base = await makeTempDir('chora-remove-clone-');
+  base = await makeTempDir('betty-remove-clone-');
   root = path.join(base, 'root');
   sources = path.join(base, 'sources');
-  vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
-  vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
+  vi.stubEnv('BETTY_CONFIG_HOME', path.join(base, 'config'));
+  vi.stubEnv('BETTY_POOL_AUTOFILL', '0');
   await initRoot(root);
   const liveSource = await makeSource('live-source');
   const plainSource = await makeSource('repo-a');
@@ -418,7 +418,7 @@ describe('removing and restoring a standalone clone', () => {
     inject.fail = (args) => args[0] === 'bundle' && args[1] === 'create';
     await caught(removeReposFromTask(root, fixture.taskRoot, ['gateway_app'], { force: true }));
     inject.fail = null;
-    expect(git(['for-each-ref', 'refs/chora'], fixture.repoPath).stdout).toBe('');
+    expect(git(['for-each-ref', 'refs/betty'], fixture.repoPath).stdout).toBe('');
     expect(stashList(fixture.repoPath)).toBe(listBefore);
 
     // The stash commits count toward the bundle only when --force keeps them.
@@ -432,12 +432,12 @@ describe('removing and restoring a standalone clone', () => {
     expect(point.bundle.commits).toBe((withForce.plan as any).gateway_app.bundleCommits);
     expect(point.stashes.map((stash: any) => stash.message)).toEqual([expect.stringContaining('second stash'), expect.stringContaining('first stash')]);
     expect(point.bundle.commits).toBeGreaterThanOrEqual(2);
-    expect(point.bundle.refs.filter((ref: string) => ref.startsWith('refs/chora/stash/'))).toHaveLength(2);
+    expect(point.bundle.refs.filter((ref: string) => ref.startsWith('refs/betty/stash/'))).toHaveLength(2);
     expectSchemaValid('restore-point.schema.json', 'clone point with stashes', rawPointOf(point));
 
     await restoreReposToTask(root, fixture.taskRoot, ['gateway_app']);
     expect(stashList(fixture.repoPath)).toBe(listBefore);
-    expect(git(['for-each-ref', 'refs/chora'], fixture.repoPath).stdout).toBe('');
+    expect(git(['for-each-ref', 'refs/betty'], fixture.repoPath).stdout).toBe('');
     expect(git(['show', 'stash@{0}:README.md'], fixture.repoPath).stdout).toBe('# second stash\n');
     expect(git(['show', 'stash@{1}:README.md'], fixture.repoPath).stdout).toBe('# first stash\n');
   }, externalTimeout(60_000));

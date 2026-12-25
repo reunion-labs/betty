@@ -22,11 +22,11 @@ let root = '';
 let origin = '';
 
 beforeEach(async () => {
-  base = await makeTempDir('chora-restore-mirror-');
+  base = await makeTempDir('betty-restore-mirror-');
   root = path.join(base, 'root');
   origin = path.join(base, 'origin.git');
-  vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
-  vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
+  vi.stubEnv('BETTY_CONFIG_HOME', path.join(base, 'config'));
+  vi.stubEnv('BETTY_POOL_AUTOFILL', '0');
   await initRoot(root);
   const local = path.join(base, 'sources', 'repo-a');
   git(['init', '-q', '--bare', '-b', 'main', origin]);

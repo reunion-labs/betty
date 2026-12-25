@@ -93,7 +93,7 @@ export function configureWorktreeRepo(repoName: string, repoPath: string, origin
   }
 }
 
-// Every worktree chora creates, a task's and a pool entry, is added with
+// Every worktree betty creates, a task's and a pool entry, is added with
 // these arguments (addWorktreeAtCommit and addPoolWorktree below), so this is the
 // one place that turns on Git parallel checkout. `worktree add` populates the
 // tree with a `reset --hard` child process that inherits `-c` values;

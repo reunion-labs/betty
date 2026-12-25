@@ -27,7 +27,7 @@ function packBytesSent(hookDir: string): Promise<number[]> {
 // Runs `work` with a Git configuration whose upload-pack hook keeps a copy of every pack the remote sends, and returns
 // the sizes of those packs: what the clone actually received from the remote.
 async function receivedPackBytes(work: () => Promise<unknown>): Promise<number[]> {
-  const hookDir = await makeTempDir('chora-seed-hook-');
+  const hookDir = await makeTempDir('betty-seed-hook-');
   const hook = path.join(hookDir, 'hook.sh');
   await fs.writeFile(hook, `#!/bin/sh\n"$@" | tee "${hookDir}/pack-$$.bin"\n`, { mode: 0o755 });
   const config = path.join(hookDir, 'gitconfig');
@@ -139,7 +139,7 @@ describe('what a seed path leaves behind', () => {
 describe('a seed that cannot be used', () => {
   it.each([
     ['a directory that does not exist', async () => path.join(sources, 'missing'), 'path-missing'],
-    ['a directory that is not a Git repository', async () => makeTempDir('chora-seed-plain-'), 'not-a-git-repo'],
+    ['a directory that is not a Git repository', async () => makeTempDir('betty-seed-plain-'), 'not-a-git-repo'],
     [
       'a shallow clone',
       async () => {

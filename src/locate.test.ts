@@ -10,7 +10,7 @@ import { makeTempDir } from './testing/index.js';
 afterEach(() => vi.restoreAllMocks());
 
 async function fixture() {
-  const root = await makeTempDir('chora-locate-');
+  const root = await makeTempDir('betty-locate-');
   const taskName = 'task-任务 demo-deadbeef';
   const taskRoot = path.join(root, 'tasks', taskName);
   await writeTask(taskRoot);
@@ -49,7 +49,7 @@ describe('read-only active task location', () => {
   it('canonicalizes an agent root alias and preserves null workspace names', async () => {
     const { root, taskRoot } = await fixture();
     await writeTask(taskRoot, 'deadbeef', 'demo', null);
-    const parent = await makeTempDir('chora-locate-alias-');
+    const parent = await makeTempDir('betty-locate-alias-');
     const alias = path.join(parent, 'alias');
     await fs.symlink(root, alias);
     expect(await locateTask(alias, 'demo')).toMatchObject({
@@ -63,7 +63,7 @@ describe('read-only active task location', () => {
     for (const selector of ['dem', 'dead', 'missing', 'archived', 'cafebabe', taskRoot, '../tasks', '', '   ']) {
       await expect(locateTask(root, selector)).rejects.toMatchObject({ code: 'CONFIG_ERROR' });
     }
-    const emptyRoot = await makeTempDir('chora-locate-empty-');
+    const emptyRoot = await makeTempDir('betty-locate-empty-');
     await expect(locateTask(emptyRoot, 'demo')).rejects.toMatchObject({ code: 'CONFIG_ERROR' });
   });
 
@@ -85,11 +85,11 @@ describe('read-only active task location', () => {
 
   it('rejects tasks-directory and task-entry symlinks escaping the canonical agent root', async () => {
     const { root } = await fixture();
-    const external = await makeTempDir('chora-locate-outside-');
+    const external = await makeTempDir('betty-locate-outside-');
     await writeTask(path.join(external, 'task-external-cafebabe'), 'cafebabe', 'external');
     await fs.symlink(path.join(external, 'task-external-cafebabe'), path.join(root, 'tasks', 'task-external-cafebabe'));
     await expect(locateTask(root, 'task-external-cafebabe')).rejects.toMatchObject({ code: 'CONFIG_ERROR' });
-    const aliasRoot = await makeTempDir('chora-locate-task-alias-');
+    const aliasRoot = await makeTempDir('betty-locate-task-alias-');
     await fs.symlink(external, path.join(aliasRoot, 'tasks'));
     await expect(locateTask(aliasRoot, 'external')).rejects.toMatchObject({
       code: 'CONFIG_ERROR', message: 'Task directory is not contained in this agent root.'
@@ -138,7 +138,7 @@ describe('read-only active task location', () => {
     const stdout: string[] = [];
     const stderr: string[] = [];
     let code = 0;
-    await runCli(['node', 'chora', '--root', root, 'locate', 'demo', '--json'], {
+    await runCli(['node', 'betty', '--root', root, 'locate', 'demo', '--json'], {
       stdout: (s) => stdout.push(s), stderr: (s) => stderr.push(s), setExitCode: (n) => { code = n; }
     });
     expect({ code, stderr }).toEqual({ code: 0, stderr: [] });

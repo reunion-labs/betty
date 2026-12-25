@@ -120,7 +120,7 @@ describe('cache gc', () => {
       maintenance: { tasks: ['loose-objects', 'incremental-repack'], runs: 2, supported: true, gitVersion: expect.stringMatching(/^\d+\.\d+/) },
       // The message of cache gc without --execute is the one it always had; what --execute would do is in the hint.
       message: DRY_RUN_MESSAGE,
-      hint: '`chora cache gc --execute --json` packs the loose objects and repacks the small packs of each mirror listed, under its mirror lock; it never prunes a Git object.'
+      hint: '`betty cache gc --execute --json` packs the loose objects and repacks the small packs of each mirror listed, under its mirror lock; it never prunes a Git object.'
     });
     expect(data.mirrors).toHaveLength(1);
     expect(data.mirrors[0]).toMatchObject({ repo: 'repo-a', mirror, activeTasks: [], lastFetch: expect.any(Object), bytes: expect.any(Number) });
@@ -177,7 +177,7 @@ describe('cache gc', () => {
     });
     expect(locked).toMatchObject({
       message: 'Maintained 0 of 1 mirror without pruning any Git object (1 skipped, 0 failed); mirrors[].maintenance has the outcome of each.',
-      hint: 'Another command holds the lock of a mirror-locked mirror: wait for it to end. Then run `chora cache gc repo-a --execute --json`.'
+      hint: 'Another command holds the lock of a mirror-locked mirror: wait for it to end. Then run `betty cache gc repo-a --execute --json`.'
     });
     expectSchemaValid(locked);
     await lock();
@@ -186,7 +186,7 @@ describe('cache gc', () => {
     const fill = (await acquirePoolLock(pool))!;
     const filling = await cacheGc(root, { execute: true, repos: ['repo-a'] });
     expect((filling.mirrors as Array<Record<string, unknown>>)[0]!.maintenance).toEqual({ status: 'skipped', reason: 'fill-running' });
-    expect(filling.hint).toBe('A pool fill runs for a fill-running mirror: wait for it to end. Then run `chora cache gc repo-a --execute --json`.');
+    expect(filling.hint).toBe('A pool fill runs for a fill-running mirror: wait for it to end. Then run `betty cache gc repo-a --execute --json`.');
     expectSchemaValid(filling);
     await fill.release();
     // The skip released the mirror lock and left the pool directory that was there.
@@ -232,7 +232,7 @@ describe('cache gc', () => {
       expect(JSON.parse(result.stderr)).toMatchObject({
         ok: false,
         command,
-        error: { code: 'VALIDATION_ERROR', hint: `Run \`chora ${command} --help\` for usage.`, details: { commanderCode: 'commander.unknownOption' } }
+        error: { code: 'VALIDATION_ERROR', hint: `Run \`betty ${command} --help\` for usage.`, details: { commanderCode: 'commander.unknownOption' } }
       });
     }
   });
@@ -252,7 +252,7 @@ describe('cache gc', () => {
     expect(data.mirrors[0].maintenance).toEqual({ status: 'skipped', reason: 'maintenance-running', lock });
     expect(data).toMatchObject({
       message: 'Maintained 0 of 1 mirror without pruning any Git object (1 skipped, 0 failed); mirrors[].maintenance has the outcome of each.',
-      hint: 'A maintenance-running mirror has the Git lock file its maintenance.lock names: another git maintenance holds it, or one that was killed left it; once no git maintenance process runs on that mirror, remove the file. Then run `chora cache gc repo-a --execute --json`.'
+      hint: 'A maintenance-running mirror has the Git lock file its maintenance.lock names: another git maintenance holds it, or one that was killed left it; once no git maintenance process runs on that mirror, remove the file. Then run `betty cache gc repo-a --execute --json`.'
     });
     // Nothing ran: the objects are as they were, and the lock, which is not ours, stays.
     expect(git(['--git-dir', mirror, 'count-objects', '-v']).stdout).toBe(before);
@@ -359,7 +359,7 @@ describe('cache gc', () => {
     expect(result.exitCode).toBe(4);
     expect(result.stdout).toBe('');
     const envelope = JSON.parse(result.stderr);
-    const hint = "A failed mirror has Git's stderr in its maintenance.error: fix what it reports. Then run `chora cache gc broken --execute --json`.";
+    const hint = "A failed mirror has Git's stderr in its maintenance.error: fix what it reports. Then run `betty cache gc broken --execute --json`.";
     expect(envelope).toMatchObject({
       ok: false,
       command: 'cache gc',
@@ -402,7 +402,7 @@ describe('cache gc', () => {
       details: {
         message: 'Maintained 0 of 2 mirrors without pruning any Git object (1 skipped, 1 failed); mirrors[].maintenance has the outcome of each.',
         hint: 'A maintenance-running mirror has the Git lock file its maintenance.lock names: another git maintenance holds it, or one that was killed left it; once no git maintenance process runs on that mirror, remove the file. '
-          + `A failed mirror has Git's stderr in its maintenance.error: fix what it reports. Then run \`chora cache gc ${names} --execute --json\`.`
+          + `A failed mirror has Git's stderr in its maintenance.error: fix what it reports. Then run \`betty cache gc ${names} --execute --json\`.`
       }
     });
 
@@ -416,7 +416,7 @@ describe('cache gc', () => {
     expect(one.exitCode).toBe(4);
     expect(JSON.parse(one.stderr).error).toMatchObject({
       message: 'cache gc --execute: the maintenance of 1 of 1 mirror failed (cracked); error.details holds the whole result, mirrors[].maintenance the outcome of each.',
-      hint: "A failed mirror has Git's stderr in its maintenance.error: fix what it reports. Then run `chora cache gc cracked --execute --json`."
+      hint: "A failed mirror has Git's stderr in its maintenance.error: fix what it reports. Then run `betty cache gc cracked --execute --json`."
     });
     const good = await runCli(['--json', 'cache', 'gc', 'repo-a', '--execute'], { root });
     expect(good.exitCode).toBe(0);
@@ -434,7 +434,7 @@ describe('cache gc', () => {
     expect(JSON.parse(missing.stderr).error).toMatchObject({
       code: 'VALIDATION_ERROR',
       message: 'No mirror in the cache for: ghost, other',
-      hint: '`chora cache inspect --json` lists the mirrors.',
+      hint: '`betty cache inspect --json` lists the mirrors.',
       details: { missing: ['ghost', 'other'], mirrors: ['repo-a'] }
     });
 
@@ -455,7 +455,7 @@ describe('cache gc', () => {
       dryRun: true,
       maintenance: { gitVersion: '2.20.1', supported: false },
       message: DRY_RUN_MESSAGE,
-      hint: 'cache gc --execute needs Git 2.30 or later; the Git on PATH is 2.20.1. Put Git 2.30 or later first on PATH, then run `chora cache gc repo-a --execute --json`.'
+      hint: 'cache gc --execute needs Git 2.30 or later; the Git on PATH is 2.20.1. Put Git 2.30 or later first on PATH, then run `betty cache gc repo-a --execute --json`.'
     });
     expectSchemaValid(dry);
     const refused = await runCli(['--json', 'cache', 'gc', 'repo-a', '--execute'], { root });
@@ -463,7 +463,7 @@ describe('cache gc', () => {
     expect(JSON.parse(refused.stderr).error).toEqual({
       code: 'GIT_CACHE_ERROR',
       message: 'cache gc --execute needs Git 2.30 or later for git maintenance; the Git on PATH is 2.20.1.',
-      hint: 'Put Git 2.30 or later first on PATH, then run `chora cache gc repo-a --execute --json`.',
+      hint: 'Put Git 2.30 or later first on PATH, then run `betty cache gc repo-a --execute --json`.',
       details: { gitVersion: '2.20.1' }
     });
 

@@ -43,11 +43,11 @@ let root = '';
 let sources = '';
 
 beforeEach(async () => {
-  base = await makeTempDir('chora-pool-claim-');
+  base = await makeTempDir('betty-pool-claim-');
   root = path.join(base, 'root');
   sources = path.join(base, 'sources');
-  vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
-  vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
+  vi.stubEnv('BETTY_CONFIG_HOME', path.join(base, 'config'));
+  vi.stubEnv('BETTY_POOL_AUTOFILL', '0');
   await initRoot(root);
 });
 
@@ -144,8 +144,8 @@ async function directClaim(name: string, sha: string, overrides: Partial<PoolCla
 
 // Brings a commit of the source into the mirror, as a start's base fetch does.
 function syncMirror(name: string): string {
-  git(['--git-dir', mirrorPath(root, name), 'fetch', '-q', path.join(sources, name), '+main:refs/chora/test']);
-  return git(['--git-dir', mirrorPath(root, name), 'rev-parse', 'refs/chora/test']).stdout.trim();
+  git(['--git-dir', mirrorPath(root, name), 'fetch', '-q', path.join(sources, name), '+main:refs/betty/test']);
+  return git(['--git-dir', mirrorPath(root, name), 'rev-parse', 'refs/betty/test']).stdout.trim();
 }
 
 // Everything about a task's checkout that a user or doctor could tell apart.
@@ -274,10 +274,10 @@ describe('a pool entry that becomes a task checkout', () => {
   it('reads the Repo Hooks from the base the task starts at, with the digest of a normal checkout', async () => {
     const repo = await pooledRepo('alpha', { depth: 1 });
     const log = path.join(base, 'hook-events.jsonl');
-    await fs.mkdir(path.join(repo, '.chora'), { recursive: true });
+    await fs.mkdir(path.join(repo, '.betty'), { recursive: true });
     await fs.writeFile(path.join(repo, 'hook.mjs'), "import fs from 'node:fs';\nfs.appendFileSync(process.argv[2], 'ran\\n');\n");
     await fs.writeFile(
-      path.join(repo, '.chora', 'hooks.json'),
+      path.join(repo, '.betty', 'hooks.json'),
       JSON.stringify({ schema_version: 1, hooks: [{ id: 'after', events: ['workspace.create.after'], enabled: true, script: 'hook.mjs', interpreter: process.execPath, args: [log] }] })
     );
     commitAll(repo, 'adds a Repo Hook');
@@ -403,7 +403,7 @@ describe('falling back to a normal checkout', () => {
     await pooledRepo('alpha');
     await fs.writeFile(rootPaths(root).poolConfig, 'schema_version: 1\nrepos: nope\n');
     const spawn = vi.spyOn(shell, 'spawnDetached').mockImplementation(() => undefined);
-    vi.stubEnv('CHORA_POOL_AUTOFILL', '1');
+    vi.stubEnv('BETTY_POOL_AUTOFILL', '1');
     const { report } = await startFallback();
     expect(report).toMatchObject({ outcome: 'fallback', reason: 'pool-config-invalid', detail: { error: expect.stringContaining('Pool config schema validation failed') } });
     // A broken file says nothing about which repos have a pool: no worker.
@@ -488,7 +488,7 @@ describe('falling back to a normal checkout', () => {
     git(['switch', '-q', '-c', 'side'], repo);
     const taskBase = await touch(0, 10, 'side');
     git(['switch', '-q', 'main'], repo);
-    git(['--git-dir', mirrorPath(root, 'alpha'), 'fetch', '-q', repo, '+side:refs/chora/side']);
+    git(['--git-dir', mirrorPath(root, 'alpha'), 'fetch', '-q', repo, '+side:refs/betty/side']);
     // The fill moves the entry 15 other paths, still within its own limit, but 25 from the task's base.
     const movedTo = await touch(15, 30, 'main');
     const original = store.claimReady;
@@ -625,7 +625,7 @@ describe('what a start does about the pool afterwards', () => {
     await sourceRepo('plain');
     await scanRepos(root, sources, true);
     const spawn = vi.spyOn(shell, 'spawnDetached').mockImplementation(() => undefined);
-    vi.stubEnv('CHORA_POOL_AUTOFILL', '1');
+    vi.stubEnv('BETTY_POOL_AUTOFILL', '1');
     await startTask(root, 'both', ['alpha', 'plain'], {}, { refreshLocal: false });
     expect(spawn).toHaveBeenCalledTimes(1);
     expect(spawn.mock.calls[0][1].slice(-2)).toEqual([root, 'alpha']);

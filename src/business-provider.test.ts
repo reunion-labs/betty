@@ -1,5 +1,5 @@
 // The business registry with a checkout provider loaded: the same behaviour a real provider
-// gets, driven by the fake provider of `@reunion-labs/chora/testing`.
+// gets, driven by the fake provider of `@reunion-labs/betty/testing`.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   addBusinessRepo, checkoutFromCli, expandBusinessSelection, listBusinesses, makeTestRoot, readBusinessRegistry, removeTemporaries,

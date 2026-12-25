@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "init-result.schema.json",
-  "title": "Chora init result",
+  "title": "Betty init result",
   "description": "The data of `init [--repo-dir <dir> [--repo <name>...] [--replace]] [--repo-backend <backend>]`.",
   "type": "object",
   "additionalProperties": false,

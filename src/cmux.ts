@@ -28,7 +28,7 @@ export function resolveCmuxCommandName(env: UserConfigEnv): string {
 }
 
 // cmux routes every resource command to one named session (default `main`). It
-// does not read a session name from the environment itself, so chora owns
+// does not read a session name from the environment itself, so betty owns
 // this override under its own namespace rather than squatting on `CMUX_SESSION`.
 export function resolveCmuxSessionName(env: UserConfigEnv): string | null {
   return readProductEnv('CMUX_SESSION', env.env)?.trim() || null;
@@ -221,7 +221,7 @@ export async function launchCmux(options: CmuxLaunchOptions): Promise<CmuxLaunch
     workspaceName
   );
   // cmux permits duplicate workspace names, so more than one match is unresolvable
-  // and chora will not guess which one the task belongs to.
+  // and betty will not guess which one the task belongs to.
   if (matches.length > 1) {
     throw validationError('Multiple cmux workspaces share this task name.', `Rename or close the duplicate cmux workspaces and retry; ${cliName()} will not guess between them.`, {
       workspaceName,

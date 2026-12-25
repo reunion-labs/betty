@@ -12,9 +12,9 @@ const OLD = '2020-01-02T03:04:05.000Z';
 const DAY = 86_400_000;
 let base: string, root: string, store: string;
 beforeEach(async () => {
-  base = await makeTempDir('chora-hook-prune-');
+  base = await makeTempDir('betty-hook-prune-');
   root = path.join(base, 'root'); store = hookStore(root);
-  vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
+  vi.stubEnv('BETTY_CONFIG_HOME', path.join(base, 'config'));
 });
 afterEach(async () => { vi.restoreAllMocks(); vi.unstubAllEnvs(); await fs.rm(base, { recursive: true, force: true }); });
 
@@ -82,7 +82,7 @@ it('previews an ended task without side effects, then removes every listed recor
   const finished = await operation('ended-task', 'succeeded', { slug: 'ended', updatedAt: '2020-01-02T12:00:00.000Z' });
   let bytes = done.bytes + prepared.bytes + destroyed.bytes + finished.bytes;
   bytes += await write(path.join(store, 'artifacts', done.id, 'stdout.log'), 'hook output\n');
-  bytes += await write(path.join(store, 'artifacts', done.id, 'snapshot', '.chora', 'hooks.json'), '{"schema_version":1}');
+  bytes += await write(path.join(store, 'artifacts', done.id, 'snapshot', '.betty', 'hooks.json'), '{"schema_version":1}');
   bytes += await write(path.join(store, 'retries', `${done.id}.json`), { key: 'reviewed', id: prepared.id });
   await fs.mkdir(path.join(store, 'claims', done.id), { recursive: true });
   await fs.mkdir(path.join(store, 'event-claims', destroyed.id), { recursive: true });

@@ -14,7 +14,7 @@ import {
 let root = '';
 
 beforeEach(async () => {
-  root = await makeTempDir('chora-pool-config-');
+  root = await makeTempDir('betty-pool-config-');
 });
 
 afterEach(async () => {
@@ -156,7 +156,7 @@ describe('setPoolRepo', () => {
     await expect(setPoolRepo(root, 'android', { depth: '2' })).rejects.toMatchObject({
       code: 'VALIDATION_ERROR',
       message: 'A pool with a depth above 0 needs a disk cap.',
-      hint: 'Run `chora pool set android --depth 2 --max-size 80g --json`: --max-size takes <n>[k|m|g|t].',
+      hint: 'Run `betty pool set android --depth 2 --max-size 80g --json`: --max-size takes <n>[k|m|g|t].',
       details: { repo: 'android', depth: 2 }
     });
   });

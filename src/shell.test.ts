@@ -18,7 +18,7 @@ async function repoWithCommit(directory: string, subject: string): Promise<strin
 }
 
 beforeEach(async () => {
-  const base = await makeTempDir('chora-shell-env-');
+  const base = await makeTempDir('betty-shell-env-');
   caller = await repoWithCommit(path.join(base, 'caller'), 'caller');
   target = await repoWithCommit(path.join(base, 'target'), 'target');
 });
@@ -57,10 +57,10 @@ describe('the environment of git calls', () => {
     vi.stubEnv('GIT_DIR', path.join(caller, '.git'));
     vi.stubEnv('GIT_AUTHOR_NAME', 'Inherited Author');
     vi.stubEnv('GIT_CONFIG_COUNT', '1');
-    vi.stubEnv('GIT_CONFIG_KEY_0', 'chora.inherited');
+    vi.stubEnv('GIT_CONFIG_KEY_0', 'betty.inherited');
     vi.stubEnv('GIT_CONFIG_VALUE_0', 'kept');
     expect(git(['var', 'GIT_AUTHOR_IDENT'], target).stdout).toContain('Inherited Author');
-    expect(git(['config', '--get', 'chora.inherited'], target).stdout.trim()).toBe('kept');
+    expect(git(['config', '--get', 'betty.inherited'], target).stdout.trim()).toBe('kept');
     expect(run(process.execPath, ['-e', 'console.log(process.env.GIT_DIR)']).stdout.trim()).toBe(path.join(caller, '.git'));
     expect(process.env.GIT_DIR).toBe(path.join(caller, '.git'));
   });
@@ -103,7 +103,7 @@ const DUMP_FILE_VARIABLE = 'SHELL_TEST_ENV_DUMP';
 // environment a runner gives Git. Returns the directory, which also holds the same script as `git.exe` (the
 // name Git has on Windows) and under a name that is not Git's.
 async function installEnvironmentDumpingGit(): Promise<string> {
-  const bin = await makeTempDir('chora-shell-env-bin-');
+  const bin = await makeTempDir('betty-shell-env-bin-');
   const script = `#!/bin/sh
 if [ -n "\${${DUMP_FILE_VARIABLE}:-}" ]; then env > "\$${DUMP_FILE_VARIABLE}.tmp" && mv "\$${DUMP_FILE_VARIABLE}.tmp" "\$${DUMP_FILE_VARIABLE}"; else env; fi
 `;
@@ -141,7 +141,7 @@ async function waitForFile(file: string): Promise<string> {
 
 // What every runner hands `command`: run, git, runLogged, runBounded and spawnDetached.
 async function environmentsOf(command: string, options: RunOptions = {}): Promise<Record<string, Record<string, string>>> {
-  const logs = await makeTempDir('chora-shell-env-logs-');
+  const logs = await makeTempDir('betty-shell-env-logs-');
   const dump = path.join(logs, 'detached.env');
   const environments: Record<string, Record<string, string>> = {
     run: parseEnvironment(run(command, [], options).stdout),
@@ -288,7 +288,7 @@ describe('commandFailure', () => {
     expect(thrown).toMatchObject({ code: 'GIT_CACHE_ERROR', details: { status: 3, stderrTruncated: true, timedOut: false } });
     expect(thrown.details.stderr.endsWith('TAIL')).toBe(true);
     expect(Buffer.byteLength(thrown.details.stderr)).toBe(MAX_FAILURE_OUTPUT_BYTES);
-    const directory = await makeTempDir('chora-failure-');
+    const directory = await makeTempDir('betty-failure-');
     let logged: any;
     try {
       await runLogged(process.execPath, ['-e', script], { stdoutFile: path.join(directory, 'out.log'), stderrFile: path.join(directory, 'err.log') });

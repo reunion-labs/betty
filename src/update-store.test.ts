@@ -22,14 +22,14 @@ function fixture(cliOnly = true) {
   const temporary = fs.realpathSync(makeTempDirSync('agent-update-store-'));
   temporaries.push(temporary);
   const prefix = path.join(temporary, 'prefix');
-  const root = path.join(prefix, 'lib/node_modules/@reunion-labs/chora');
+  const root = path.join(prefix, 'lib/node_modules/@reunion-labs/betty');
   const home = path.join(temporary, 'home');
   fs.mkdirSync(home);
   vi.stubEnv('CLAUDE_CONFIG_DIR', path.join(home, '.claude'));
   write(path.join(root, 'package.json'), JSON.stringify({ name: updatePackage(), version: '2.3.0' }));
   write(path.join(root, 'dist/launcher.js'), '// launcher\n');
   fs.mkdirSync(path.join(prefix, 'bin'), { recursive: true });
-  fs.symlinkSync(path.join(root, 'dist/launcher.js'), path.join(prefix, 'bin/chora'));
+  fs.symlinkSync(path.join(root, 'dist/launcher.js'), path.join(prefix, 'bin/betty'));
   for (const name of updateSkills()) {
     write(path.join(root, 'skills', name, 'SKILL.md'), `# ${name}\nversion: 2.3.0\n`);
     write(path.join(root, 'skills', name, 'references/detail.md'), 'old detail\n');
@@ -38,7 +38,7 @@ function fixture(cliOnly = true) {
   return { temporary, prefix, root, home, paths: updatePaths(root) };
 }
 
-function installCopies(root: string, home: string, name = 'chora') {
+function installCopies(root: string, home: string, name = 'betty') {
   const universal = path.join(home, '.agents/skills', name);
   const claude = path.join(home, '.claude/skills', name);
   fs.mkdirSync(path.dirname(universal), { recursive: true });
@@ -51,30 +51,30 @@ function installCopies(root: string, home: string, name = 'chora') {
 function managedFixture(pointer: 'the bootstrap root' | 'a generation' = 'the bootstrap root') {
   const f = fixture();
   const claudeHome = path.join(f.home, '.claude');
-  const active = pointer === 'a generation' ? path.join(f.paths.generations, 'g1/node_modules/@reunion-labs/chora') : f.root;
+  const active = pointer === 'a generation' ? path.join(f.paths.generations, 'g1/node_modules/@reunion-labs/betty') : f.root;
   if (active !== f.root) {
-    write(path.join(active, 'skills/chora/SKILL.md'), '# chora\nversion: 2.3.1\n');
+    write(path.join(active, 'skills/betty/SKILL.md'), '# betty\nversion: 2.3.1\n');
     linkAtomic(active, f.paths.current);
   }
   const targets = installCopies(active, f.home);
-  registerManagedSkill('chora', f.root, f.home, claudeHome);
-  const preflight = () => preflightManagedSkill('chora', path.join(f.root, 'skills/chora'), ['codex', 'claude-code'], f.root, f.home, claudeHome);
+  registerManagedSkill('betty', f.root, f.home, claudeHome);
+  const preflight = () => preflightManagedSkill('betty', path.join(f.root, 'skills/betty'), ['codex', 'claude-code'], f.root, f.home, claudeHome);
   return { ...f, claudeHome, active, targets, preflight };
 }
 
 // npm's retirePath: the old package waits here while the new package's postinstall runs.
 function retire(f: ReturnType<typeof managedFixture>) {
   const hash = createHash('sha1').update(f.root).digest('base64').replace(/[^a-zA-Z0-9]+/g, '').slice(0, 8);
-  const retired = path.join(path.dirname(f.root), `.chora-${hash}`);
+  const retired = path.join(path.dirname(f.root), `.betty-${hash}`);
   fs.renameSync(f.root, retired);
   write(path.join(f.root, 'package.json'), JSON.stringify({ name: updatePackage(), version: '2.4.0' }));
-  write(path.join(f.root, 'skills/chora/SKILL.md'), '# chora\nversion: 2.4.0\n');
-  return { retired, paths: updatePaths(retired), content: path.join(retired, path.relative(f.root, f.active), 'skills/chora') };
+  write(path.join(f.root, 'skills/betty/SKILL.md'), '# betty\nversion: 2.4.0\n');
+  return { retired, paths: updatePaths(retired), content: path.join(retired, path.relative(f.root, f.active), 'skills/betty') };
 }
 
 function backups(target: string): string[] {
   const parent = path.dirname(target);
-  return fs.readdirSync(parent).filter((name) => name.startsWith(`${path.basename(target)}.chora-backup-`)).map((name) => path.join(parent, name)).sort();
+  return fs.readdirSync(parent).filter((name) => name.startsWith(`${path.basename(target)}.betty-backup-`)).map((name) => path.join(parent, name)).sort();
 }
 
 afterEach(() => {
@@ -146,7 +146,7 @@ describe('update installation storage and ownership', () => {
     expect(selectedRoot(f.root)).toBe(f.root);
     fs.rmSync(f.paths.current);
     expect(selectedRoot(f.root)).toBe(f.root);
-    const generation = path.join(f.paths.generations, 'v2/lib/node_modules/@reunion-labs/chora');
+    const generation = path.join(f.paths.generations, 'v2/lib/node_modules/@reunion-labs/betty');
     fs.mkdirSync(generation, { recursive: true });
     linkAtomic(generation, f.paths.current);
     expect(selectedRoot(f.root)).toBe(generation);
@@ -165,7 +165,7 @@ describe('update installation storage and ownership', () => {
     expect(() => verifyManagedSkills(receipt, f.root)).not.toThrow();
     expect(discoverInstallation(packageRoot()).reason).toBe('not-npm-global');
     expect(discoverInstallation().supported).toBe(false);
-    vi.stubEnv('CHORA_UPDATE_ROOT', f.root);
+    vi.stubEnv('BETTY_UPDATE_ROOT', f.root);
     vi.spyOn(os, 'homedir').mockReturnValue(f.home);
     expect(discoverInstallation().supported).toBe(true);
   });
@@ -180,9 +180,9 @@ describe('update installation storage and ownership', () => {
       expect(discoverInstallation(f.root, f.home).reason).toBe('installation-identity-mismatch');
     }
     atomicJson(f.paths.receipt, receipt);
-    fs.rmSync(path.join(f.prefix, 'bin/chora'));
+    fs.rmSync(path.join(f.prefix, 'bin/betty'));
     expect(discoverInstallation(f.root, f.home).reason).toBe('entry-path-mismatch');
-    fs.symlinkSync(path.join(f.root, 'package.json'), path.join(f.prefix, 'bin/chora'));
+    fs.symlinkSync(path.join(f.root, 'package.json'), path.join(f.prefix, 'bin/betty'));
     expect(discoverInstallation(f.root, f.home).reason).toBe('entry-path-mismatch');
   });
 
@@ -193,12 +193,12 @@ describe('update installation storage and ownership', () => {
     initializeUpdateInstallation(source);
     expect(fs.existsSync(updatePaths(source).store)).toBe(false);
     initializeUpdateInstallation();
-    const linkedRoot = path.join(f.temporary, 'linked/lib/node_modules/@reunion-labs/chora');
+    const linkedRoot = path.join(f.temporary, 'linked/lib/node_modules/@reunion-labs/betty');
     fs.mkdirSync(path.dirname(linkedRoot), { recursive: true });
     fs.symlinkSync(f.root, linkedRoot);
     initializeUpdateInstallation(linkedRoot);
     expect(discoverInstallation(linkedRoot, f.home).reason).toBe('not-npm-global');
-    for (const root of [source, path.join(f.temporary, '_npx/hash/node_modules/@reunion-labs/chora'), path.join(f.temporary, 'project/node_modules/@reunion-labs/chora')]) {
+    for (const root of [source, path.join(f.temporary, '_npx/hash/node_modules/@reunion-labs/betty'), path.join(f.temporary, 'project/node_modules/@reunion-labs/betty')]) {
       expect(discoverInstallation(root, f.home)).toMatchObject({ supported: false, reason: 'not-npm-global', hint: expect.stringContaining('installer') });
     }
     const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
@@ -244,63 +244,63 @@ describe('managed bundled Skill enrollment and conflict protection', () => {
 
   it('preflights selected destinations before installer execution, preserving custom content and source links', () => {
     const f = fixture();
-    const source = path.join(f.root, 'skills/chora');
-    expect(() => preflightManagedSkill('chora', '/missing-source', ['codex'])).not.toThrow();
-    expect(() => preflightManagedSkill('chora', '/missing-source', ['unknown'], f.root, f.home)).toThrow('ENOENT');
-    expect(() => preflightManagedSkill('chora', source, ['codex'], f.root, f.home)).not.toThrow();
+    const source = path.join(f.root, 'skills/betty');
+    expect(() => preflightManagedSkill('betty', '/missing-source', ['codex'])).not.toThrow();
+    expect(() => preflightManagedSkill('betty', '/missing-source', ['unknown'], f.root, f.home)).toThrow('ENOENT');
+    expect(() => preflightManagedSkill('betty', source, ['codex'], f.root, f.home)).not.toThrow();
     const targets = installCopies(f.root, f.home);
-    expect(() => preflightManagedSkill('chora', source, ['codex', 'claude-code'], f.root, f.home)).not.toThrow();
+    expect(() => preflightManagedSkill('betty', source, ['codex', 'claude-code'], f.root, f.home)).not.toThrow();
     fs.rmSync(targets.claude, { recursive: true });
     fs.symlinkSync(targets.universal, targets.claude);
-    expect(() => preflightManagedSkill('chora', source, ['claude-code'], f.root, f.home)).not.toThrow();
+    expect(() => preflightManagedSkill('betty', source, ['claude-code'], f.root, f.home)).not.toThrow();
     write(path.join(targets.universal, 'custom.md'), 'local customization');
-    expect(() => preflightManagedSkill('chora', source, ['codex'], f.root, f.home)).toThrow('Modified or unowned');
+    expect(() => preflightManagedSkill('betty', source, ['codex'], f.root, f.home)).toThrow('Modified or unowned');
     for (const agents of [['unknown'], ['codex', 'opencode'], ['claude-code', 'opencode']]) {
-      expect(() => preflightManagedSkill('chora', source, agents, f.root, f.home)).toThrow('Modified or unowned');
+      expect(() => preflightManagedSkill('betty', source, agents, f.root, f.home)).toThrow('Modified or unowned');
     }
     fs.rmSync(path.join(targets.universal, 'custom.md'));
     const external = path.join(f.temporary, 'source-checkout');
     fs.cpSync(targets.universal, external, { recursive: true });
     fs.rmSync(targets.universal, { recursive: true });
     fs.symlinkSync(external, targets.universal);
-    expect(() => preflightManagedSkill('chora', source, ['codex'], f.root, f.home)).toThrow('Unmanaged Skill link');
+    expect(() => preflightManagedSkill('betty', source, ['codex'], f.root, f.home)).toThrow('Unmanaged Skill link');
     expect(fs.readlinkSync(targets.universal)).toBe(external);
     expect(fs.readFileSync(path.join(external, 'SKILL.md'), 'utf8')).toContain('version: 2.3.0');
   });
 
   it('preflights already managed links and unregistered npm targets without masking access failures', () => {
     const f = fixture();
-    const source = path.join(f.root, 'skills/chora');
+    const source = path.join(f.root, 'skills/betty');
     installCopies(f.root, f.home);
-    registerManagedSkill('chora', f.root, f.home);
-    vi.stubEnv('CHORA_UPDATE_ROOT', f.root);
+    registerManagedSkill('betty', f.root, f.home);
+    vi.stubEnv('BETTY_UPDATE_ROOT', f.root);
     vi.stubEnv('CLAUDE_CONFIG_DIR', path.join(f.home, '.claude'));
     vi.spyOn(os, 'homedir').mockReturnValue(f.home);
-    expect(() => preflightManagedSkill('chora', source, ['codex', 'claude-code'])).not.toThrow();
+    expect(() => preflightManagedSkill('betty', source, ['codex', 'claude-code'])).not.toThrow();
     fs.rmSync(f.paths.receipt);
-    expect(() => preflightManagedSkill('chora', source, ['codex', 'claude-code'], f.root, f.home, path.join(f.home, '.claude'))).not.toThrow();
-    const target = path.join(f.home, '.agents/skills/chora');
+    expect(() => preflightManagedSkill('betty', source, ['codex', 'claude-code'], f.root, f.home, path.join(f.home, '.claude'))).not.toThrow();
+    const target = path.join(f.home, '.agents/skills/betty');
     fs.rmSync(target);
     const lstat = fs.lstatSync;
     vi.spyOn(fs, 'lstatSync').mockImplementation(((file: fs.PathLike, opts?: fs.StatOptions) => {
       if (String(file) === target) throw Object.assign(new Error('preflight access denied'), { code: 'EACCES' });
       return lstat(file, opts as undefined);
     }) as typeof fs.lstatSync);
-    expect(() => preflightManagedSkill('chora', source, ['codex'], f.root, f.home)).toThrow('preflight access denied');
+    expect(() => preflightManagedSkill('betty', source, ['codex'], f.root, f.home)).toThrow('preflight access denied');
   });
 
   it('accepts its own links left dangling after npm replaced the package directory and receipt', () => {
     const f = fixture();
-    const claudeHome = path.join(f.home, '.claude'), source = path.join(f.root, 'skills/chora');
+    const claudeHome = path.join(f.home, '.claude'), source = path.join(f.root, 'skills/betty');
     const targets = installCopies(f.root, f.home);
-    registerManagedSkill('chora', f.root, f.home, claudeHome);
+    registerManagedSkill('betty', f.root, f.home, claudeHome);
     fs.rmSync(f.paths.store, { recursive: true, force: true });
     expect(fs.existsSync(targets.universal)).toBe(false);
-    expect(() => preflightManagedSkill('chora', source, ['codex', 'claude-code'], f.root, f.home, claudeHome)).not.toThrow();
+    expect(() => preflightManagedSkill('betty', source, ['codex', 'claude-code'], f.root, f.home, claudeHome)).not.toThrow();
     fs.rmSync(targets.claude);
     fs.symlinkSync(path.relative(path.dirname(targets.claude), targets.universal), targets.claude);
-    expect(() => preflightManagedSkill('chora', source, ['codex', 'claude-code'], f.root, f.home, claudeHome)).not.toThrow();
-    expect(fs.readlinkSync(targets.universal)).toBe(path.join(f.paths.current, 'skills/chora'));
+    expect(() => preflightManagedSkill('betty', source, ['codex', 'claude-code'], f.root, f.home, claudeHome)).not.toThrow();
+    expect(fs.readlinkSync(targets.universal)).toBe(path.join(f.paths.current, 'skills/betty'));
     expect(fs.existsSync(f.paths.store)).toBe(false);
   });
 
@@ -311,12 +311,12 @@ describe('managed bundled Skill enrollment and conflict protection', () => {
     const { content } = retire(f), edited = digestTree(content);
     // Node lists directory entries in byte order, so these siblings come before npm's retired copy.
     fs.mkdirSync(path.join(path.dirname(f.root), '.agent-skills-Q1w2E3r4'));
-    fs.mkdirSync(path.join(path.dirname(f.root), '.chora-.empty'));
-    write(path.join(path.dirname(f.root), '.chora-.lock'), 'not an installation\n');
+    fs.mkdirSync(path.join(path.dirname(f.root), '.betty-.empty'));
+    write(path.join(path.dirname(f.root), '.betty-.lock'), 'not an installation\n');
     expect(fs.existsSync(f.targets.universal)).toBe(false);
     expect(f.preflight).toThrow(`Modified or unowned Skill content: ${f.targets.universal}.`);
     expect(f.preflight).toThrow('moving the link does not keep them');
-    expect(f.preflight).toThrow('chora update recover --json');
+    expect(f.preflight).toThrow('betty update recover --json');
     fs.rmSync(f.targets.universal);
     expect(f.preflight).toThrow(`Modified or unowned Skill content: ${f.targets.claude}.`);
     fs.rmSync(f.targets.claude);
@@ -330,7 +330,7 @@ describe('managed bundled Skill enrollment and conflict protection', () => {
     const f = managedFixture(pointer);
     const { paths, content } = retire(f);
     expect(readJson<Installation>(paths.receipt)!.skills.map((skill) => skill.digest)).toEqual([digestTree(content), digestTree(content)]);
-    expect(digestTree(content)).not.toBe(digestTree(path.join(f.root, 'skills/chora')));
+    expect(digestTree(content)).not.toBe(digestTree(path.join(f.root, 'skills/betty')));
     expect(f.preflight).not.toThrow();
     fs.rmSync(f.targets.universal);
     fs.rmSync(f.targets.claude);
@@ -350,21 +350,21 @@ describe('managed bundled Skill enrollment and conflict protection', () => {
     const repointWithEditedCopy = (pointer: string) => {
       fs.rmSync(paths.current);
       fs.symlinkSync(pointer, paths.current);
-      fs.cpSync(content, path.join(retired, path.relative(f.root, pointer), 'skills/chora'), { recursive: true });
+      fs.cpSync(content, path.join(retired, path.relative(f.root, pointer), 'skills/betty'), { recursive: true });
     };
-    if (kind === 'a receipt for another root') atomicJson(paths.receipt, { ...receipt, root: path.join(f.temporary, 'other/lib/node_modules/@reunion-labs/chora') });
+    if (kind === 'a receipt for another root') atomicJson(paths.receipt, { ...receipt, root: path.join(f.temporary, 'other/lib/node_modules/@reunion-labs/betty') });
     if (kind === 'no receipt entry for the target') atomicJson(paths.receipt, { ...receipt, skills: receipt.skills.flatMap((skill) => [{ ...skill, target: `${skill.target}-old` }, { ...skill, name: 'other-skill' }]) });
     if (kind === 'malformed skills') atomicJson(paths.receipt, { ...receipt, skills: Object.fromEntries(receipt.skills.map((skill) => [skill.target, skill])) });
     if (kind === 'no receipt') fs.rmSync(paths.receipt);
     if (kind === 'no current pointer') fs.rmSync(paths.current);
     if (kind === 'a directory as current pointer') {
       fs.rmSync(paths.current);
-      fs.cpSync(content, path.join(paths.current, 'skills/chora'), { recursive: true });
+      fs.cpSync(content, path.join(paths.current, 'skills/betty'), { recursive: true });
     }
-    if (kind === 'a pointer to another package') repointWithEditedCopy(path.join(path.dirname(f.root), 'chora-fork'));
+    if (kind === 'a pointer to another package') repointWithEditedCopy(path.join(path.dirname(f.root), 'betty-fork'));
     if (kind === 'a pointer beside the generations directory') repointWithEditedCopy(path.join(f.paths.store, 'generations-old/g1'));
     if (kind === 'no Skill content') fs.rmSync(content, { recursive: true });
-    if (kind === 'an unrelated name') fs.renameSync(retired, path.join(path.dirname(retired), path.basename(retired).replace('.chora-', '.unrelated-')));
+    if (kind === 'an unrelated name') fs.renameSync(retired, path.join(path.dirname(retired), path.basename(retired).replace('.betty-', '.unrelated-')));
     if (kind === 'only a regular file under the retired name') {
       fs.rmSync(retired, { recursive: true });
       write(retired, 'not an installation\n');
@@ -375,51 +375,51 @@ describe('managed bundled Skill enrollment and conflict protection', () => {
 
   it('accepts its own links resolving to the bundled payload after a CLI-only reinstall recorded no Skills', () => {
     const f = fixture();
-    const claudeHome = path.join(f.home, '.claude'), source = path.join(f.root, 'skills/chora');
+    const claudeHome = path.join(f.home, '.claude'), source = path.join(f.root, 'skills/betty');
     const targets = installCopies(f.root, f.home);
-    registerManagedSkill('chora', f.root, f.home, claudeHome);
+    registerManagedSkill('betty', f.root, f.home, claudeHome);
     fs.rmSync(f.paths.store, { recursive: true, force: true });
     initializeUpdateInstallation(f.root, true, f.home);
     const receipt = fs.readFileSync(f.paths.receipt, 'utf8');
     expect(JSON.parse(receipt)).toMatchObject({ cliOnly: true, skills: [] });
     for (const target of [targets.universal, targets.claude]) expect(fs.realpathSync(target)).toBe(source);
-    expect(() => preflightManagedSkill('chora', source, ['codex', 'claude-code'], f.root, f.home, claudeHome)).not.toThrow();
+    expect(() => preflightManagedSkill('betty', source, ['codex', 'claude-code'], f.root, f.home, claudeHome)).not.toThrow();
     expect(fs.readFileSync(f.paths.receipt, 'utf8')).toBe(receipt);
   });
 
   it.each(['no receipt', 'a CLI-only receipt'] as const)('refuses its own link resolving to modified content with %s and keeps the edit', (state) => {
     const f = fixture();
-    const claudeHome = path.join(f.home, '.claude'), source = path.join(f.root, 'skills/chora');
+    const claudeHome = path.join(f.home, '.claude'), source = path.join(f.root, 'skills/betty');
     const targets = installCopies(f.root, f.home);
-    registerManagedSkill('chora', f.root, f.home, claudeHome);
+    registerManagedSkill('betty', f.root, f.home, claudeHome);
     fs.rmSync(f.paths.store, { recursive: true, force: true });
     if (state === 'a CLI-only receipt') initializeUpdateInstallation(f.root, true, f.home);
-    const generation = path.join(f.paths.generations, 'edited/lib/node_modules/@reunion-labs/chora');
+    const generation = path.join(f.paths.generations, 'edited/lib/node_modules/@reunion-labs/betty');
     fs.mkdirSync(path.join(generation, 'skills'), { recursive: true });
-    fs.cpSync(source, path.join(generation, 'skills/chora'), { recursive: true });
+    fs.cpSync(source, path.join(generation, 'skills/betty'), { recursive: true });
     linkAtomic(generation, f.paths.current);
     write(path.join(targets.universal, 'SKILL.md'), 'user edit through the managed link\n');
-    const preflight = () => preflightManagedSkill('chora', source, ['codex', 'claude-code'], f.root, f.home, claudeHome);
+    const preflight = () => preflightManagedSkill('betty', source, ['codex', 'claude-code'], f.root, f.home, claudeHome);
     expect(preflight).toThrow(`Modified or unowned Skill content: ${targets.universal}.`);
     expect(preflight).not.toThrow('moving the link');
-    expect(fs.readlinkSync(targets.universal)).toBe(path.join(f.paths.current, 'skills/chora'));
+    expect(fs.readlinkSync(targets.universal)).toBe(path.join(f.paths.current, 'skills/betty'));
     expect(fs.readFileSync(path.join(targets.universal, 'SKILL.md'), 'utf8')).toBe('user edit through the managed link\n');
   });
 
   it.each(['no receipt', 'a receipt listing both targets'] as const)('refuses links into another installation root with %s, whether they dangle or hold identical content', (state) => {
     const f = fixture(), other = fixture();
-    const claudeHome = path.join(f.home, '.claude'), source = path.join(f.root, 'skills/chora');
+    const claudeHome = path.join(f.home, '.claude'), source = path.join(f.root, 'skills/betty');
     const targets = installCopies(f.root, f.home);
-    registerManagedSkill('chora', f.root, f.home, claudeHome);
+    registerManagedSkill('betty', f.root, f.home, claudeHome);
     if (state === 'no receipt') fs.rmSync(f.paths.store, { recursive: true, force: true });
-    const own = fs.readlinkSync(targets.universal), foreign = path.join(other.paths.current, 'skills/chora');
+    const own = fs.readlinkSync(targets.universal), foreign = path.join(other.paths.current, 'skills/betty');
     expect(digestTree(foreign)).toBe(digestTree(source));
     for (const dangling of [false, true]) {
       if (dangling) fs.rmSync(other.paths.store, { recursive: true, force: true });
       for (const target of [targets.universal, targets.claude]) {
         fs.rmSync(target);
         fs.symlinkSync(foreign, target);
-        expect(() => preflightManagedSkill('chora', source, ['codex', 'claude-code'], f.root, f.home, claudeHome)).toThrow(`Unmanaged Skill link: ${target}.`);
+        expect(() => preflightManagedSkill('betty', source, ['codex', 'claude-code'], f.root, f.home, claudeHome)).toThrow(`Unmanaged Skill link: ${target}.`);
         expect(fs.readlinkSync(target)).toBe(foreign);
         fs.rmSync(target);
         fs.symlinkSync(own, target);
@@ -429,40 +429,40 @@ describe('managed bundled Skill enrollment and conflict protection', () => {
 
   it.each(['a removed source checkout', 'the bundled payload outside the update pointer'] as const)('refuses a link to %s at either target next to its own dangling links', (kind) => {
     const f = fixture();
-    const claudeHome = path.join(f.home, '.claude'), source = path.join(f.root, 'skills/chora');
+    const claudeHome = path.join(f.home, '.claude'), source = path.join(f.root, 'skills/betty');
     const targets = installCopies(f.root, f.home);
-    registerManagedSkill('chora', f.root, f.home, claudeHome);
+    registerManagedSkill('betty', f.root, f.home, claudeHome);
     fs.rmSync(f.paths.store, { recursive: true, force: true });
     const own = fs.readlinkSync(targets.universal);
-    const external = kind === 'a removed source checkout' ? path.join(f.temporary, 'removed-checkout/skills/chora') : source;
+    const external = kind === 'a removed source checkout' ? path.join(f.temporary, 'removed-checkout/skills/betty') : source;
     expect(fs.existsSync(external)).toBe(kind !== 'a removed source checkout');
     for (const target of [targets.universal, targets.claude]) {
       fs.rmSync(target);
       fs.symlinkSync(external, target);
-      expect(() => preflightManagedSkill('chora', source, ['codex', 'claude-code'], f.root, f.home, claudeHome)).toThrow(`Unmanaged Skill link: ${target}.`);
+      expect(() => preflightManagedSkill('betty', source, ['codex', 'claude-code'], f.root, f.home, claudeHome)).toThrow(`Unmanaged Skill link: ${target}.`);
       expect(fs.readlinkSync(target)).toBe(external);
       fs.rmSync(target);
       fs.symlinkSync(own, target);
     }
   });
 
-  it.each(['a generation path of this root', 'current/skills/other-skill', 'a case variant of its own link', 'current/skills/chora-copy'] as const)('refuses a link to %s at either target although it resembles its own link', (kind) => {
+  it.each(['a generation path of this root', 'current/skills/other-skill', 'a case variant of its own link', 'current/skills/betty-copy'] as const)('refuses a link to %s at either target although it resembles its own link', (kind) => {
     const f = fixture();
-    const claudeHome = path.join(f.home, '.claude'), source = path.join(f.root, 'skills/chora');
+    const claudeHome = path.join(f.home, '.claude'), source = path.join(f.root, 'skills/betty');
     const targets = installCopies(f.root, f.home);
-    registerManagedSkill('chora', f.root, f.home, claudeHome);
+    registerManagedSkill('betty', f.root, f.home, claudeHome);
     const own = fs.readlinkSync(targets.universal);
     const external = {
-      'a generation path of this root': path.join(f.paths.generations, 'g1/node_modules/@reunion-labs/chora/skills/chora'),
+      'a generation path of this root': path.join(f.paths.generations, 'g1/node_modules/@reunion-labs/betty/skills/betty'),
       'current/skills/other-skill': path.join(f.paths.current, 'skills/other-skill'),
-      'a case variant of its own link': path.join(f.paths.current, 'skills/Chora'),
-      'current/skills/chora-copy': path.join(f.paths.current, 'skills/chora-copy')
+      'a case variant of its own link': path.join(f.paths.current, 'skills/Betty'),
+      'current/skills/betty-copy': path.join(f.paths.current, 'skills/betty-copy')
     }[kind];
     if (kind !== 'a case variant of its own link') fs.cpSync(source, external, { recursive: true });
     for (const target of [targets.universal, targets.claude]) {
       fs.rmSync(target);
       fs.symlinkSync(external, target);
-      expect(() => preflightManagedSkill('chora', source, ['codex', 'claude-code'], f.root, f.home, claudeHome)).toThrow(`Unmanaged Skill link: ${target}.`);
+      expect(() => preflightManagedSkill('betty', source, ['codex', 'claude-code'], f.root, f.home, claudeHome)).toThrow(`Unmanaged Skill link: ${target}.`);
       expect(fs.readlinkSync(target)).toBe(external);
       fs.rmSync(target);
       fs.symlinkSync(own, target);
@@ -473,34 +473,34 @@ describe('managed bundled Skill enrollment and conflict protection', () => {
     registerManagedSkill('third-party');
     const f = fixture();
     const targets = installCopies(f.root, f.home);
-    registerManagedSkill('chora', f.root, f.home);
+    registerManagedSkill('betty', f.root, f.home);
     const receipt = readJson<Installation>(f.paths.receipt)!;
     expect(receipt.cliOnly).toBe(false);
     expect(receipt.skills.map((skill) => skill.target)).toEqual([targets.universal, targets.claude]);
-    expect(fs.readlinkSync(targets.universal)).toBe(path.join(f.paths.current, 'skills/chora'));
+    expect(fs.readlinkSync(targets.universal)).toBe(path.join(f.paths.current, 'skills/betty'));
     expect(() => verifyManagedSkills(receipt, f.root)).not.toThrow();
-    for (const target of [targets.universal, targets.claude]) expect(fs.readdirSync(path.dirname(target))).toEqual(['chora']);
-    registerManagedSkill('chora', f.root, f.home);
+    for (const target of [targets.universal, targets.claude]) expect(fs.readdirSync(path.dirname(target))).toEqual(['betty']);
+    registerManagedSkill('betty', f.root, f.home);
     expect(readJson<Installation>(f.paths.receipt)!.skills).toHaveLength(2);
-    for (const target of [targets.universal, targets.claude]) expect(fs.readdirSync(path.dirname(target))).toEqual(['chora']);
-    registerManagedSkill('chora-extra', f.root, f.home);
+    for (const target of [targets.universal, targets.claude]) expect(fs.readdirSync(path.dirname(target))).toEqual(['betty']);
+    registerManagedSkill('betty-extra', f.root, f.home);
     expect(readJson<Installation>(f.paths.receipt)!.skills).toHaveLength(2);
-    expect(fs.existsSync(path.join(f.home, '.agents/skills/chora-extra'))).toBe(false);
+    expect(fs.existsSync(path.join(f.home, '.agents/skills/betty-extra'))).toBe(false);
   });
 
   it('replaces an identical copy and its standard Claude alias without leaving backups and never touches earlier backups', () => {
     const f = fixture();
     const targets = installCopies(f.root, f.home);
-    const payload = path.join(f.root, 'skills/chora');
+    const payload = path.join(f.root, 'skills/betty');
     fs.rmSync(targets.claude, { recursive: true });
     fs.symlinkSync(targets.universal, targets.claude);
-    const earlierCopy = `${targets.universal}.chora-backup-earlier`;
-    const earlierLink = `${targets.claude}.chora-backup-earlier`;
+    const earlierCopy = `${targets.universal}.betty-backup-earlier`;
+    const earlierLink = `${targets.claude}.betty-backup-earlier`;
     fs.cpSync(payload, earlierCopy, { recursive: true });
     fs.symlinkSync(targets.universal, earlierLink);
-    registerManagedSkill('chora', f.root, f.home);
+    registerManagedSkill('betty', f.root, f.home);
     expect(readJson<Installation>(f.paths.receipt)!.skills.map((skill) => skill.target)).toEqual([targets.universal, targets.claude]);
-    for (const target of [targets.universal, targets.claude]) expect(fs.readlinkSync(target)).toBe(path.join(f.paths.current, 'skills/chora'));
+    for (const target of [targets.universal, targets.claude]) expect(fs.readlinkSync(target)).toBe(path.join(f.paths.current, 'skills/betty'));
     expect(backups(targets.universal)).toEqual([earlierCopy]);
     expect(backups(targets.claude)).toEqual([earlierLink]);
     expect(digestTree(earlierCopy)).toBe(digestTree(payload));
@@ -512,10 +512,10 @@ describe('managed bundled Skill enrollment and conflict protection', () => {
     const targets = installCopies(f.root, f.home);
     const rm = fs.rmSync;
     const removal = vi.spyOn(fs, 'rmSync').mockImplementation((target, opts) => {
-      if (String(target).startsWith(`${targets.universal}.chora-backup-`)) throw Object.assign(new Error('synthetic backup removal denied'), { code: 'EACCES' });
+      if (String(target).startsWith(`${targets.universal}.betty-backup-`)) throw Object.assign(new Error('synthetic backup removal denied'), { code: 'EACCES' });
       rm(target, opts);
     });
-    expect(() => registerManagedSkill('chora', f.root, f.home)).not.toThrow();
+    expect(() => registerManagedSkill('betty', f.root, f.home)).not.toThrow();
     const receipt = readJson<Installation>(f.paths.receipt)!;
     expect(receipt.skills.map((skill) => skill.target)).toEqual([targets.universal, targets.claude]);
     expect(() => verifyManagedSkills(receipt, f.root)).not.toThrow();
@@ -523,7 +523,7 @@ describe('managed bundled Skill enrollment and conflict protection', () => {
     expect(kept).toHaveLength(1);
     expect(removal).toHaveBeenCalledWith(kept[0], { recursive: true, force: true });
     expect(digestTree(kept[0])).toBe(receipt.skills[0].digest);
-    expect(fs.readdirSync(path.dirname(targets.claude))).toEqual(['chora']);
+    expect(fs.readdirSync(path.dirname(targets.claude))).toEqual(['betty']);
   });
 
   it('keeps the backup of a copy written to after the readback hashed it', () => {
@@ -539,36 +539,36 @@ describe('managed bundled Skill enrollment and conflict protection', () => {
       }
       return readdir(directory, options as undefined);
     }) as typeof fs.readdirSync);
-    registerManagedSkill('chora', f.root, f.home);
+    registerManagedSkill('betty', f.root, f.home);
     expect(written).toBe(true);
     expect(readJson<Installation>(f.paths.receipt)!.skills.map((skill) => skill.target)).toEqual([targets.universal, targets.claude]);
-    expect(fs.readlinkSync(targets.universal)).toBe(path.join(f.paths.current, 'skills/chora'));
+    expect(fs.readlinkSync(targets.universal)).toBe(path.join(f.paths.current, 'skills/betty'));
     const [kept] = backups(targets.universal);
     expect(backups(targets.universal)).toEqual([kept]);
     expect(fs.readFileSync(path.join(kept, 'my-notes.md'), 'utf8')).toBe(notes);
     expect(backups(targets.claude)).toEqual([]);
-    expect(fs.existsSync(path.join(f.root, 'skills/chora/my-notes.md'))).toBe(false);
+    expect(fs.existsSync(path.join(f.root, 'skills/betty/my-notes.md'))).toBe(false);
   });
 
   it('registers only selected known agent targets without enabling unrelated agents', () => {
     const f = fixture();
-    const universal = path.join(f.home, '.agents/skills/chora');
+    const universal = path.join(f.home, '.agents/skills/betty');
     fs.mkdirSync(path.dirname(universal), { recursive: true });
-    fs.cpSync(path.join(f.root, 'skills/chora'), universal, { recursive: true });
-    registerManagedSkill('chora', f.root, f.home, undefined, ['codex']);
+    fs.cpSync(path.join(f.root, 'skills/betty'), universal, { recursive: true });
+    registerManagedSkill('betty', f.root, f.home, undefined, ['codex']);
     expect(readJson<Installation>(f.paths.receipt)!.skills.map((skill) => skill.target)).toEqual([universal]);
     expect(fs.existsSync(path.join(f.home, '.claude'))).toBe(false);
     const before = fs.readFileSync(f.paths.receipt, 'utf8');
-    registerManagedSkill('chora', f.root, f.home, undefined, ['unknown-agent']);
+    registerManagedSkill('betty', f.root, f.home, undefined, ['unknown-agent']);
     expect(fs.readFileSync(f.paths.receipt, 'utf8')).toBe(before);
   });
 
   it('requires both targets to match all bundled content before registration can succeed', () => {
     const f = fixture();
-    expect(() => registerManagedSkill('chora', f.root, f.home)).toThrow('Skill readback failed');
+    expect(() => registerManagedSkill('betty', f.root, f.home)).toThrow('Skill readback failed');
     const targets = installCopies(f.root, f.home);
     write(path.join(targets.universal, 'SKILL.md'), 'local custom content');
-    expect(() => registerManagedSkill('chora', f.root, f.home)).toThrow('Skill readback failed');
+    expect(() => registerManagedSkill('betty', f.root, f.home)).toThrow('Skill readback failed');
     expect(fs.readFileSync(path.join(targets.universal, 'SKILL.md'), 'utf8')).toBe('local custom content');
   });
 
@@ -576,10 +576,10 @@ describe('managed bundled Skill enrollment and conflict protection', () => {
     const f = fixture();
     const targets = installCopies(f.root, f.home);
     const external = path.join(f.temporary, 'source-skill');
-    fs.cpSync(path.join(f.root, 'skills/chora'), external, { recursive: true });
+    fs.cpSync(path.join(f.root, 'skills/betty'), external, { recursive: true });
     fs.rmSync(targets.claude, { recursive: true });
     fs.symlinkSync(external, targets.claude);
-    expect(() => registerManagedSkill('chora', f.root, f.home)).toThrow('Unmanaged Skill link');
+    expect(() => registerManagedSkill('betty', f.root, f.home)).toThrow('Unmanaged Skill link');
     expect(fs.readlinkSync(targets.claude)).toBe(external);
   });
 
@@ -587,9 +587,9 @@ describe('managed bundled Skill enrollment and conflict protection', () => {
     const f = fixture();
     const targets = installCopies(f.root, f.home);
     vi.spyOn(fs, 'symlinkSync').mockImplementationOnce(() => { throw new Error('synthetic permission denial'); });
-    expect(() => registerManagedSkill('chora', f.root, f.home)).toThrow('permission denial');
+    expect(() => registerManagedSkill('betty', f.root, f.home)).toThrow('permission denial');
     expect(fs.lstatSync(targets.universal).isDirectory()).toBe(true);
-    expect(digestTree(targets.universal)).toBe(digestTree(path.join(f.root, 'skills/chora')));
+    expect(digestTree(targets.universal)).toBe(digestTree(path.join(f.root, 'skills/betty')));
   });
 
   it('keeps the backup of a copy when registration fails and its rollback cannot restore it', () => {
@@ -598,13 +598,13 @@ describe('managed bundled Skill enrollment and conflict protection', () => {
     const rename = fs.renameSync;
     vi.spyOn(fs, 'renameSync').mockImplementation((source, target) => {
       if (String(target) === f.paths.receipt) throw new Error('synthetic receipt write failure');
-      if (String(source).startsWith(`${targets.universal}.chora-backup-`)) throw new Error('synthetic restore denied');
+      if (String(source).startsWith(`${targets.universal}.betty-backup-`)) throw new Error('synthetic restore denied');
       rename(source, target);
     });
-    expect(() => registerManagedSkill('chora', f.root, f.home)).toThrow('synthetic restore denied');
+    expect(() => registerManagedSkill('betty', f.root, f.home)).toThrow('synthetic restore denied');
     const kept = backups(targets.universal);
     expect(kept).toHaveLength(1);
-    expect(digestTree(kept[0])).toBe(digestTree(path.join(f.root, 'skills/chora')));
+    expect(digestTree(kept[0])).toBe(digestTree(path.join(f.root, 'skills/betty')));
     expect(fs.lstatSync(targets.claude).isDirectory()).toBe(true);
     expect(backups(targets.claude)).toEqual([]);
     expect(readJson<Installation>(f.paths.receipt)!.skills).toEqual([]);
@@ -617,7 +617,7 @@ describe('managed bundled Skill enrollment and conflict protection', () => {
     fs.cpSync(targets.universal, source, { recursive: true });
     fs.rmSync(targets.universal, { recursive: true });
     fs.symlinkSync(source, targets.universal);
-    expect(() => registerManagedSkill('chora', f.root, f.home)).toThrow('Unmanaged Skill link');
+    expect(() => registerManagedSkill('betty', f.root, f.home)).toThrow('Unmanaged Skill link');
     expect(fs.readlinkSync(targets.universal)).toBe(source);
     fs.rmSync(targets.universal);
     fs.cpSync(source, targets.universal, { recursive: true });
@@ -628,7 +628,7 @@ describe('managed bundled Skill enrollment and conflict protection', () => {
       if (String(file).startsWith(f.paths.receipt)) throw new Error('receipt permission denied');
       return originalWrite(file, data, options);
     });
-    expect(() => registerManagedSkill('chora', f.root, f.home)).toThrow('receipt permission denied');
+    expect(() => registerManagedSkill('betty', f.root, f.home)).toThrow('receipt permission denied');
     expect(fs.lstatSync(targets.universal).isDirectory()).toBe(true);
     expect(fs.readlinkSync(targets.claude)).toBe(targets.universal);
     expect(readJson<Installation>(f.paths.receipt)!.skills).toEqual([]);
@@ -637,25 +637,25 @@ describe('managed bundled Skill enrollment and conflict protection', () => {
   it('records custom replacements selectively and reenrolls only selected recorded targets', () => {
     const f = fixture();
     const base = installCopies(f.root, f.home);
-    registerManagedSkill('chora', f.root, f.home);
-    const replacement = beginSkillReplacement('chora', ['codex'], f.root, f.home)!;
-    write(path.join(base.universal, 'SKILL.md'), 'custom chora');
+    registerManagedSkill('betty', f.root, f.home);
+    const replacement = beginSkillReplacement('betty', ['codex'], f.root, f.home)!;
+    write(path.join(base.universal, 'SKILL.md'), 'custom betty');
     replacement.commitCustom();
     const before = readJson<Installation>(f.paths.receipt)!;
     expect(before.cliOnly).toBe(false);
     expect(before.customSkills).toHaveLength(1);
     expect(before.skills.map((skill) => skill.target)).toEqual([base.claude]);
-    const second = beginSkillReplacement('chora', ['codex'], f.root, f.home)!;
+    const second = beginSkillReplacement('betty', ['codex'], f.root, f.home)!;
     write(path.join(base.universal, 'SKILL.md'), 'second explicit custom payload');
     second.commitCustom();
     const changed = readJson<Installation>(f.paths.receipt)!;
     expect(changed.customSkills).toHaveLength(1);
     expect(changed.customSkills![0].target).toBe(base.universal);
     expect(changed.customSkills![0].digest).toBe(digestTree(base.universal));
-    preflightManagedSkill('chora', path.join(f.root, 'skills/chora'), ['codex'], f.root, f.home);
-    beginSkillReplacement('chora', ['codex'], f.root, f.home);
-    fs.cpSync(path.join(f.root, 'skills/chora'), base.universal, { recursive: true });
-    registerManagedSkill('chora', f.root, f.home, undefined, ['codex']);
+    preflightManagedSkill('betty', path.join(f.root, 'skills/betty'), ['codex'], f.root, f.home);
+    beginSkillReplacement('betty', ['codex'], f.root, f.home);
+    fs.cpSync(path.join(f.root, 'skills/betty'), base.universal, { recursive: true });
+    registerManagedSkill('betty', f.root, f.home, undefined, ['codex']);
     const restored = readJson<Installation>(f.paths.receipt)!;
     expect(restored.customSkills).toEqual([]);
     expect(restored.skills.map((skill) => skill.target)).toEqual([base.claude, base.universal]);
@@ -672,22 +672,22 @@ describe('managed bundled Skill enrollment and conflict protection', () => {
       fs.symlinkSync(targets.universal, targets.claude);
     }
     const receipt = readJson<Installation>(f.paths.receipt)!;
-    receipt.customSkills = [targets.universal, targets.claude].map((target) => ({ name: 'chora', target, digest: digestTree(target) }));
+    receipt.customSkills = [targets.universal, targets.claude].map((target) => ({ name: 'betty', target, digest: digestTree(target) }));
     atomicJson(f.paths.receipt, receipt);
-    const source = path.join(f.root, 'skills/chora');
+    const source = path.join(f.root, 'skills/betty');
     if (kind === 'external link' || kind === 'canonical source link') {
       const external = path.join(f.temporary, 'external-source');
       fs.cpSync(targets.universal, external, { recursive: true });
       const target = kind === 'external link' ? targets.claude : targets.universal;
       fs.rmSync(target, { recursive: true });
       fs.symlinkSync(external, target);
-      expect(() => preflightManagedSkill('chora', source, ['codex', 'claude-code'], f.root, f.home)).toThrow('Unmanaged Skill link');
+      expect(() => preflightManagedSkill('betty', source, ['codex', 'claude-code'], f.root, f.home)).toThrow('Unmanaged Skill link');
       expect(fs.readlinkSync(target)).toBe(external);
       expect(digestTree(external)).toBe(receipt.customSkills[0].digest);
     } else {
-      expect(() => preflightManagedSkill('chora', source, ['codex', 'claude-code'], f.root, f.home)).not.toThrow();
+      expect(() => preflightManagedSkill('betty', source, ['codex', 'claude-code'], f.root, f.home)).not.toThrow();
       write(path.join(targets.universal, 'custom.txt'), 'later user customization');
-      expect(() => preflightManagedSkill('chora', source, ['codex', 'claude-code'], f.root, f.home)).toThrow('Modified or unowned');
+      expect(() => preflightManagedSkill('betty', source, ['codex', 'claude-code'], f.root, f.home)).toThrow('Modified or unowned');
       expect(fs.readFileSync(path.join(targets.universal, 'custom.txt'), 'utf8')).toBe('later user customization');
     }
     expect(readJson<Installation>(f.paths.receipt)).toEqual(receipt);
@@ -696,10 +696,10 @@ describe('managed bundled Skill enrollment and conflict protection', () => {
   it('rolls back newly created targets without touching a missing installation or unknown Skill', () => {
     const f = fixture();
     expect(beginSkillReplacement('third-party', ['codex'], f.root, f.home)).toBeUndefined();
-    expect(beginSkillReplacement('chora', ['codex'], f.home, f.home)).toBeUndefined();
+    expect(beginSkillReplacement('betty', ['codex'], f.home, f.home)).toBeUndefined();
     const receipt = fs.readFileSync(f.paths.receipt, 'utf8');
-    const target = path.join(f.home, '.agents/skills/chora');
-    const replacement = beginSkillReplacement('chora', ['codex'], f.root, f.home)!;
+    const target = path.join(f.home, '.agents/skills/betty');
+    const replacement = beginSkillReplacement('betty', ['codex'], f.root, f.home)!;
     write(path.join(target, 'SKILL.md'), 'incomplete first install');
     replacement.rollback();
     expect(fs.existsSync(target)).toBe(false);
@@ -727,9 +727,9 @@ describe('managed bundled Skill enrollment and conflict protection', () => {
         rename(source, target);
       });
     }
-    expect(() => beginSkillReplacement('chora', ['codex', 'claude-code'], f.root, f.home)).toThrow(failure === 'ordinary file' ? 'Unsupported Skill target' : `synthetic ${failure} denied`);
+    expect(() => beginSkillReplacement('betty', ['codex', 'claude-code'], f.root, f.home)).toThrow(failure === 'ordinary file' ? 'Unsupported Skill target' : `synthetic ${failure} denied`);
     expect(digestTree(targets.universal)).toBe(original);
-    expect(fs.readdirSync(path.dirname(targets.universal))).toEqual(['chora']);
+    expect(fs.readdirSync(path.dirname(targets.universal))).toEqual(['betty']);
     expect(fs.readFileSync(f.paths.receipt, 'utf8')).toBe(receipt);
     if (failure === 'ordinary file') expect(fs.readFileSync(targets.claude, 'utf8')).toBe('user file');
   });
@@ -737,15 +737,15 @@ describe('managed bundled Skill enrollment and conflict protection', () => {
   it('commits a bundled replacement by dropping displaced links and payload copies while keeping differing content and earlier backups', () => {
     const f = fixture();
     const targets = installCopies(f.root, f.home);
-    const payload = path.join(f.root, 'skills/chora');
+    const payload = path.join(f.root, 'skills/betty');
     write(path.join(targets.universal, 'custom.md'), 'differing custom content');
     const customDigest = digestTree(targets.universal);
-    const earlier = `${targets.claude}.chora-backup-earlier`;
+    const earlier = `${targets.claude}.betty-backup-earlier`;
     fs.cpSync(payload, earlier, { recursive: true });
     const replaceWithPayload = () => {
-      const replacement = beginSkillReplacement('chora', ['codex', 'claude-code'], f.root, f.home)!;
+      const replacement = beginSkillReplacement('betty', ['codex', 'claude-code'], f.root, f.home)!;
       for (const target of [targets.universal, targets.claude]) fs.cpSync(payload, target, { recursive: true });
-      registerManagedSkill('chora', f.root, f.home);
+      registerManagedSkill('betty', f.root, f.home);
       replacement.commitManaged();
     };
     replaceWithPayload();
@@ -764,15 +764,15 @@ describe('managed bundled Skill enrollment and conflict protection', () => {
 
   it('compares displaced copies with the payload of the selected generation, not the bootstrap package', () => {
     const f = managedFixture('a generation');
-    const bootstrap = path.join(f.root, 'skills/chora'), selected = path.join(f.active, 'skills/chora');
+    const bootstrap = path.join(f.root, 'skills/betty'), selected = path.join(f.active, 'skills/betty');
     expect(digestTree(selected)).not.toBe(digestTree(bootstrap));
     for (const [target, content] of [[f.targets.universal, selected], [f.targets.claude, bootstrap]]) {
       fs.rmSync(target);
       fs.cpSync(content, target, { recursive: true });
     }
-    const replacement = beginSkillReplacement('chora', ['codex', 'claude-code'], f.root, f.home, f.claudeHome)!;
+    const replacement = beginSkillReplacement('betty', ['codex', 'claude-code'], f.root, f.home, f.claudeHome)!;
     for (const target of [f.targets.universal, f.targets.claude]) fs.cpSync(selected, target, { recursive: true });
-    registerManagedSkill('chora', f.root, f.home, f.claudeHome);
+    registerManagedSkill('betty', f.root, f.home, f.claudeHome);
     replacement.commitManaged();
     expect(readJson<Installation>(f.paths.receipt)!.skills.map((skill) => skill.digest)).toEqual([digestTree(selected), digestTree(selected)]);
     expect(backups(f.targets.universal)).toEqual([]);
@@ -783,27 +783,27 @@ describe('managed bundled Skill enrollment and conflict protection', () => {
 
   it('keeps displaced entries it cannot inspect or remove and skips targets that were absent', () => {
     const f = fixture();
-    const payload = path.join(f.root, 'skills/chora');
-    const universal = path.join(f.home, '.agents/skills/chora'), claude = path.join(f.home, '.claude/skills/chora');
+    const payload = path.join(f.root, 'skills/betty');
+    const universal = path.join(f.home, '.agents/skills/betty'), claude = path.join(f.home, '.claude/skills/betty');
     for (const target of [universal, claude]) fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.cpSync(payload, universal, { recursive: true });
     fs.symlinkSync(payload, path.join(universal, 'nested-link'));
-    const first = beginSkillReplacement('chora', ['codex', 'claude-code'], f.root, f.home)!;
+    const first = beginSkillReplacement('betty', ['codex', 'claude-code'], f.root, f.home)!;
     for (const target of [universal, claude]) fs.cpSync(payload, target, { recursive: true });
-    registerManagedSkill('chora', f.root, f.home);
+    registerManagedSkill('betty', f.root, f.home);
     first.commitManaged();
     const [unreadable] = backups(universal);
     expect(backups(universal)).toEqual([unreadable]);
     expect(fs.readlinkSync(path.join(unreadable, 'nested-link'))).toBe(payload);
     expect(backups(claude)).toEqual([]);
-    const second = beginSkillReplacement('chora', ['codex', 'claude-code'], f.root, f.home)!;
+    const second = beginSkillReplacement('betty', ['codex', 'claude-code'], f.root, f.home)!;
     for (const target of [universal, claude]) fs.cpSync(payload, target, { recursive: true });
-    registerManagedSkill('chora', f.root, f.home);
+    registerManagedSkill('betty', f.root, f.home);
     const [vanished] = backups(universal).filter((entry) => entry !== unreadable);
     fs.rmSync(vanished);
     const rm = fs.rmSync;
     const removal = vi.spyOn(fs, 'rmSync').mockImplementation((target, opts) => {
-      if (String(target).startsWith(`${claude}.chora-backup-`)) throw Object.assign(new Error('synthetic backup removal denied'), { code: 'EPERM' });
+      if (String(target).startsWith(`${claude}.betty-backup-`)) throw Object.assign(new Error('synthetic backup removal denied'), { code: 'EPERM' });
       rm(target, opts);
     });
     expect(() => second.commitManaged()).not.toThrow();
@@ -811,7 +811,7 @@ describe('managed bundled Skill enrollment and conflict protection', () => {
     expect(backups(claude)).toEqual([stuck]);
     expect(removal).toHaveBeenCalledWith(stuck, { recursive: true, force: true });
     expect(removal).not.toHaveBeenCalledWith(vanished, expect.anything());
-    expect(fs.readlinkSync(stuck)).toBe(path.join(f.paths.current, 'skills/chora'));
+    expect(fs.readlinkSync(stuck)).toBe(path.join(f.paths.current, 'skills/betty'));
     expect(backups(universal)).toEqual([unreadable]);
     expect(() => verifyManagedSkills(readJson<Installation>(f.paths.receipt)!, f.root)).not.toThrow();
   });
@@ -824,16 +824,16 @@ describe('managed bundled Skill enrollment and conflict protection', () => {
     receipt.skills = [{ name: 'third-party', target: f.home, digest: '' }];
     expect(() => verifyManagedSkills(receipt, f.root)).toThrow('Unrecognized managed Skill');
     const targets = installCopies(f.root, f.home);
-    registerManagedSkill('chora', f.root, f.home);
+    registerManagedSkill('betty', f.root, f.home);
     const managed = readJson<Installation>(f.paths.receipt)!;
     fs.rmSync(targets.universal);
     fs.mkdirSync(targets.universal);
     expect(() => verifyManagedSkills(managed, f.root)).toThrow('Skill link conflict');
     fs.rmSync(targets.universal, { recursive: true });
-    fs.symlinkSync(path.join(f.root, 'skills/chora'), targets.universal);
+    fs.symlinkSync(path.join(f.root, 'skills/betty'), targets.universal);
     expect(() => verifyManagedSkills(managed, f.root)).toThrow('Skill link conflict');
     fs.rmSync(targets.universal);
-    fs.symlinkSync(path.join(f.paths.current, 'skills/chora'), targets.universal);
+    fs.symlinkSync(path.join(f.paths.current, 'skills/betty'), targets.universal);
     write(path.join(targets.universal, 'SKILL.md'), 'modified through the managed link');
     expect(() => verifyManagedSkills(managed, f.root)).toThrow('Modified Skill content');
   });

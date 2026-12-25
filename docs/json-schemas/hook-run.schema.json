@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Chora durable Hook run v1",
+  "title": "Betty durable Hook run v1",
   "type": "object",
   "properties": {
     "schemaVersion": {
@@ -419,7 +419,7 @@
             "parent_id": {
               "type": "string",
               "minLength": 1,
-              "description": "Present only on child tasks (chora child create): the id of the parent task."
+              "description": "Present only on child tasks (betty child create): the id of the parent task."
             }
           },
           "required": [
@@ -791,7 +791,7 @@
                 "parent_id": {
                   "type": "string",
                   "minLength": 1,
-                  "description": "Present only on child tasks (chora child create): the id of the parent task."
+                  "description": "Present only on child tasks (betty child create): the id of the parent task."
                 }
               },
               "required": [

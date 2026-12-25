@@ -161,7 +161,7 @@ export async function removePath(target: string): Promise<void> {
 }
 
 // fs.rm cannot unlink entries of a directory without write permission, and fs.cp
-// keeps such modes in the copies chora stages. Only for trees that are being
+// keeps such modes in the copies betty stages. Only for trees that are being
 // discarded anyway: make every directory writable, then remove again.
 export async function removeTree(target: string): Promise<void> {
   try {

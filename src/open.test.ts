@@ -18,7 +18,7 @@ async function makeSourceRepo(parent: string, name: string): Promise<string> {
   await fs.writeFile(path.join(repo, 'README.md'), `# ${name}\n`);
   git(['init', '-b', 'main'], repo, true);
   git(['config', 'user.email', 'test@example.local'], repo);
-  git(['config', 'user.name', 'Chora Open Test'], repo);
+  git(['config', 'user.name', 'Betty Open Test'], repo);
   git(['add', '.'], repo);
   git(['commit', '-m', 'init'], repo);
   return repo;
@@ -31,9 +31,9 @@ interface Fixture {
 }
 
 async function makeTaskFixture(): Promise<Fixture> {
-  const root = await makeTempDir('chora-open-root-');
-  const sources = await makeTempDir('chora-open-src-');
-  const configDir = await makeTempDir('chora-open-cfg-');
+  const root = await makeTempDir('betty-open-root-');
+  const sources = await makeTempDir('betty-open-src-');
+  const configDir = await makeTempDir('betty-open-cfg-');
   await makeSourceRepo(sources, 'repo-a');
   await addRepo(root, 'repo-a', { localPath: path.join(sources, 'repo-a') });
   const started = (await startTask(root, 'demo', ['repo-a'], {}, { deps: 'off', refreshLocal: false })) as {
@@ -60,10 +60,10 @@ function section(result: OpenResult, key: string): Record<string, any> | null {
 }
 
 function envFor(configDir: string) {
-  return { platform: 'linux' as NodeJS.Platform, homedir: '/home/x', env: { CHORA_CONFIG_HOME: configDir } };
+  return { platform: 'linux' as NodeJS.Platform, homedir: '/home/x', env: { BETTY_CONFIG_HOME: configDir } };
 }
 
-describe('chora open orchestration', () => {
+describe('betty open orchestration', () => {
   it('opens a terminal only, handing the launch to the gnome-terminal client at the task root', async () => {
     const { root, taskRoot, configDir } = await makeTaskFixture();
     const calls: Array<{ executable: string; args: string[]; cwd: string | null }> = [];
@@ -158,7 +158,7 @@ describe('chora open orchestration', () => {
     await expect(
       openTask(root, 'C:\\Users\\me\\task', {
         dryRun: true,
-        userConfigEnv: { platform: 'win32', homedir: 'C:\\Users\\me', env: { CHORA_CONFIG_HOME: configDir } },
+        userConfigEnv: { platform: 'win32', homedir: 'C:\\Users\\me', env: { BETTY_CONFIG_HOME: configDir } },
         probe: probe(['/usr/bin/gnome-terminal'], 'win32')
       })
     ).rejects.toMatchObject({ code: 'CONFIG_ERROR' });
@@ -174,7 +174,7 @@ describe('chora open orchestration', () => {
       await expect(
         openTask(root, 'demo', {
           dryRun: true,
-          userConfigEnv: { platform: 'linux', homedir: '/home/x', env: { CHORA_CONFIG_HOME: configDir, [key]: 'x' } },
+          userConfigEnv: { platform: 'linux', homedir: '/home/x', env: { BETTY_CONFIG_HOME: configDir, [key]: 'x' } },
           probe: probe(['/usr/bin/gnome-terminal'])
         })
       ).rejects.toMatchObject({
@@ -190,7 +190,7 @@ describe('chora open orchestration', () => {
     const { root, configDir } = await makeTaskFixture();
     const refusal = (hook: string) => openTask(root, 'demo', {
       dryRun: true,
-      userConfigEnv: { platform: 'linux', homedir: '/home/x', env: { CHORA_CONFIG_HOME: configDir, SSH_CONNECTION: 'x', VSCODE_IPC_HOOK_CLI: hook } },
+      userConfigEnv: { platform: 'linux', homedir: '/home/x', env: { BETTY_CONFIG_HOME: configDir, SSH_CONNECTION: 'x', VSCODE_IPC_HOOK_CLI: hook } },
       probe: probe(['/usr/bin/gnome-terminal'])
     });
     await expect(refusal('/run/user/1000/vscode-ipc-1.sock')).rejects.toMatchObject({
@@ -263,14 +263,14 @@ describe('chora open orchestration', () => {
 
   describe('terminals whose executable hands the launch to another process', () => {
     async function fakeTerminal(name: string, script: string): Promise<{ binDir: string; file: string }> {
-      const binDir = await makeTempDir('chora-open-handoff-bin-');
+      const binDir = await makeTempDir('betty-open-handoff-bin-');
       const file = path.join(binDir, name);
       await fs.writeFile(file, `#!/bin/sh\n${script}\n`);
       await fs.chmod(file, 0o755);
       return { binDir, file };
     }
     function realEnv(configDir: string, binDir: string) {
-      return { platform: 'linux' as NodeJS.Platform, homedir: '/home/x', env: { CHORA_CONFIG_HOME: configDir, PATH: `${binDir}${path.delimiter}/usr/bin:/bin` } };
+      return { platform: 'linux' as NodeJS.Platform, homedir: '/home/x', env: { BETTY_CONFIG_HOME: configDir, PATH: `${binDir}${path.delimiter}/usr/bin:/bin` } };
     }
 
     it('fails instead of reporting launched when the gnome-terminal client exits non-zero', async () => {
@@ -323,7 +323,7 @@ describe('chora open orchestration', () => {
       for (const terminal of ['terminal-app', 'iterm2']) {
         await expect(openTask(root, 'demo', {
           terminal,
-          userConfigEnv: { platform: 'darwin', homedir: '/Users/x', env: { CHORA_CONFIG_HOME: configDir } },
+          userConfigEnv: { platform: 'darwin', homedir: '/Users/x', env: { BETTY_CONFIG_HOME: configDir } },
           probe: probe(['/usr/bin/osascript'], 'darwin'),
           spawnHandoff: denied
         })).rejects.toMatchObject({
@@ -473,7 +473,7 @@ describe('chora open orchestration', () => {
       userConfigEnv: {
         platform: 'linux',
         homedir: '/home/x',
-        env: { CHORA_CONFIG_HOME: configDir, PATH: '/usr/bin:/bin' }
+        env: { BETTY_CONFIG_HOME: configDir, PATH: '/usr/bin:/bin' }
       }
     });
     expect(result.launched).toBe(true);
@@ -485,7 +485,7 @@ describe('chora open orchestration', () => {
     const { root, configDir } = await makeTaskFixture();
     // A probe that "finds" a non-existent binary so resolution passes but the real
     // default spawner hits ENOENT and rejects.
-    const bogus = '/nonexistent/chora-test-terminal';
+    const bogus = '/nonexistent/betty-test-terminal';
     const bogusProbe: ExecutableProbe = {
       platform: 'linux',
       pathEnv: '/usr/bin',
@@ -500,7 +500,7 @@ describe('chora open orchestration', () => {
     await expect(
       openTask(root, 'demo', {
         terminal: 'bogus',
-        userConfigEnv: { platform: 'linux', homedir: '/home/x', env: { CHORA_CONFIG_HOME: configDir, PATH: '/usr/bin' } },
+        userConfigEnv: { platform: 'linux', homedir: '/home/x', env: { BETTY_CONFIG_HOME: configDir, PATH: '/usr/bin' } },
         probe: bogusProbe
       })
     ).rejects.toMatchObject({ code: 'VALIDATION_ERROR', message: 'Failed to launch the terminal.' });
@@ -521,7 +521,7 @@ describe('chora open orchestration', () => {
     await fs.writeFile(path.join(tasksDir, 'task-broken-11111111', 'context', 'manifest.yaml'), 'not: [valid');
     // A symlinked entry (even to a real task tree) is rejected outright: a normal
     // task root is a real directory.
-    const outside = await makeTempDir('chora-open-outside-');
+    const outside = await makeTempDir('betty-open-outside-');
     await fs.mkdir(path.join(outside, 'context'), { recursive: true });
     await fs.copyFile(path.join(taskRoot, 'context', 'manifest.yaml'), path.join(outside, 'context', 'manifest.yaml'));
     await fs.symlink(outside, path.join(tasksDir, 'task-linked-22222222'));
@@ -580,10 +580,10 @@ describe('chora open orchestration', () => {
   });
 
   it('rejects a tasks/ directory that symlinks outside the agent root', async () => {
-    const configDir = await makeTempDir('chora-open-esc-cfg-');
-    const root = await makeTempDir('chora-open-esc-root-');
+    const configDir = await makeTempDir('betty-open-esc-cfg-');
+    const root = await makeTempDir('betty-open-esc-root-');
     // Point <root>/tasks at a real directory outside the root that holds a task.
-    const externalTasks = await makeTempDir('chora-open-esc-ext-');
+    const externalTasks = await makeTempDir('betty-open-esc-ext-');
     const externalTask = path.join(externalTasks, 'task-escape-00000000', 'context');
     await fs.mkdir(externalTask, { recursive: true });
     await fs.writeFile(path.join(externalTask, 'manifest.yaml'), 'schema_version: 3\n');
@@ -618,8 +618,8 @@ describe('chora open orchestration', () => {
   });
 
   it('reports no tasks directory as task not found', async () => {
-    const configDir = await makeTempDir('chora-open-empty-');
-    const root = await makeTempDir('chora-open-emptyroot-');
+    const configDir = await makeTempDir('betty-open-empty-');
+    const root = await makeTempDir('betty-open-emptyroot-');
     await expect(
       openTask(root, 'demo', { dryRun: true, userConfigEnv: envFor(configDir), probe: probe([]) })
     ).rejects.toMatchObject({ code: 'CONFIG_ERROR', message: 'Task not found: demo' });
@@ -650,7 +650,7 @@ describe('chora open orchestration', () => {
     const linuxEnv = {
       platform: 'linux' as NodeJS.Platform,
       homedir: '/home/x',
-      env: { CHORA_CONFIG_HOME: configDir, PATH: '/usr/bin' }
+      env: { BETTY_CONFIG_HOME: configDir, PATH: '/usr/bin' }
     };
     const result = await openTask(root, 'demo', {
       terminal: 'cmux',
@@ -724,7 +724,7 @@ describe('chora open orchestration', () => {
 
   it('surfaces a cmux launcher failure instead of reporting a launch', async () => {
     const { root, configDir } = await makeTaskFixture();
-    // Exit 3 is cmux's "server unavailable"; chora refuses to start a headless
+    // Exit 3 is cmux's "server unavailable"; betty refuses to start a headless
     // session whose tabs nobody could see.
     const cmuxRunner: TerminalRunner = () => ({
       stdout: JSON.stringify({ code: 'server.unavailable' }),

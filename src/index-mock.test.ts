@@ -8,7 +8,7 @@ const requireFromModule = createRequire(import.meta.url);
 const packageJson = requireFromModule('../package.json') as { version: string };
 
 async function makeMockedTaskRoot(options: { manifest: boolean }): Promise<{ root: string; taskRoot: string }> {
-  const root = await makeTempDir('chora-mocked-root-');
+  const root = await makeTempDir('betty-mocked-root-');
   const taskRoot = path.join(root, 'tasks', 'task-mocked-1');
   await fs.mkdir(path.join(taskRoot, 'context'), { recursive: true });
   if (options.manifest) {
@@ -41,7 +41,7 @@ afterEach(() => {
   vi.doUnmock('./task-resolver.js');
 });
 
-describe('chora CLI mocked private output branches', () => {
+describe('betty CLI mocked private output branches', () => {
   it('prints the package version from the top-level version flags', async () => {
     vi.resetModules();
     const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
@@ -50,14 +50,14 @@ describe('chora CLI mocked private output branches', () => {
     const longFlag = createProgram();
     longFlag.exitOverride();
     expect(longFlag.version()).toBe(packageJson.version);
-    await expect(longFlag.parseAsync(['node', 'chora', '--version'], { from: 'node' })).rejects.toMatchObject({
+    await expect(longFlag.parseAsync(['node', 'betty', '--version'], { from: 'node' })).rejects.toMatchObject({
       code: 'commander.version',
       exitCode: 0
     });
 
     const shortFlag = createProgram();
     shortFlag.exitOverride();
-    await expect(shortFlag.parseAsync(['node', 'chora', '-V'], { from: 'node' })).rejects.toMatchObject({
+    await expect(shortFlag.parseAsync(['node', 'betty', '-V'], { from: 'node' })).rejects.toMatchObject({
       code: 'commander.version',
       exitCode: 0
     });
@@ -72,7 +72,7 @@ describe('chora CLI mocked private output branches', () => {
     const { runCli } = await import('./index.js');
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
 
-    await runCli(['node', 'chora', '--root', '/tmp/chora-mocked', 'init'], {
+    await runCli(['node', 'betty', '--root', '/tmp/betty-mocked', 'init'], {
       stderr: () => undefined,
       setExitCode: () => undefined
     });
@@ -90,7 +90,7 @@ describe('chora CLI mocked private output branches', () => {
     const stderr: string[] = [];
     let exitCode = 0;
 
-    await runCli(['node', 'chora', '--root', '/tmp/chora-mocked', '--json', 'init'], {
+    await runCli(['node', 'betty', '--root', '/tmp/betty-mocked', '--json', 'init'], {
       stdout: () => undefined,
       stderr: (value) => stderr.push(value),
       setExitCode: (value) => {
@@ -109,7 +109,7 @@ describe('chora CLI mocked private output branches', () => {
     const stderr: string[] = [];
     let exitCode = 0;
 
-    await runCli(['node', 'chora', '--root', '/tmp/chora-mocked', '--json', 'init'], {
+    await runCli(['node', 'betty', '--root', '/tmp/betty-mocked', '--json', 'init'], {
       stdout: () => undefined,
       stderr: (value) => stderr.push(value),
       setExitCode: (value) => {
@@ -133,12 +133,12 @@ describe('chora CLI mocked private output branches', () => {
     const jsonStderr: string[] = [];
     const textStderr: string[] = [];
 
-    await runCli(['node', 'chora', '--root', '/tmp/chora-mocked', '--json', 'init'], {
+    await runCli(['node', 'betty', '--root', '/tmp/betty-mocked', '--json', 'init'], {
       stdout: () => undefined,
       stderr: (value) => jsonStderr.push(value),
       setExitCode: (value) => exitCodes.push(value)
     });
-    await runCli(['node', 'chora', '--root', '/tmp/chora-mocked', 'init'], {
+    await runCli(['node', 'betty', '--root', '/tmp/betty-mocked', 'init'], {
       stdout: () => undefined,
       stderr: (value) => textStderr.push(value),
       setExitCode: (value) => exitCodes.push(value)
@@ -168,7 +168,7 @@ describe('chora CLI mocked private output branches', () => {
     const { runCli } = await import('./index.js');
     let exitCode = 0;
 
-    await runCli(['node', 'chora', '--root', '/tmp/chora-mocked', '--json', 'add-repo', 'task-mocked', '--repo', 'repo-b'], {
+    await runCli(['node', 'betty', '--root', '/tmp/betty-mocked', '--json', 'add-repo', 'task-mocked', '--repo', 'repo-b'], {
       stdout: () => undefined,
       stderr: () => undefined,
       setExitCode: (value) => {
@@ -185,7 +185,7 @@ describe('chora CLI mocked private output branches', () => {
         command: 'add-repo',
         ok: false,
         error: { code: 'UNEXPECTED_ERROR', message: 'string failure' },
-        dir: expect.stringMatching(/^chora-add-repo-\d+$/),
+        dir: expect.stringMatching(/^betty-add-repo-\d+$/),
         durationMs: expect.any(Number)
       }
     ]);
@@ -207,7 +207,7 @@ describe('chora CLI mocked private output branches', () => {
     const removedTaskRoot = path.join(root, 'tasks', 'task-removed-1');
     const { validationError } = await import('./errors.js');
     const removedFailure = () =>
-      validationError('Task doctor failed after start.', 'Run chora doctor for details.', { taskRoot: removedTaskRoot });
+      validationError('Task doctor failed after start.', 'Run betty doctor for details.', { taskRoot: removedTaskRoot });
     const startTask = vi
       .fn()
       .mockResolvedValueOnce({ taskRoot })
@@ -225,15 +225,15 @@ describe('chora CLI mocked private output branches', () => {
     const exitCodes: number[] = [];
     const runtime = { stdout: () => undefined, stderr: () => undefined, setExitCode: (value: number) => exitCodes.push(value) };
 
-    await runCli(['node', 'chora', '--root', root, '--json', 'start', 'no-manifest'], runtime);
-    await runCli(['node', 'chora', '--root', root, '--json', 'start', 'removed'], runtime);
+    await runCli(['node', 'betty', '--root', root, '--json', 'start', 'no-manifest'], runtime);
+    await runCli(['node', 'betty', '--root', root, '--json', 'start', 'removed'], runtime);
     expect(startTask).toHaveBeenCalledTimes(2);
     expect(exitCodes).toEqual([1]);
     expect(await fs.readdir(path.join(taskRoot, 'context'))).toEqual([]);
     await expect(fs.access(removedTaskRoot)).rejects.toMatchObject({ code: 'ENOENT' });
 
     const logDir = path.join(root, 'explicit-log');
-    await runCli(['node', 'chora', '--root', root, '--json', '--log-dir', logDir, 'start', 'removed'], runtime);
+    await runCli(['node', 'betty', '--root', root, '--json', '--log-dir', logDir, 'start', 'removed'], runtime);
     expect(exitCodes).toEqual([1, 1]);
     expect(JSON.parse(await fs.readFile(path.join(logDir, 'command-result.json'), 'utf8'))).toMatchObject({
       ok: false,
@@ -261,7 +261,7 @@ describe('chora CLI mocked private output branches', () => {
     await runCli(
       [
         'node',
-        'chora',
+        'betty',
         '--root',
         root,
         '--json',
@@ -288,7 +288,7 @@ describe('chora CLI mocked private output branches', () => {
       ],
       { stdout: () => undefined, stderr: () => undefined, setExitCode: () => undefined }
     );
-    await runCli(['node', 'chora', '--root', root, '--json', 'start', 'empty'], {
+    await runCli(['node', 'betty', '--root', root, '--json', 'start', 'empty'], {
       stdout: () => undefined,
       stderr: () => undefined,
       setExitCode: () => undefined
@@ -361,7 +361,7 @@ describe('chora CLI mocked private output branches', () => {
     }));
     const { runCli } = await import('./index.js');
 
-    await runCli(['node', 'chora', '--root', root, '--json', 'start', 'prompt-only', '--no-repos'], {
+    await runCli(['node', 'betty', '--root', root, '--json', 'start', 'prompt-only', '--no-repos'], {
       stdout: () => undefined,
       stderr: () => undefined,
       setExitCode: () => undefined
@@ -391,7 +391,7 @@ describe('chora CLI mocked private output branches', () => {
     await runCli(
       [
         'node',
-        'chora',
+        'betty',
         '--root',
         root,
         '--json',
@@ -411,7 +411,7 @@ describe('chora CLI mocked private output branches', () => {
       ],
       { stdout: () => undefined, stderr: () => undefined, setExitCode: () => undefined }
     );
-    await runCli(['node', 'chora', '--root', root, '--json', 'add-repo', 'task-minimal'], {
+    await runCli(['node', 'betty', '--root', root, '--json', 'add-repo', 'task-minimal'], {
       stdout: () => undefined,
       stderr: () => undefined,
       setExitCode: () => undefined
@@ -462,10 +462,10 @@ describe('chora CLI mocked private output branches', () => {
   });
 });
 
-describe('chora prompt set fs rejection guards', () => {
+describe('betty prompt set fs rejection guards', () => {
   it('coerces a non-Error readFile rejection into CONFIG_ERROR details with a null code', async () => {
     vi.resetModules();
-    const marker = '/tmp/chora-personal-prompt-non-error-marker.md';
+    const marker = '/tmp/betty-personal-prompt-non-error-marker.md';
     const fsPromises = (await import('node:fs/promises')) as unknown as {
       readFile: (...args: unknown[]) => Promise<unknown>;
       default: { readFile: (...args: unknown[]) => Promise<unknown> };
@@ -490,7 +490,7 @@ describe('chora prompt set fs rejection guards', () => {
       const stderr: string[] = [];
       let exitCode = 0;
 
-      await runCli(['node', 'chora', '--json', 'prompt', 'set', '--file', marker], {
+      await runCli(['node', 'betty', '--json', 'prompt', 'set', '--file', marker], {
         stdout: () => undefined,
         stderr: (value) => stderr.push(value),
         setExitCode: (value) => {

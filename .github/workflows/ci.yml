@@ -42,7 +42,7 @@ jobs:
               /^dist\//,
               /^docs\/json-schemas\//,
               /^scripts\/postinstall\.mjs$/,
-              /^skills\/chora\//,
+              /^skills\/betty\//,
             ];
             const bad = pack.files
               .map((file) => file.path)

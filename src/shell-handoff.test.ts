@@ -36,7 +36,7 @@ afterEach(() => {
 
 describe('spawnHandoff', () => {
   it('returns the exit status and a bounded stderr tail, in the given cwd', async () => {
-    const cwd = await makeTempDir('chora-handoff-cwd-');
+    const cwd = await makeTempDir('betty-handoff-cwd-');
     const outcome = await spawnHandoff(process.execPath, ['-e', "process.stderr.write(process.cwd() + 'x'.repeat(5000) + 'END'); process.exit(3)"], { ...OPTIONS, cwd });
     expect(outcome.exit).toMatchObject({ status: 3, signal: null });
     expect(outcome.exit?.stderrTail).toHaveLength(2_000);
@@ -71,7 +71,7 @@ describe('spawnHandoff', () => {
   // after the call returns: on a pipe whose read end is gone, its next write
   // would kill it with SIGPIPE.
   it('leaves stderr writable for a process the helper started, after the call returns', async () => {
-    const dir = await makeTempDir('chora-handoff-late-');
+    const dir = await makeTempDir('betty-handoff-late-');
     const marker = path.join(dir, 'survived');
     const outcome = await spawnHandoff('/bin/sh', ['-c', `(sleep 1; echo late-warning >&2; echo survived > '${marker}') & exit 0`], OPTIONS);
     groups.push(outcome.pid);
@@ -80,7 +80,7 @@ describe('spawnHandoff', () => {
   });
 
   it('leaves stderr writable for a helper still running when the wait ends', async () => {
-    const dir = await makeTempDir('chora-handoff-late-');
+    const dir = await makeTempDir('betty-handoff-late-');
     const marker = path.join(dir, 'survived');
     const outcome = await spawnHandoff('/bin/sh', ['-c', `sleep 1; echo late-warning >&2; echo survived > '${marker}'`], { ...OPTIONS, waitMs: 100 });
     groups.push(outcome.pid);
@@ -97,7 +97,7 @@ describe('spawnHandoff', () => {
   });
 
   it('rejects when the helper cannot be started', async () => {
-    await expect(spawnHandoff('/nonexistent/chora-handoff-helper', [], OPTIONS)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(spawnHandoff('/nonexistent/betty-handoff-helper', [], OPTIONS)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   describe('the stderr file', () => {
@@ -112,7 +112,7 @@ describe('spawnHandoff', () => {
     });
 
     it('is removed once the helper has exited or the wait has ended', async () => {
-      const tmp = await makeTempDir('chora-handoff-tmp-');
+      const tmp = await makeTempDir('betty-handoff-tmp-');
       process.env.TMPDIR = tmp;
       const exited = await spawnHandoff('/bin/sh', ['-c', "printf 'warning\\n' >&2; exit 0"], OPTIONS);
       expect(exited.exit).toEqual({ status: 0, signal: null, stderrTail: 'warning' });
@@ -124,14 +124,14 @@ describe('spawnHandoff', () => {
     });
 
     it('falls back to discarding stderr when the temporary directory cannot hold it', async () => {
-      const tmp = await makeTempDir('chora-handoff-tmp-');
+      const tmp = await makeTempDir('betty-handoff-tmp-');
       process.env.TMPDIR = path.join(tmp, 'missing');
       const outcome = await spawnHandoff('/bin/sh', ['-c', "printf 'warning\\n' >&2; exit 2"], OPTIONS);
       expect(outcome.exit).toEqual({ status: 2, signal: null, stderrTail: '' });
     });
 
     it('falls back to discarding stderr, and removes its directory, when it cannot be opened', async () => {
-      const tmp = await makeTempDir('chora-handoff-tmp-');
+      const tmp = await makeTempDir('betty-handoff-tmp-');
       process.env.TMPDIR = tmp;
       const openSync = fsSync.openSync;
       vi.spyOn(fsSync, 'openSync').mockImplementation((file, ...rest) => {

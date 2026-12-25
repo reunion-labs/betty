@@ -5,7 +5,7 @@ import { atomicWrite } from './fsutil.js';
 import { rootPaths } from './paths.js';
 
 // The personal prompt is a workspace-level plain-Markdown file stored next to
-// the agent root config (.chora/config.yaml). It holds the user's habitual
+// the agent root config (.betty/config.yaml). It holds the user's habitual
 // agent instructions and is snapshotted into each task workspace's AGENTS.md
 // once, when the workspace is created.
 export const PERSONAL_PROMPT_FILE = 'personal-prompt.md';

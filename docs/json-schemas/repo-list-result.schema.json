@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ChoraRepoListCommandResult",
+  "title": "BettyRepoListCommandResult",
   "description": "`repo ls`: the registered repos, sorted by name, as repos.yaml holds them with the defaults filled in. Read-only: it writes no run record and runs no Git. An empty registry gives an empty array.",
   "type": "object",
   "required": [

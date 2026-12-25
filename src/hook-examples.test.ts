@@ -6,9 +6,9 @@ import { readHookConfig } from './hooks-config.js';
 import { run } from './shell.js';
 import { makeTempDir } from './testing/index.js';
 
-const examples = path.join(process.cwd(), 'skills/chora/references/hook-examples');
+const examples = path.join(process.cwd(), 'skills/betty/references/hook-examples');
 let base: string;
-beforeEach(async () => { base = await makeTempDir('chora-hook-examples-'); });
+beforeEach(async () => { base = await makeTempDir('betty-hook-examples-'); });
 afterEach(async () => { await fs.rm(base, { recursive: true, force: true }); });
 
 async function place(files: Record<string, string>) {
@@ -19,10 +19,10 @@ async function place(files: Record<string, string>) {
 }
 
 it.each([
-  ['repo', 'repo-hooks.json', { '.chora/hooks.json': 'repo-hooks.json', '.chora/install-deps.sh': 'scripts/install-pnpm.sh' }],
+  ['repo', 'repo-hooks.json', { '.betty/hooks.json': 'repo-hooks.json', '.betty/install-deps.sh': 'scripts/install-pnpm.sh' }],
   ['global', 'workspace-events.json', { 'hooks.json': 'workspace-events.json', 'scripts/record-event.mjs': 'scripts/record-event.mjs' }],
   ['global', 'session-recycle.json', { 'hooks.json': 'session-recycle.json', 'scripts/session-recycle-adapter.mjs': 'scripts/session-recycle-adapter.mjs' }],
-  ['repo', 'agent/hooks.example.json', { '.chora/hooks.json': 'agent/hooks.example.json', 'prompts/closeout.md': 'agent/closeout.md' }]
+  ['repo', 'agent/hooks.example.json', { '.betty/hooks.json': 'agent/hooks.example.json', 'prompts/closeout.md': 'agent/closeout.md' }]
 ] as const)('ships the inert %s example %s in the documented layout', async (scope, config, files) => {
   await place(files);
   const loaded = await readHookConfig(base, scope);
@@ -83,7 +83,7 @@ describe('session recycle adapter example', () => {
   const adapter = path.join(examples, 'scripts/session-recycle-adapter.mjs');
   let contextPath: string;
   let consumer: string;
-  let choraStub: string;
+  let bettyStub: string;
   let inputLog: string;
   let snapshotRoot: string;
 
@@ -108,7 +108,7 @@ describe('session recycle adapter example', () => {
     inputLog = path.join(base, 'consumer-input.json');
     contextPath = path.join(base, 'context.json');
     // Args are: --root <root> hooks status <runId> --json --no-auto-update, so $5 is the run ID.
-    await writeExecutable(path.join(base, 'chora-stub'), [
+    await writeExecutable(path.join(base, 'betty-stub'), [
       `case "$5" in`,
       `  retry-run) printf '%s' '{"data":{"retryOf":"original-run"}}' ;;`,
       `  original-run) printf '%s' '{"data":{"operationId":"op-123"}}' ;;`,
@@ -117,7 +117,7 @@ describe('session recycle adapter example', () => {
       `esac`,
       ''
     ].join('\n'));
-    choraStub = path.join(base, 'chora-stub');
+    bettyStub = path.join(base, 'betty-stub');
     await writeExecutable(path.join(base, 'consumer-stub'), [
       'cat > "$RECYCLE_INPUT_LOG"',
       `printf '{"operationId":"%s","status":"%s"}' "$REPLY_OPERATION" "$REPLY_STATUS"`,
@@ -131,11 +131,11 @@ describe('session recycle adapter example', () => {
     await fs.writeFile(contextPath, JSON.stringify(hookContext(overrides)));
     // Launch the adapter through the exact Node running the tests: the controlled
     // PATH below deliberately contains no node (CI's Node lives elsewhere).
-    return run(process.execPath, [adapter, '--consumer', consumer, '--chora', choraStub, ...extraArgs], {
+    return run(process.execPath, [adapter, '--consumer', consumer, '--betty', bettyStub, ...extraArgs], {
       allowFailure: true,
       env: {
         PATH: '/usr/bin:/bin',
-        CHORA_HOOK_CONTEXT: contextPath,
+        BETTY_HOOK_CONTEXT: contextPath,
         RECYCLE_INPUT_LOG: inputLog,
         REPLY_OPERATION: 'op-123',
         REPLY_STATUS: 'prepared',
@@ -217,8 +217,8 @@ describe('session recycle adapter example', () => {
 
   it('fails clearly without a declared consumer', async () => {
     await fs.writeFile(contextPath, JSON.stringify(hookContext({})));
-    const result = run(process.execPath, [adapter, '--chora', choraStub], {
-      allowFailure: true, env: { PATH: '/usr/bin:/bin', CHORA_HOOK_CONTEXT: contextPath }
+    const result = run(process.execPath, [adapter, '--betty', bettyStub], {
+      allowFailure: true, env: { PATH: '/usr/bin:/bin', BETTY_HOOK_CONTEXT: contextPath }
     });
     expect(result.status).toBe(2);
     expect(result.stderr).toContain('--consumer');

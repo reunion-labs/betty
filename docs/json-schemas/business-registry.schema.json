@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ChoraBusinessRegistry",
+  "title": "BettyBusinessRegistry",
   "description": "Business registry defines repository checkout selections. It does not declare, filter or authorize lifecycle Hooks; Repo Hooks are read from included repository files after materialization.",
   "type": "object",
   "required": ["businesses"],

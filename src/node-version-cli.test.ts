@@ -16,7 +16,7 @@ const temporaryDirs: string[] = [];
 type RunCli = (typeof import('./index.js'))['runCli'];
 
 async function temporaryDir(): Promise<string> {
-  const dir = await makeTempDir('chora-node-guard-');
+  const dir = await makeTempDir('betty-node-guard-');
   temporaryDirs.push(dir);
   return dir;
 }
@@ -48,7 +48,7 @@ async function capture(runCli: RunCli, args: string[]) {
   const stdout: string[] = [];
   const stderr: string[] = [];
   const exitCodes: number[] = [];
-  await runCli(['node', 'chora', ...args], {
+  await runCli(['node', 'betty', ...args], {
     stdout: (value) => stdout.push(value),
     stderr: (value) => stderr.push(value),
     setExitCode: (value) => exitCodes.push(value)
@@ -62,7 +62,7 @@ function refusalEnvelope(command: string, node = OLD_NODE) {
     command,
     error: {
       code: 'NODE_UNSUPPORTED',
-      message: `chora ${packageJson.version} requires Node.js ${packageJson.engines.node}; this process runs Node.js ${node}.`,
+      message: `betty ${packageJson.version} requires Node.js ${packageJson.engines.node}; this process runs Node.js ${node}.`,
       hint: unsupportedNodeError(node)?.hint,
       details: { node, requiredNode: packageJson.engines.node, execPath: process.execPath, version: packageJson.version }
     }
@@ -74,14 +74,14 @@ function jsonRefusal(command: string, node = OLD_NODE) {
 }
 
 function humanRefusal(node = OLD_NODE) {
-  const { error } = refusalEnvelope('chora', node);
+  const { error } = refusalEnvelope('betty', node);
   return { stdout: [], stderr: [`NODE_UNSUPPORTED: ${error.message}`, error.hint], exitCodes: [1] };
 }
 
 beforeEach(async () => {
   // Keeps every root-dependent path inside a temporary directory should a
   // regression let a command run.
-  vi.stubEnv('CHORA_ROOT', await temporaryDir());
+  vi.stubEnv('BETTY_ROOT', await temporaryDir());
 });
 
 afterEach(async () => {
@@ -109,13 +109,13 @@ describe('runCli on an unsupported Node.js runtime', () => {
     expect(parse).not.toHaveBeenCalled();
   });
 
-  it('names the first command word, skipping --root and --log-dir values, or chora when there is none', async () => {
+  it('names the first command word, skipping --root and --log-dir values, or betty when there is none', async () => {
     const { runCli } = await importCliOnOldNode();
     const root = await temporaryDir();
     const cases: Array<[string[], string]> = [
-      [['--json'], 'chora'],
-      [['--json', '--version'], 'chora'],
-      [['--json', '--help'], 'chora'],
+      [['--json'], 'betty'],
+      [['--json', '--version'], 'betty'],
+      [['--json', '--help'], 'betty'],
       [['--root', root, '--json', 'status', 'x'], 'status'],
       [['--log-dir', path.join(root, 'logs'), '--root', root, '--json', 'start', 'demo'], 'start'],
       [['ls', '--json'], 'ls'],
@@ -172,13 +172,13 @@ describe('runCli on an unsupported Node.js runtime', () => {
     const previousExitCode = process.exitCode;
     process.exitCode = undefined;
     try {
-      await runCli(['node', 'chora', '--json', 'ls']);
+      await runCli(['node', 'betty', '--json', 'ls']);
       expect(process.exitCode).toBe(1);
       expect(error.mock.calls).toEqual([jsonRefusal('ls').stderr]);
 
       process.exitCode = undefined;
       error.mockClear();
-      await runCli(['node', 'chora', '--version']);
+      await runCli(['node', 'betty', '--version']);
       expect(process.exitCode).toBe(1);
       expect(error.mock.calls).toEqual(humanRefusal().stderr.map((line) => [line]));
       expect(log).not.toHaveBeenCalled();

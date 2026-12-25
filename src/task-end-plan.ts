@@ -48,7 +48,7 @@ export function taskSurfaceFiles(manifest: Manifest): string[] {
   return ['AGENTS.md', 'CLAUDE.md', '.cursor/rules/task-context.mdc', workspaceFileName(manifest)];
 }
 
-// Top-level entries that chora owns in a task root. Anything else is user
+// Top-level entries that betty owns in a task root. Anything else is user
 // work product (non-code drafts and research files for repository-free tasks) and
 // must be protected from teardown.
 function managedRootEntries(manifest: Manifest): Set<string> {
@@ -284,7 +284,7 @@ export async function provablyAbsent(target: string): Promise<boolean> {
 // Teardown copies context/ and the task surface files into the archive and blocks on a
 // non-empty quarantine/; of repos/, archive/ and .cursor/ it plans only the worktree and
 // provider checkouts (a source-backed repo is planned in its source path) and reclaims the
-// rest with the task root. A directory there that chora did not create could be a
+// rest with the task root. A directory there that betty did not create could be a
 // missing checkout moved, so it keeps every missing checkout from counting as never
 // created. Files and symlinks cannot hold a clone.
 const UNPLANNED_TASK_DIRECTORIES = new Set(['repos', 'archive', '.cursor']);

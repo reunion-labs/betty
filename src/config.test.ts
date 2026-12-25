@@ -24,7 +24,7 @@ import { makeTempDir } from './testing/index.js';
 
 describe('root config v2', () => {
   it('uses worktree by default and accepts only the two 2.0 materialization backends', async () => {
-    const root = await makeTempDir('chora-config-root-');
+    const root = await makeTempDir('betty-config-root-');
 
     expect(defaultConfig()).toEqual({
       schema_version: 2,
@@ -69,7 +69,7 @@ describe('root config v2', () => {
       'schema_version: 2\nworkspace: {}\n'
     ];
     for (const raw of invalidConfigs) {
-      const root = await makeTempDir('chora-config-invalid-');
+      const root = await makeTempDir('betty-config-invalid-');
       await fs.mkdir(rootPaths(root).configDir, { recursive: true });
       await fs.writeFile(rootPaths(root).config, raw);
       await expect(readConfig(root)).rejects.toMatchObject({
@@ -79,7 +79,7 @@ describe('root config v2', () => {
       });
     }
 
-    const root = await makeTempDir('chora-config-write-invalid-');
+    const root = await makeTempDir('betty-config-write-invalid-');
     await expect(
       writeConfig(root, {
         schema_version: 2,
@@ -95,7 +95,7 @@ describe('deprecated dangerously-cursor-source backend', () => {
   const worktreeConfig = { schema_version: 2, workspace: { repo_backend: 'worktree' } };
 
   async function makeRoot(): Promise<string> {
-    const root = await makeTempDir('chora-config-deprecation-');
+    const root = await makeTempDir('betty-config-deprecation-');
     tempRoots.push(root);
     return root;
   }
@@ -106,7 +106,7 @@ describe('deprecated dangerously-cursor-source backend', () => {
 
   it('builds the deprecation warning only for dangerously-cursor-source', () => {
     expect(sourceBackendDeprecation()).toContain('dangerously-cursor-source repo backend is deprecated');
-    expect(sourceBackendDeprecation()).toContain('chora config set repo-backend worktree');
+    expect(sourceBackendDeprecation()).toContain('betty config set repo-backend worktree');
     expect(repoBackendWarning('dangerously-cursor-source')).toEqual({ warning: sourceBackendDeprecation() });
     expect(repoBackendWarning('worktree')).toEqual({});
     expect(repoBackendWarning('worktree')).not.toHaveProperty('warning');
@@ -177,7 +177,7 @@ describe('checkout workers setting', () => {
   const workersYaml = (value: string) => `schema_version: 2\nworkspace:\n  repo_backend: worktree\n  checkout_workers: ${value}\n`;
 
   async function makeRoot(): Promise<string> {
-    const root = await makeTempDir('chora-config-workers-');
+    const root = await makeTempDir('betty-config-workers-');
     tempRoots.push(root);
     return root;
   }

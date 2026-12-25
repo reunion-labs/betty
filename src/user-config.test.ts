@@ -21,27 +21,27 @@ describe('user launch config location', () => {
   it('resolves the per-platform user config directory with explicit override precedence', () => {
     const home = '/home/tester';
     const linux = userConfigDir(envFor({ platform: 'linux', homedir: home, env: {} }));
-    expect(linux).toBe(path.join(home, '.config', 'chora'));
+    expect(linux).toBe(path.join(home, '.config', 'betty'));
 
     const linuxXdg = userConfigDir(envFor({ platform: 'linux', homedir: home, env: { XDG_CONFIG_HOME: '/xdg/conf' } }));
-    expect(linuxXdg).toBe(path.join('/xdg/conf', 'chora'));
+    expect(linuxXdg).toBe(path.join('/xdg/conf', 'betty'));
 
     const linuxXdgBlank = userConfigDir(envFor({ platform: 'linux', homedir: home, env: { XDG_CONFIG_HOME: '   ' } }));
-    expect(linuxXdgBlank).toBe(path.join(home, '.config', 'chora'));
+    expect(linuxXdgBlank).toBe(path.join(home, '.config', 'betty'));
 
     const mac = userConfigDir(envFor({ platform: 'darwin', homedir: home, env: {} }));
-    expect(mac).toBe(path.join(home, 'Library', 'Application Support', 'chora'));
+    expect(mac).toBe(path.join(home, 'Library', 'Application Support', 'betty'));
 
     const winAppData = userConfigDir(envFor({ platform: 'win32', homedir: home, env: { APPDATA: 'C:\\Users\\t\\AppData\\Roaming' } }));
-    expect(winAppData).toBe(path.join(path.resolve('C:\\Users\\t\\AppData\\Roaming'), 'chora'));
+    expect(winAppData).toBe(path.join(path.resolve('C:\\Users\\t\\AppData\\Roaming'), 'betty'));
 
     const winFallback = userConfigDir(envFor({ platform: 'win32', homedir: home, env: {} }));
-    expect(winFallback).toBe(path.join(home, 'AppData', 'Roaming', 'chora'));
+    expect(winFallback).toBe(path.join(home, 'AppData', 'Roaming', 'betty'));
 
-    const explicit = userConfigDir(envFor({ platform: 'linux', homedir: home, env: { CHORA_CONFIG_HOME: '/custom/dir' } }));
+    const explicit = userConfigDir(envFor({ platform: 'linux', homedir: home, env: { BETTY_CONFIG_HOME: '/custom/dir' } }));
     expect(explicit).toBe(path.resolve('/custom/dir'));
 
-    expect(launchConfigPath(envFor({ platform: 'linux', homedir: home, env: { CHORA_CONFIG_HOME: '/custom/dir' } }))).toBe(
+    expect(launchConfigPath(envFor({ platform: 'linux', homedir: home, env: { BETTY_CONFIG_HOME: '/custom/dir' } }))).toBe(
       path.join(path.resolve('/custom/dir'), 'launch.yaml')
     );
   });
@@ -64,8 +64,8 @@ describe('user launch config location', () => {
   });
 
   it('returns defaults when the file is absent and parses a valid config', async () => {
-    const dir = await makeTempDir('chora-launch-');
-    const env = envFor({ platform: 'linux', homedir: '/home/x', env: { CHORA_CONFIG_HOME: dir } });
+    const dir = await makeTempDir('betty-launch-');
+    const env = envFor({ platform: 'linux', homedir: '/home/x', env: { BETTY_CONFIG_HOME: dir } });
 
     const empty = await readLaunchConfig(env);
     expect(empty.config).toEqual(defaultLaunchConfig());
@@ -98,8 +98,8 @@ describe('user launch config location', () => {
   });
 
   it('rejects unknown fields, wrong schema version, and raw shell strings via strict schema', async () => {
-    const dir = await makeTempDir('chora-launch-bad-');
-    const env = envFor({ platform: 'linux', homedir: '/home/x', env: { CHORA_CONFIG_HOME: dir } });
+    const dir = await makeTempDir('betty-launch-bad-');
+    const env = envFor({ platform: 'linux', homedir: '/home/x', env: { BETTY_CONFIG_HOME: dir } });
     const filePath = path.join(dir, 'launch.yaml');
 
     const invalids = [
@@ -121,8 +121,8 @@ describe('user launch config location', () => {
   });
 
   it('distinguishes a missing file, an empty file, unreadable files, and invalid YAML', async () => {
-    const dir = await makeTempDir('chora-launch-read-');
-    const env = envFor({ platform: 'linux', homedir: '/home/x', env: { CHORA_CONFIG_HOME: dir } });
+    const dir = await makeTempDir('betty-launch-read-');
+    const env = envFor({ platform: 'linux', homedir: '/home/x', env: { BETTY_CONFIG_HOME: dir } });
     const filePath = path.join(dir, 'launch.yaml');
 
     // Missing file -> defaults.
@@ -142,8 +142,8 @@ describe('user launch config location', () => {
 
     // A directory at the config path (EISDIR) is unreadable, not "missing": it must
     // surface loudly with the path instead of falling back to defaults.
-    const dirAtPath = await makeTempDir('chora-launch-dir-');
-    const dirEnv = envFor({ platform: 'linux', homedir: '/home/x', env: { CHORA_CONFIG_HOME: dirAtPath } });
+    const dirAtPath = await makeTempDir('betty-launch-dir-');
+    const dirEnv = envFor({ platform: 'linux', homedir: '/home/x', env: { BETTY_CONFIG_HOME: dirAtPath } });
     await fs.mkdir(path.join(dirAtPath, 'launch.yaml'));
     await expect(readLaunchConfig(dirEnv)).rejects.toMatchObject({
       code: 'CONFIG_ERROR',
@@ -154,8 +154,8 @@ describe('user launch config location', () => {
     // An unreadable file (mode 000) also surfaces loudly rather than falling back.
     // Skipped when running as root, where the permission bit is ignored.
     if (process.getuid && process.getuid() !== 0) {
-      const noReadDir = await makeTempDir('chora-launch-noread-');
-      const noReadEnv = envFor({ platform: 'linux', homedir: '/home/x', env: { CHORA_CONFIG_HOME: noReadDir } });
+      const noReadDir = await makeTempDir('betty-launch-noread-');
+      const noReadEnv = envFor({ platform: 'linux', homedir: '/home/x', env: { BETTY_CONFIG_HOME: noReadDir } });
       const noReadPath = path.join(noReadDir, 'launch.yaml');
       await fs.writeFile(noReadPath, 'schema_version: 1\n');
       await fs.chmod(noReadPath, 0o000);

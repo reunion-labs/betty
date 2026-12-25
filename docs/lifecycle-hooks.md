@@ -1,6 +1,6 @@
 # Local lifecycle Hooks (contract v1)
 
-Chora creates and reclaims workspaces. Explicit local scripts and Agent prompts can subscribe
+Betty creates and reclaims workspaces. Explicit local scripts and Agent prompts can subscribe
 to those operations; dependency installation is one possible Repo Hook. No
 installer, package-manager detector, readiness inference, HTTP transport, or
 plugin runtime exists in the lifecycle core.
@@ -11,12 +11,12 @@ There are exactly two configuration sources:
 
 | Scope | File | Execution count |
 | --- | --- | --- |
-| Repo | `<repo>/.chora/hooks.json` and explicitly selected child projects' `.chora/hooks.json` | Once per matching Hook in each included config |
+| Repo | `<repo>/.betty/hooks.json` and explicitly selected child projects' `.betty/hooks.json` | Once per matching Hook in each included config |
 | Global workspace | `hooks.json` in the same user configuration directory as `launch.yaml` | Once per event, regardless of repo count |
 
-The global directory is Linux `$XDG_CONFIG_HOME/chora` (default
-`~/.config/chora`), macOS `~/Library/Application Support/chora`, or
-Windows `%APPDATA%/chora`. `CHORA_CONFIG_HOME` overrides that directory.
+The global directory is Linux `$XDG_CONFIG_HOME/betty` (default
+`~/.config/betty`), macOS `~/Library/Application Support/betty`, or
+Windows `%APPDATA%/betty`. `BETTY_CONFIG_HOME` overrides that directory.
 There is no agent-root configuration layer, per-workspace override, filter, or
 matching DSL; the registry switch below only turns a repository's Hooks off.
 
@@ -24,7 +24,7 @@ Each Hook defaults to `enabled: false` and runs only when its config sets
 `enabled: true`. A Repo config is committed with its repository and maintained
 by the repository's owners: an enabled Repo Hook runs in every task that
 includes the repository, with no separate approval step. Global Hooks are
-controlled by the user-owned global file. Chora never creates or enables
+controlled by the user-owned global file. Betty never creates or enables
 either config automatically. Each config has a SHA-256 digest that covers the
 exact config bytes and every declared script, prompt and resource, including
 relative paths and permission bits. Runs record it, and each run and retry
@@ -34,13 +34,13 @@ Review a source checkout's configs before creating a workspace, and plan an
 existing workspace to see what an event will run:
 
 ```bash
-chora hooks inspect /path/to/source-repo --json
-chora hooks plan <task> --event workspace.create.after --json
+betty hooks inspect /path/to/source-repo --json
+betty hooks plan <task> --event workspace.create.after --json
 ```
 
 ### Turning off a repository's Hooks
 
-An entry in the repo registry (`<agent-root>/.chora/repos.yaml`) can turn
+An entry in the repo registry (`<agent-root>/.betty/repos.yaml`) can turn
 off every Hook of its repository for that agent root:
 
 ```yaml
@@ -52,7 +52,7 @@ repos:
     hooks: false
 ```
 
-`chora repo add <name> ... --no-hooks` writes the field. `repo add` rewrites
+`betty repo add <name> ... --no-hooks` writes the field. `repo add` rewrites
 the whole entry, so pass `--no-hooks` again when re-adding a repository;
 `repo scan --write` and `init --repo-dir` keep the field (and the other
 settings of a registered repo, unless `--replace`). Without it, the
@@ -61,7 +61,7 @@ and a quoted `"false"` are strings, and the registry then fails validation with
 `CONFIG_ERROR`. The switch belongs to the registry entry, so renaming or removing
 the entry turns the repository's committed Hooks back on.
 
-With `hooks: false`, Chora neither reads nor runs any Hook config of that
+With `hooks: false`, Betty neither reads nor runs any Hook config of that
 repository, root or selected child project, for any event: plans have no entry
 for it and no run is recorded. Global Hooks are unaffected. The switch is read
 whenever an event is planned, so it also applies to existing workspaces:
@@ -101,9 +101,9 @@ uses:
 | Step | Stage | Hooks | Performed by |
 | --- | --- | --- | --- |
 | 1 | `confirm` | Caller prompts of the before event (`workspace.create.before` or `workspace.destroy.before`) | The calling Agent or person, before rerunning the command with `--confirm` |
-| 2 | `run` | The other Hooks of the before event | Chora; a blocking failure vetoes the operation |
-| 3 | `main` | None | Chora creates the workspace, adds repositories or destroys the workspace |
-| 4 | `run` | The other Hooks of the after event (`workspace.create.after`, `workspace.repos.added` or `workspace.destroy.after`), or of `workspace.operation.failed` if the operation failed | Chora |
+| 2 | `run` | The other Hooks of the before event | Betty; a blocking failure vetoes the operation |
+| 3 | `main` | None | Betty creates the workspace, adds repositories or destroys the workspace |
+| 4 | `run` | The other Hooks of the after event (`workspace.create.after`, `workspace.repos.added` or `workspace.destroy.after`), or of `workspace.operation.failed` if the operation failed | Betty |
 | 5 | `follow-up` | Caller prompts of that after or failure event | The calling Agent, after the command returns them |
 
 `hookOrder` always includes the `main` step and otherwise leaves out steps
@@ -147,18 +147,18 @@ added to hooks.json. The checkout entry comes from `businesses.yaml` →
 `repos.yaml` registers Git sources and each repository's Hook switch
 ([`hooks: false`](#turning-off-a-repositorys-hooks)).
 
-- Full checkout reads only the root .chora/hooks.json, never child configs.
-- Checkout types beyond `full` come from plugins (see `chora plugins list`).
+- Full checkout reads only the root .betty/hooks.json, never child configs.
+- Checkout types beyond `full` come from plugins (see `betty plugins list`).
   A checkout provider plugin may name the child project directories of its
-  checkout whose own `.chora/hooks.json` is read; there is no implicit root
+  checkout whose own `.betty/hooks.json` is read; there is no implicit root
   configuration: a root config is used only if a selected project is the root
   itself (projectFolder "."). Such a selection uses root identity/digest without
   repo.subdirectory. No explicitly selected directories means no Repo Hooks.
-- Only selected directories' own .chora/hooks.json files are read. Selected
+- Only selected directories' own .betty/hooks.json files are read. Selected
   projects do not implicitly select nested projects, and dependency/downstream
   expansion is not eligible. Missing directory/config, omitted hooks and
   hooks: [] are no-op; malformed selected config or missing declared resource
-  fails closed. Symlink directories and .git, node_modules, .chora path
+  fails closed. Symlink directories and .git, node_modules, .betty path
   segments are excluded. No fetch or sparse expansion occurs. Unselected root
   config contents are never read.
 
@@ -167,7 +167,7 @@ Hooks. Use sync for multiple install Hooks sharing a repository lock, so they ru
 sequentially. Selection never runs a package manager.
 
 `hooks inspect <repo-dir>` is an authoring view: it discovers configs under the
-actual tree, skipping `.git`, `node_modules`, `.chora` and symlink directories.
+actual tree, skipping `.git`, `node_modules`, `.betty` and symlink directories.
 Existing top-level fields describe the root config; `configs` contains root/child
 configs, independent digests, resources and optional `subdirectory`. Inspection
 does not select projects. Use `hooks plan <task> --event ...` for the actual
@@ -195,14 +195,14 @@ only its chosen run using its frozen snapshot/context; it does not replay other 
 or script args. Existing script Hooks keep working with omitted `type` or explicit
 `type: "script"`. Prompt files and declared resources use the same relative-file,
 snapshot and digest rules as scripts. The personal standing instructions
-in `<agent-root>/.chora/personal-prompt.md` are a separate feature: they are
+in `<agent-root>/.betty/personal-prompt.md` are a separate feature: they are
 rendered into task guides and are never automatically executed as Hook prompts.
 
 Execution has two independent dimensions:
 
 | mode / executor | Contract |
 | --- | --- |
-| sync / caller | Hand the frozen prompt to the calling Agent, which performs it; Chora neither executes it nor waits for it. A before event's prompts are confirmed before the operation starts; an after or failure event's are returned as follow-ups. |
+| sync / caller | Hand the frozen prompt to the calling Agent, which performs it; Betty neither executes it nor waits for it. A before event's prompts are confirmed before the operation starts; an after or failure event's are returned as follow-ups. |
 | sync / runner | Run the configured noninteractive adapter and wait for a matching completion receipt. |
 | async / runner | A detached Hook worker owns the adapter, logs, timeout and result after the invoking CLI exits. |
 | async / caller | Configuration error. There is no implicit sub-Agent or fallback runner. |
@@ -216,7 +216,7 @@ Agent identity from TTY, parent process or environment variables. A person
 choosing caller receives the same prompts and confirms them the same way.
 
 The user-global `agent-runners.json` lives alongside global `hooks.json` and
-`launch.yaml`, using the same OS defaults and `CHORA_CONFIG_HOME` override.
+`launch.yaml`, using the same OS defaults and `BETTY_CONFIG_HOME` override.
 It is an adapter registry, not another Hook scope. `launch.yaml/custom_agents`
 opens interactive sessions and is not a completion-aware runner registry.
 
@@ -234,7 +234,7 @@ strings. On POSIX it must be a native executable or a script whose first line is
 an absolute `#!` naming one, such as `#!/usr/bin/env node`; see Local execution
 and closure. Each environment binds a portable runner name to its own adapter,
 provider/model configuration and existing authentication. Missing or malformed
-registries, unknown names and unavailable executables fail explicitly. Chora
+registries, unknown names and unavailable executables fail explicitly. Betty
 never installs a model client or adds orchestrator- or provider-specific behavior.
 
 An opt-in example (review before enabling):
@@ -266,12 +266,12 @@ copy of an entire Agent installation.
 ### Adapter input and completion
 
 The subprocess inherits existing authentication environment, receives
-`CHORA_HOOK_CONTEXT`, and additionally receives two absolute file paths:
+`BETTY_HOOK_CONTEXT`, and additionally receives two absolute file paths:
 
-- `CHORA_AGENT_REQUEST`: immutable v1 JSON request containing `runId`,
+- `BETTY_AGENT_REQUEST`: immutable v1 JSON request containing `runId`,
   `eventId`, `taskId`, nullable `operationId`, prompt text, frozen context,
   nullable runner digest and `requestDigest`.
-- `CHORA_AGENT_RESULT`: per-attempt output path. Write one complete JSON
+- `BETTY_AGENT_RESULT`: per-attempt output path. Write one complete JSON
   receipt there, preferably through an atomic rename, before exiting.
 
 The receipt must match all request identity fields:
@@ -299,7 +299,7 @@ not independent business acceptance. See `agent-runner-config.schema.json`,
 
 ### Calling Agent handoff
 
-Chora never executes a caller prompt and never waits for its outcome. When
+Betty never executes a caller prompt and never waits for its outcome. When
 the prompt's stage comes, its run freezes the request (the prompt text and
 context, in the same `agent-hook-request.schema.json` form a runner receives),
 writes it to `<agent-root>/hook-runs/artifacts/<run-id>/agent-request.json`
@@ -318,9 +318,9 @@ apply to, the whole execution `order` and a `token`. Perform the prompts, then
 rerun the same command with the token:
 
 ```bash
-chora end <task> --execute --hook-executor caller --json
+betty end <task> --execute --hook-executor caller --json
 # Exit 6: perform error.details.prompts in order, then confirm.
-chora end <task> --execute --hook-executor caller --confirm <token> --json
+betty end <task> --execute --hook-executor caller --confirm <token> --json
 ```
 
 The token covers the context and the event's whole plan: configs, digests,
@@ -398,9 +398,9 @@ An operation whose owner disappears becomes `unknown`: the CLI cannot tell which
 of its effects happened. Inspect them before explicitly abandoning it:
 
 ```bash
-chora hooks operation <operation-id> --json
-chora hooks abandon <operation-id> --note "Owner stopped; effects inspected" --json
-chora hooks abandon <operation-id> --note "Owner stopped; effects inspected" --execute --json
+betty hooks operation <operation-id> --json
+betty hooks abandon <operation-id> --note "Owner stopped; effects inspected" --json
+betty hooks abandon <operation-id> --note "Owner stopped; effects inspected" --execute --json
 ```
 
 Only interrupted operations can be abandoned. Abandon releases the logical
@@ -546,12 +546,12 @@ automatically replayed. A disappeared supervisor or expired lease is exposed as
 dispatch was recorded; it can also survive an interruption or an earlier veto.
 
 ```bash
-chora hooks status --task-id <manifest-task-id> --json
-chora hooks status --task <task> --json
-chora hooks status <run-id> --json
-chora hooks wait <run-id> --timeout 1800 --json
-chora hooks retry <failed-run-id> --key attempt-2 --json
-chora hooks retry <unknown-run-id> --key inspected-retry --ack-unknown --json
+betty hooks status --task-id <manifest-task-id> --json
+betty hooks status --task <task> --json
+betty hooks status <run-id> --json
+betty hooks wait <run-id> --timeout 1800 --json
+betty hooks retry <failed-run-id> --key attempt-2 --json
+betty hooks retry <unknown-run-id> --key inspected-retry --ack-unknown --json
 ```
 
 Status/wait use run IDs or manifest task ID, so they work after task destruction.
@@ -567,15 +567,15 @@ without executing again; a different key on the same parent is refused (inspect
 the child attempt), including when that child is still `prepared`. This lookup never queues the child. Successful, active or prepared attempts cannot be retried directly. Consumers
 can deduplicate logical work by event ID + Hook ID + canonical repo identity +
 repo.subdirectory (empty for root), or use run ID to distinguish attempts. A retry
-is a new attempt. Chora does not promise exactly-once effects.
+is a new attempt. Betty does not promise exactly-once effects.
 
 For unknown or undispatched prepared attempts, inspect processes/effects first.
 A retry does not prove the original process stopped. When verified, explicitly
 record manual resolution to release a live-repo reclamation block:
 
 ```bash
-chora hooks resolve <run-id> --note "Verified fixture process is stopped; effects inspected" --json
-chora hooks resolve <run-id> --note "Verified fixture process is stopped; effects inspected" --execute --json
+betty hooks resolve <run-id> --note "Verified fixture process is stopped; effects inspected" --json
+betty hooks resolve <run-id> --note "Verified fixture process is stopped; effects inspected" --execute --json
 ```
 
 Resolution marks `abandoned`, retaining the record; it neither kills a process,
@@ -583,7 +583,7 @@ undoes effects nor asserts successful execution. After inspection and resolution
 retry that abandoned child with a new key and explicit acknowledgment:
 
 ```bash
-chora hooks retry <resolved-child-run-id> --key inspected-recovery --ack-unknown --json
+betty hooks retry <resolved-child-run-id> --key inspected-recovery --ack-unknown --json
 ```
 
 Both `unknown` and `abandoned` require `--ack-unknown` to create a new attempt;
@@ -597,13 +597,13 @@ with acknowledgment; inspect the returned `details.runId` instead. Reservations
 are never rewritten, and are deleted only when `hooks prune` removes their whole
 ended task (see `hooks prune` below). No GC automatically removes Hook evidence.
 
-A crashed queue publisher, manual run resolution or teardown can leave a lock. Queue publication and manual resolution also share a run transition lock and re-read the run inside it, so resolution cannot overwrite queued/running state or revive abandoned work. Use `chora hooks locks --json` to query current owners, including lock ID, task ID, optional run ID and PID. Task-lock errors also include `details.owner`; it is `null`, with the message `Workspace Hook lock was released while this command checked it.`, when the holder released the lock between the refused acquisition and the read, so run the command again. Queue failures retain a failed run and its error string. Automatic recovery is limited to dead-owner operation:<slug> ownership locks and end, remove-repo or restore-repo acquiring a runId=null workspace lock with no unfinished task Hook runs, as described above. Other workspace/run acquisition requires manual recovery.
+A crashed queue publisher, manual run resolution or teardown can leave a lock. Queue publication and manual resolution also share a run transition lock and re-read the run inside it, so resolution cannot overwrite queued/running state or revive abandoned work. Use `betty hooks locks --json` to query current owners, including lock ID, task ID, optional run ID and PID. Task-lock errors also include `details.owner`; it is `null`, with the message `Workspace Hook lock was released while this command checked it.`, when the holder released the lock between the refused acquisition and the read, so run the command again. Queue failures retain a failed run and its error string. Automatic recovery is limited to dead-owner operation:<slug> ownership locks and end, remove-repo or restore-repo acquiring a runId=null workspace lock with no unfinished task Hook runs, as described above. Other workspace/run acquisition requires manual recovery.
 After inspecting the interrupted operation and ensuring its processes have stopped,
 take the exact `id` and `taskId` from the lock query and run the following recovery once; do not run two unlock commands for one lock at the same time:
 
 ```bash
-chora hooks unlock --task-id <task-id> --lock-id <reported-lock-id> --note "Owner stopped; workspace and effects inspected" --json
-chora hooks unlock --task-id <task-id> --lock-id <reported-lock-id> --note "Owner stopped; workspace and effects inspected" --execute --json
+betty hooks unlock --task-id <task-id> --lock-id <reported-lock-id> --note "Owner stopped; workspace and effects inspected" --json
+betty hooks unlock --task-id <task-id> --lock-id <reported-lock-id> --note "Owner stopped; workspace and effects inspected" --execute --json
 ```
 
 The owner must be dead, including for dry-run; a live owner or mismatched lock ID
@@ -645,13 +645,13 @@ Workspace locks, recovery claims, staged lock-claims and lock-resolution evidenc
 `hooks-prune-result.schema.json`.
 
 ```bash
-chora hooks prune --json
-chora hooks prune --older-than 90 --execute --json
+betty hooks prune --json
+betty hooks prune --older-than 90 --execute --json
 ```
 
 ## JSON context and CLI outcomes
 
-`CHORA_HOOK_CONTEXT` names a versioned JSON file. Its fields include
+`BETTY_HOOK_CONTEXT` names a versioned JSON file. Its fields include
 `schemaVersion: 1`, event/run IDs, event, phase, operation, task identity
 (with `parent_id` for a child task), workspace repo set and added-repo delta, optional repo identity, main result
 (including actual archiveRoot), and execution cwd/snapshot/attempt/retry linkage.
@@ -686,14 +686,14 @@ Git-state and final teardown recheck protections remain in force.
 
 ## Dependencies
 
-Every command and Hook mode requires Node 22+; Node 20 and older are not supported. Chora never installs a runtime automatically and never installs dependencies itself. On POSIX, script Hooks run only on macOS and on Linux for x64, arm64, arm, ia32, ppc64, riscv64 and s390x; elsewhere set up dependencies another way.
+Every command and Hook mode requires Node 22+; Node 20 and older are not supported. Betty never installs a runtime automatically and never installs dependencies itself. On POSIX, script Hooks run only on macOS and on Linux for x64, arm64, arm, ia32, ppc64, riscv64 and s390x; elsewhere set up dependencies another way.
 
 Dependency installation is an explicit Hook owned by the repository:
 
 1. In each owning repository, create and review a local bootstrap/install script.
-   Choose its tool and exact arguments explicitly. The installed chora Skill
+   Choose its tool and exact arguments explicitly. The installed betty Skill
    ships examples in `references/hook-examples/`
-   (`skills/chora/references/hook-examples/` in the Chora repository);
+   (`skills/betty/references/hook-examples/` in the Betty repository);
    adapt them and commit them to the repository yourself.
 2. Commit an enabled Repo Hook for create-after and repos-added with repo cwd,
    normally async (sync for selected child projects of a plugin-provided checkout, see below). It runs whenever a task
@@ -739,7 +739,7 @@ Install Hooks commonly trip over the following; the examples handle each one:
 The global example `workspace-events.json` subscribes to destroy-after and
 operation-failed. Its `record-event.mjs` reads the context and writes JSON to
 stdout. A session manager can replace that script with its own local consumer,
-use `context.result.archiveRoot`, and deduplicate by event ID. Chora does not
+use `context.result.archiveRoot`, and deduplicate by event ID. Betty does not
 import a chat platform, bot identity, group, session, or larger orchestration
 context. Closing a particular session belongs to that consumer.
 
@@ -757,7 +757,7 @@ The adapter also validates the consumer's terminal status for the phase:
 handoff exit code, so a consumer that reports `blocked` or an unknown status
 can never be recorded as success.
 Its command, protocol name and exit-code meanings are the consumer's own
-contract; replace them when adapting it. Chora guarantees only the
+contract; replace them when adapting it. Betty guarantees only the
 lifecycle events and the run records under `<agent-root>/hook-runs`.
 
 Malformed Hook JSON and schema-invalid configuration are classified as `CONFIG_ERROR` with the exact `details.configPath`. An error about one Hook of a configuration (a duplicate ID or event, a disallowed event or cwd, a script that cannot start directly, a shebang with an argument such as `#!/usr/bin/env node`, a relative or unavailable interpreter, a prompt Hook without a runner name, a script or resource that is or passes through a symlink or is not a regular file) also carries `details.hookId`, and an interpreter error carries `details.interpreter`; a file error also carries the file's `details.path`. A runner error raised while planning a prompt Hook (`Agent runner is not configured.` and the other runner catalog errors) has the runner catalog's path in `details.configPath` and also carries the Hook's `details.hookId` and `details.hookConfigPath`. An interpreter or runner that resolves inside the target workspace is a `VALIDATION_ERROR` with `details.interpreterPath`, `configPath` and `hookId`, at planning and at retry; a retry whose interpreter has become unavailable is a `VALIDATION_ERROR` with the same `configPath`, `hookId` and `interpreter`. When propagated directly by inspect/plan or pre-operation validation, the CLI returns exit 3. Post-operation configuration errors retain the completed main operation and are reported in `hooks`, as with other post-Hook preparation failures.

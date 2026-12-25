@@ -23,17 +23,17 @@ function check(result: Record<string, unknown>, name: string): Check {
   return found as Check;
 }
 
-/** The arguments of the one `chora ...` command a hint prints in backticks. */
+/** The arguments of the one `betty ...` command a hint prints in backticks. */
 function hintedCommand(hint: unknown): string[] {
-  const commands = [...String(hint).matchAll(/`chora ([^`]+)`/g)].map((match) => match[1]!.split(/\s+/));
+  const commands = [...String(hint).matchAll(/`betty ([^`]+)`/g)].map((match) => match[1]!.split(/\s+/));
   expect(commands).toHaveLength(1);
   return commands[0]!;
 }
 
 async function worktreeTask(slug: string): Promise<{ root: string; taskRoot: string; task: string; repoPath: string }> {
-  const base = await makeTempDir('chora-doctor-hints-');
+  const base = await makeTempDir('betty-doctor-hints-');
   const root = path.join(base, 'root');
-  vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
+  vi.stubEnv('BETTY_POOL_AUTOFILL', '0');
   await initRoot(root);
   const source = await makeSourceRepo(path.join(base, 'sources'), 'app');
   await writeRegistry(root, { repos: { app: { local_path: source, source_preference: 'local-first', base_ref: 'main', read_only: false } } });
@@ -109,7 +109,7 @@ describe('recovery hints of failing doctor checks', () => {
     const missing = check(await doctorTask(taskRoot), 'repo-path');
     expect(missing).toMatchObject({
       state: 'error',
-      hint: `The checkout is missing. Check it out again with \`chora add-repo ${task} --repo app --json\`, which recreates the missing checkout of a repo the manifest lists and leaves the other repos alone.`
+      hint: `The checkout is missing. Check it out again with \`betty add-repo ${task} --repo app --json\`, which recreates the missing checkout of a repo the manifest lists and leaves the other repos alone.`
     });
     const added = await runCli(hintedCommand(missing.hint), { root });
     expect(added.exitCode).toBe(0);
@@ -120,7 +120,7 @@ describe('recovery hints of failing doctor checks', () => {
     const broken = check(await doctorTask(taskRoot), 'git-dir');
     expect(broken).toMatchObject({
       state: 'error',
-      hint: 'The checkout is not a readable Git checkout of this task. Resume the task with `chora start recover --repo app --json`: the resume moves this checkout into quarantine/, where its files stay for you to inspect, and checks the repo out again; end refuses the task until quarantine/ is empty.'
+      hint: 'The checkout is not a readable Git checkout of this task. Resume the task with `betty start recover --repo app --json`: the resume moves this checkout into quarantine/, where its files stay for you to inspect, and checks the repo out again; end refuses the task until quarantine/ is empty.'
     });
     // The name the printed start command passes gives the task's own slug back through slugify.
     expect(slugify(hintedCommand(broken.hint)[1]!)).toBe('recover');
@@ -140,7 +140,7 @@ describe('recovery hints of failing doctor checks', () => {
     await fs.writeFile(path.join(repoPath, '.git'), 'gitdir: /nonexistent/worktree\n');
     const broken = check(await doctorTask(taskRoot), 'git-dir');
     expect(broken.hint).toBe(
-      `The checkout is not a readable Git checkout of this task. Resume the task with \`chora start ${slug} --repo app --json\`: the resume moves this checkout into quarantine/, where its files stay for you to inspect, and checks the repo out again; end refuses the task until quarantine/ is empty.`
+      `The checkout is not a readable Git checkout of this task. Resume the task with \`betty start ${slug} --repo app --json\`: the resume moves this checkout into quarantine/, where its files stay for you to inspect, and checks the repo out again; end refuses the task until quarantine/ is empty.`
     );
     const tasks = await fs.readdir(path.dirname(taskRoot));
     const resumed = await runCli(hintedCommand(broken.hint), { root });
@@ -151,9 +151,9 @@ describe('recovery hints of failing doctor checks', () => {
   }, externalTimeout(60_000));
 
   it('name one add-repo for every missing checkout of the task, so that a single command recovers them all', async () => {
-    const base = await makeTempDir('chora-doctor-hints-missing-');
+    const base = await makeTempDir('betty-doctor-hints-missing-');
     const root = path.join(base, 'root');
-    vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
+    vi.stubEnv('BETTY_POOL_AUTOFILL', '0');
     await initRoot(root);
     const app = await makeSourceRepo(path.join(base, 'sources'), 'app');
     const lib = await makeSourceRepo(path.join(base, 'sources'), 'lib');
@@ -171,7 +171,7 @@ describe('recovery hints of failing doctor checks', () => {
     await fs.rm(path.join(taskRoot, 'repos', 'app'), { recursive: true, force: true });
     await fs.rm(path.join(taskRoot, 'repos', 'lib'), { recursive: true, force: true });
 
-    const all = `Check them all out again with one \`chora add-repo ${task} --repo app --repo lib --repo web --json\`, which recreates the missing checkouts of repos the manifest lists and leaves the other repos alone.`;
+    const all = `Check them all out again with one \`betty add-repo ${task} --repo app --repo lib --repo web --json\`, which recreates the missing checkouts of repos the manifest lists and leaves the other repos alone.`;
     await fs.rm(path.join(taskRoot, 'repos', 'web'), { recursive: true, force: true });
     const three = (await doctorTask(taskRoot)).checks as Check[];
     expect(three.filter((candidate) => candidate.check === 'repo-path').map((candidate) => candidate.hint)).toEqual(
@@ -182,7 +182,7 @@ describe('recovery hints of failing doctor checks', () => {
     expect(lastAdded.exitCode).toBe(1);
     const result = await doctorTask(taskRoot);
     const missing = (result.checks as Check[]).filter((candidate) => candidate.check === 'repo-path' && !candidate.ok);
-    const both = `The checkouts of app and lib are missing. Check them all out again with one \`chora add-repo ${task} --repo app --repo lib --json\`, which recreates the missing checkouts of repos the manifest lists and leaves the other repos alone.`;
+    const both = `The checkouts of app and lib are missing. Check them all out again with one \`betty add-repo ${task} --repo app --repo lib --json\`, which recreates the missing checkouts of repos the manifest lists and leaves the other repos alone.`;
     expect(missing.map((candidate) => [candidate.repo, candidate.hint])).toEqual([['app', both], ['lib', both]]);
     const added = await runCli(hintedCommand(both), { root });
     expect(added.exitCode).toBe(0);
@@ -198,12 +198,12 @@ describe('recovery hints of failing doctor checks', () => {
     const missing = check(await doctorTask(childRoot), 'repo-path');
     expect(missing).toMatchObject({
       state: 'error',
-      hint: `A child task cannot recreate a checkout, because it is never resumed and refuses add-repo: end it (\`chora end ${path.basename(childRoot)} --dry-run --json\` shows what it keeps) and create it again from the parent with child create.`
+      hint: `A child task cannot recreate a checkout, because it is never resumed and refuses add-repo: end it (\`betty end ${path.basename(childRoot)} --dry-run --json\` shows what it keeps) and create it again from the parent with child create.`
     });
   }, externalTimeout(60_000));
 
   it('leave a source checkout to its owner: no command recreates it, and a wrong origin is set there by hand', async () => {
-    const base = await makeTempDir('chora-doctor-hints-source-');
+    const base = await makeTempDir('betty-doctor-hints-source-');
     const root = path.join(base, 'root');
     await initRoot(root, { repoBackend: 'dangerously-cursor-source' });
     const source = await makeSourceRepo(path.join(base, 'sources'), 'app');
@@ -242,9 +242,9 @@ describe('recovery hints of failing doctor checks', () => {
     useFakeCheckoutProvider({
       doctorChecks: ({ repoName }) => [{ check: { repo: repoName, check: 'fake-selection' }, ok: selected, failureState: 'error', category: 'fake-materialization' }]
     });
-    const base = await makeTempDir('chora-doctor-hints-provider-');
+    const base = await makeTempDir('betty-doctor-hints-provider-');
     const root = path.join(base, 'root');
-    vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
+    vi.stubEnv('BETTY_POOL_AUTOFILL', '0');
     await initRoot(root);
     const source = await makeSourceRepo(path.join(base, 'sources'), 'app');
     const remote = path.join(base, 'sources', 'app.git');
@@ -262,7 +262,7 @@ describe('recovery hints of failing doctor checks', () => {
 
     await fs.rm(path.join(taskRoot, 'repos', 'app'), { recursive: true, force: true });
     const missing = check(await doctorTask(taskRoot), 'repo-path');
-    expect(missing.hint).toContain(`\`chora add-repo ${task} --business-repo webapp/app --json\``);
+    expect(missing.hint).toContain(`\`betty add-repo ${task} --business-repo webapp/app --json\``);
     const added = await runCli(hintedCommand(missing.hint), { root });
     expect(added.exitCode).toBe(0);
     expect(await doctorTask(taskRoot)).toMatchObject({ ok: true });
@@ -271,7 +271,7 @@ describe('recovery hints of failing doctor checks', () => {
     resetTestDistribution();
     expect(check(await doctorTask(taskRoot), 'checkout-provider')).toMatchObject({
       state: 'error',
-      hint: 'No loaded plugin provides the checkout type `fake`, so its checks cannot run. `chora plugins list --json` shows which plugins loaded and why one failed.'
+      hint: 'No loaded plugin provides the checkout type `fake`, so its checks cannot run. `betty plugins list --json` shows which plugins loaded and why one failed.'
     });
 
     const failed: PluginRecord = {
@@ -283,14 +283,14 @@ describe('recovery hints of failing doctor checks', () => {
     expect(check(await doctorTask(taskRoot), 'plugin:broken')).toMatchObject({
       state: 'error',
       actual: 'Cannot find module /plugins/broken.js',
-      hint: 'This plugin did not load; `actual` gives the error, and `chora plugins list --json` shows the plugin\'s module.'
+      hint: 'This plugin did not load; `actual` gives the error, and `betty plugins list --json` shows the plugin\'s module.'
     });
   }, externalTimeout(60_000));
 
   it('name every repo of the task in the resume, quarantine only the broken checkout, and leave the work in the others', async () => {
-    const base = await makeTempDir('chora-doctor-hints-two-');
+    const base = await makeTempDir('betty-doctor-hints-two-');
     const root = path.join(base, 'root');
-    vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
+    vi.stubEnv('BETTY_POOL_AUTOFILL', '0');
     await initRoot(root);
     const app = await makeSourceRepo(path.join(base, 'sources'), 'app');
     const lib = await makeSourceRepo(path.join(base, 'sources'), 'lib');
@@ -325,7 +325,7 @@ describe('recovery hints of failing doctor checks', () => {
     const mismatch = check(await doctorTask(taskRoot), 'worktree-common-dir');
     expect(mismatch).toMatchObject({ state: 'error' });
     expect(mismatch.hint).toBe(
-      'The checkout does not use the mirror the manifest records as its Git common-dir. Resume the task with `chora start mirror --repo app --json`: the resume moves this checkout into quarantine/, where its files stay for you to inspect, and checks the repo out again; end refuses the task until quarantine/ is empty.'
+      'The checkout does not use the mirror the manifest records as its Git common-dir. Resume the task with `betty start mirror --repo app --json`: the resume moves this checkout into quarantine/, where its files stay for you to inspect, and checks the repo out again; end refuses the task until quarantine/ is empty.'
     );
   }, externalTimeout(60_000));
 
@@ -335,7 +335,7 @@ describe('recovery hints of failing doctor checks', () => {
     const childRoot = child.taskRoot as string;
     const childRepo = path.join(childRoot, 'repos', 'app');
     const childTask = path.basename(childRoot);
-    const endAdvice = `A child task cannot recreate a checkout, because it is never resumed and refuses add-repo: end it (\`chora end ${childTask} --dry-run --json\` shows what it keeps) and create it again from the parent with child create.`;
+    const endAdvice = `A child task cannot recreate a checkout, because it is never resumed and refuses add-repo: end it (\`betty end ${childTask} --dry-run --json\` shows what it keeps) and create it again from the parent with child create.`;
 
     const taskBranch = git(['branch', '--show-current'], childRepo).stdout.trim();
     git(['switch', '-c', 'elsewhere'], childRepo);
@@ -351,7 +351,7 @@ describe('recovery hints of failing doctor checks', () => {
   }, externalTimeout(60_000));
 
   it('leave a damaged source checkout to its owner without a resume, and give its branch drift no quarantine warning', async () => {
-    const base = await makeTempDir('chora-doctor-hints-source-b-');
+    const base = await makeTempDir('betty-doctor-hints-source-b-');
     const root = path.join(base, 'root');
     await initRoot(root, { repoBackend: 'dangerously-cursor-source' });
     const source = await makeSourceRepo(path.join(base, 'sources'), 'app');
@@ -371,11 +371,11 @@ describe('recovery hints of failing doctor checks', () => {
     const broken = check(await doctorTask(taskRoot), 'git-dir');
     expect(broken).toMatchObject({ state: 'error', repo: 'app' });
     expect(broken.hint).toBe(`The checkout is not a readable Git checkout of this task. ${sourceAdvice}`);
-    expect(String(broken.hint)).not.toContain('chora start');
+    expect(String(broken.hint)).not.toContain('betty start');
   }, externalTimeout(60_000));
 
   it('name no branch to switch back to when start left a dirty source checkout on a detached HEAD, and say how to detach again', async () => {
-    const base = await makeTempDir('chora-doctor-hints-detached-');
+    const base = await makeTempDir('betty-doctor-hints-detached-');
     const root = path.join(base, 'root');
     await initRoot(root, { repoBackend: 'dangerously-cursor-source' });
     const source = await makeSourceRepo(path.join(base, 'sources'), 'app');

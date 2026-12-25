@@ -25,11 +25,11 @@ let root = '';
 let sources = '';
 
 beforeEach(async () => {
-  base = await makeTempDir('chora-pool-fill-');
+  base = await makeTempDir('betty-pool-fill-');
   root = path.join(base, 'root');
   sources = path.join(base, 'sources');
-  vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
-  vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
+  vi.stubEnv('BETTY_CONFIG_HOME', path.join(base, 'config'));
+  vi.stubEnv('BETTY_POOL_AUTOFILL', '0');
   await initRoot(root);
 });
 
@@ -258,7 +258,7 @@ describe('what a fill leaves alone, and what it reports', () => {
     // `pool status` shows why the last fill, often a background worker's, did nothing.
     expect(await readPoolState(paths)).toMatchObject({
       building: null,
-      lastFill: { status: 'failed', built: 0, advanced: 0, discarded: 0, degraded: null, error: 'The mirror of alpha does not exist: run `chora cache fetch alpha --json`.' }
+      lastFill: { status: 'failed', built: 0, advanced: 0, discarded: 0, degraded: null, error: 'The mirror of alpha does not exist: run `betty cache fetch alpha --json`.' }
     });
     expect(await exists(paths.lock)).toBe(false);
   });
@@ -608,19 +608,19 @@ describe('the detached worker', () => {
     await lock!.release();
   });
 
-  it('is started automatically unless CHORA_POOL_AUTOFILL is 0', async () => {
+  it('is started automatically unless BETTY_POOL_AUTOFILL is 0', async () => {
     await pooledRepo('alpha');
     const spawn = vi.spyOn(shell, 'spawnDetached').mockImplementation(() => undefined);
     expect(await kickPoolFill(root, ['alpha'])).toEqual([]);
     expect(spawn).not.toHaveBeenCalled();
-    vi.stubEnv('CHORA_POOL_AUTOFILL', '1');
+    vi.stubEnv('BETTY_POOL_AUTOFILL', '1');
     expect(await kickPoolFill(root, ['alpha'])).toEqual([{ repo: 'alpha', status: 'spawned' }]);
     expect(spawn).toHaveBeenCalledTimes(1);
   });
 
   it('never fails the command that dispatches it', async () => {
     await pooledRepo('alpha');
-    vi.stubEnv('CHORA_POOL_AUTOFILL', '1');
+    vi.stubEnv('BETTY_POOL_AUTOFILL', '1');
     vi.spyOn(shell, 'spawnDetached').mockImplementation(() => {
       throw new Error('cannot start a process');
     });

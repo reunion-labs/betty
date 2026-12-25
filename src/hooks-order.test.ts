@@ -99,9 +99,9 @@ describe('config listing order', () => {
       [[caller('tell'), script('record')], 'record', 'tell'],
       [[script('first'), caller('tell'), runner('delegate')], 'delegate', 'tell']
     ] as const) {
-      const error = thrown(() => assertHookListOrder('/repo/.chora/hooks.json', event, [...hooks]));
+      const error = thrown(() => assertHookListOrder('/repo/.betty/hooks.json', event, [...hooks]));
       expect(error).toMatchObject({ code: 'CONFIG_ERROR', exitCode: 3, message: 'An after or failure event lists a caller prompt Hook before its other Hooks.',
-        details: { configPath: '/repo/.chora/hooks.json', event, hookId, listedAfter } });
+        details: { configPath: '/repo/.betty/hooks.json', event, hookId, listedAfter } });
       expect(error.hint).toContain('last for after and failure events');
     }
   });
@@ -152,7 +152,7 @@ describe('printed execution order', () => {
 
 describe('caller prompt confirmation', () => {
   const event = 'workspace.destroy.before';
-  const plan = () => [entry(event, caller('ask')), entry(event, caller('also', { timeout_ms: 1000 }), { scope: 'repo', repo, configPath: '/repo/.chora/hooks.json', digest: 'b'.repeat(64) }),
+  const plan = () => [entry(event, caller('ask')), entry(event, caller('also', { timeout_ms: 1000 }), { scope: 'repo', repo, configPath: '/repo/.betty/hooks.json', digest: 'b'.repeat(64) }),
     entry(event, script('check'))];
 
   it('needs no confirmation without active caller prompts of the before event', () => {
@@ -170,7 +170,7 @@ describe('caller prompt confirmation', () => {
     expect(first.context).toEqual({ event, phase: 'before', operation: 'destroy', task: manifest().task, workspace: { taskRoot: '/tasks/demo', repos: ['one', 'two'] } });
     expect(first.prompts).toEqual([
       { hookId: 'ask', scope: 'global', repo: null, configPath: '/config/hooks.json', digest: 'a'.repeat(64), prompt: 'Perform ask.\n' },
-      { hookId: 'also', scope: 'repo', repo: 'one', configPath: '/repo/.chora/hooks.json', digest: 'b'.repeat(64), prompt: 'Perform also.\n' }
+      { hookId: 'also', scope: 'repo', repo: 'one', configPath: '/repo/.betty/hooks.json', digest: 'b'.repeat(64), prompt: 'Perform also.\n' }
     ]);
   });
 

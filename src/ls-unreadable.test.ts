@@ -18,7 +18,7 @@ let root = '';
 let tasksDir = '';
 
 beforeEach(async () => {
-  root = await makeTempDir('chora-ls-unreadable-');
+  root = await makeTempDir('betty-ls-unreadable-');
   await initRoot(root);
   tasksDir = rootPaths(root).tasks;
 });

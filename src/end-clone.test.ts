@@ -1,5 +1,5 @@
 // end on a repository that is a standalone clone made by a checkout provider (the fake provider of
-// `@reunion-labs/chora/testing`): the clone is deleted whole, so its other local branches, its stash entries and the
+// `@reunion-labs/betty/testing`): the clone is deleted whole, so its other local branches, its stash entries and the
 // repositories of its initialized submodules are deleted with it. end protects them as remove-repo does.
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -56,11 +56,11 @@ async function makeSource(name: string): Promise<string> {
 
 beforeEach(async () => {
   useFakeCheckoutProvider();
-  base = await makeTempDir('chora-end-clone-');
+  base = await makeTempDir('betty-end-clone-');
   root = path.join(base, 'root');
   sources = path.join(base, 'sources');
-  vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
-  vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
+  vi.stubEnv('BETTY_CONFIG_HOME', path.join(base, 'config'));
+  vi.stubEnv('BETTY_POOL_AUTOFILL', '0');
   await initRoot(root);
   liveSource = await makeSource('live-source');
   const plainSource = await makeSource('repo-a');
@@ -129,8 +129,8 @@ function hintedGitCommands(hint: string): string[] {
 }
 
 /** The CLI commands of a hint, as printed between backticks, as argument lists. */
-function hintedChoraCommands(hint: string): string[][] {
-  return [...hint.matchAll(/`chora ([^`]+)`/g)].map((match) => match[1]!.split(' '));
+function hintedBettyCommands(hint: string): string[][] {
+  return [...hint.matchAll(/`betty ([^`]+)`/g)].map((match) => match[1]!.split(' '));
 }
 
 /** Runs a hinted command through a POSIX shell exactly as printed. */
@@ -183,12 +183,12 @@ describe('end on a standalone clone', () => {
     expect(refused.details.plan.app).toEqual(plan);
     expect(refused.hint).toBe(
       'Push them (run git fetch origin first if they are already pushed), or save them as Git bundles in the archive before teardown with ' +
-        `\`chora end ${fixture.task} --execute --archive-unpushed --json\`. ${branchHint}`
+        `\`betty end ${fixture.task} --execute --archive-unpushed --json\`. ${branchHint}`
     );
     expectErrorSchemaValid('end refused for other clone branches', refused);
 
     // The command the hint prints runs as printed (here with --reclaim-sync, so the test waits for the reclaim).
-    const [printed] = hintedChoraCommands(refused.hint);
+    const [printed] = hintedBettyCommands(refused.hint);
     expect(printed).toEqual(['end', fixture.task, '--execute', '--archive-unpushed', '--json']);
     const result = await runCli([...printed!, '--reclaim-sync'], { root });
     expect(result.exitCode, result.stderr).toBe(0);
@@ -212,7 +212,7 @@ describe('end on a standalone clone', () => {
     expect((dry.plan as Record<string, any>).app).toEqual({ ...cleanPlan, unpushed: [{ sha: onTask, subject: 'task work' }] });
     const refused = await caught(endTask(root, fixture.taskRoot, true, { reclaim: 'sync' }));
     expect(refused.hint).toBe(
-      `Push them (run git fetch origin first if they are already pushed), or save them as Git bundles in the archive before teardown with \`chora end ${fixture.task} --execute --archive-unpushed --json\`.`
+      `Push them (run git fetch origin first if they are already pushed), or save them as Git bundles in the archive before teardown with \`betty end ${fixture.task} --execute --archive-unpushed --json\`.`
     );
 
     // The branches the hint names can be pushed or deleted with the commands as printed.
@@ -247,7 +247,7 @@ describe('end on a standalone clone', () => {
     writeFileSync(path.join(fixture.clone, 'notes.txt'), 'draft\n');
     const both = await caught(endTask(root, fixture.taskRoot, true, { archiveUntracked: true, reclaim: 'sync' }));
     expect(both.message).toBe('Task has commits that no remote-tracking branch contains.');
-    const [printed] = hintedChoraCommands(both.hint);
+    const [printed] = hintedBettyCommands(both.hint);
     expect(printed).toEqual(['end', fixture.task, '--execute', '--archive-untracked', '--archive-unpushed', '--json']);
     const result = await runCli([...printed!, '--reclaim-sync'], { root });
     expect(result.exitCode, result.stderr).toBe(0);

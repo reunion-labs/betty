@@ -32,7 +32,7 @@ async function runCli(args: string[]): Promise<{ stdout: string; stderr: string;
   const stdout: string[] = [];
   const stderr: string[] = [];
   let exitCode = 0;
-  await runCliEntrypoint(['node', 'chora', '--no-auto-update', ...args], {
+  await runCliEntrypoint(['node', 'betty', '--no-auto-update', ...args], {
     stdout: (value) => stdout.push(value),
     stderr: (value) => stderr.push(value),
     stdin: Readable.from(['']),
@@ -48,7 +48,7 @@ async function runThroughCommander(args: string[]): Promise<{ stdout: string; ex
   vi.spyOn(process, 'exit').mockImplementation(((code?: number) => { throw new Error(`exit ${code}`); }) as never);
   let exitCode: number | null = null;
   try {
-    await runCliEntrypoint(['node', 'chora', '--no-auto-update', ...args]);
+    await runCliEntrypoint(['node', 'betty', '--no-auto-update', ...args]);
   } catch (error) {
     exitCode = Number((error as Error).message.replace('exit ', ''));
   }
@@ -56,7 +56,7 @@ async function runThroughCommander(args: string[]): Promise<{ stdout: string; ex
 }
 
 async function configure(root: string, entries: unknown[]): Promise<void> {
-  await fs.mkdir(path.join(root, '.chora'), { recursive: true });
+  await fs.mkdir(path.join(root, '.betty'), { recursive: true });
   await fs.writeFile(pluginsConfigPath(root), YAML.stringify({ schema_version: 1, plugins: entries }));
 }
 
@@ -576,7 +576,7 @@ describe('help stays reachable while a plugin failed', () => {
     });
     // Nothing was written: no personal prompt, no task directory.
     expect(await fs.readdir(root)).toEqual(before);
-    await expect(fs.access(path.join(root, '.chora', 'personal-prompt.md'))).rejects.toThrow();
+    await expect(fs.access(path.join(root, '.betty', 'personal-prompt.md'))).rejects.toThrow();
   });
 
   it.each([['plugins', 'list'], ['doctor', 'no-such-task'], ['update', 'status']])('keeps %j reachable while a plugin failed', async (...args) => {
@@ -600,7 +600,7 @@ describe('help stays reachable while a plugin failed', () => {
     vi.spyOn(process, 'exit').mockImplementation(((code?: number) => { throw new Error(`exit ${code}`); }) as never);
     vi.spyOn(process.stderr, 'write').mockImplementation((() => true) as never);
     // A group without a subcommand: Commander prints its help and ends the process with 1.
-    await expect(runCliEntrypoint(['node', 'chora', '--no-auto-update', '--root', root, 'hooks'])).rejects.toThrow('exit 1');
+    await expect(runCliEntrypoint(['node', 'betty', '--no-auto-update', '--root', root, 'hooks'])).rejects.toThrow('exit 1');
   });
 });
 

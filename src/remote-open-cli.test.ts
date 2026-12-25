@@ -29,7 +29,7 @@ async function cli(args: string[], env: NodeJS.ProcessEnv = {}) {
   const stderr: string[] = [];
   let exitCode = 0;
   try {
-    await runCli(['node', 'chora', '--json', ...args], {
+    await runCli(['node', 'betty', '--json', ...args], {
       stdout: (s) => stdout.push(s), stderr: (s) => stderr.push(s), setExitCode: (n) => { exitCode = n; }
     });
     return { stdout: stdout.join('\n'), stderr: stderr.join('\n'), exitCode };
@@ -42,7 +42,7 @@ async function writeExecutable(filename: string, script: string) {
 }
 
 async function fixture() {
-  const root = await makeTempDir('chora-remote-cli-');
+  const root = await makeTempDir('betty-remote-cli-');
   const remoteRoot = path.join(root, "remote 任务's agent");
   const taskRoot = path.join(remoteRoot, 'tasks', "task-任务's demo-deadbeef");
   await writeManifest(taskRoot, {
@@ -56,7 +56,7 @@ async function fixture() {
   const sshTrace = path.join(root, 'ssh-trace.jsonl');
   const driverTrace = path.join(root, 'driver-trace.jsonl');
   const appTrace = path.join(root, 'app-trace.json');
-  const remoteExecutable = path.join(binDir, 'remote-chora');
+  const remoteExecutable = path.join(binDir, 'remote-betty');
   await writeExecutable(remoteExecutable, `#!/bin/sh\nexec ${quotePosix(path.join(repoRoot, 'node_modules', '.bin', 'tsx'))} ${quotePosix(path.join(repoRoot, 'src', 'index.ts'))} "$@"\n`);
   await writeExecutable(path.join(binDir, 'ssh'), `#!/usr/bin/env node
 const fs = require('node:fs');
@@ -95,7 +95,7 @@ process.stdout.write(JSON.stringify({
   };
   const configPath = path.join(configDir, 'launch.yaml');
   await fs.writeFile(configPath, YAML.stringify(config));
-  const env = { CHORA_CONFIG_HOME: configDir, PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ''}`, SSH_CONNECTION: '', SSH_CLIENT: '', SSH_TTY: '' };
+  const env = { BETTY_CONFIG_HOME: configDir, PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ''}`, SSH_CONNECTION: '', SSH_CLIENT: '', SSH_TTY: '' };
   return { root, remoteRoot, taskRoot, configPath, config, env, sshTrace, driverTrace, appTrace };
 }
 

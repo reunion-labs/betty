@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ChoraPromptCommandResult",
-  "description": "Result of managing the workspace personal prompt (.chora/personal-prompt.md) that is snapshotted into new task AGENTS.md files.",
+  "title": "BettyPromptCommandResult",
+  "description": "Result of managing the workspace personal prompt (.betty/personal-prompt.md) that is snapshotted into new task AGENTS.md files.",
   "type": "object",
   "required": ["ok", "command", "data"],
   "properties": {

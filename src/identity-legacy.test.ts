@@ -21,7 +21,7 @@ import { makeTempDir } from './testing/index.js';
 
 // Legacy compatibility, covered with a fixture identity that has the same name as the default one and an earlier name,
 // `old-tool`: the conventions of the earlier name stay readable. The default identity itself has no legacy name.
-const WITH_LEGACY: ProductIdentity = { name: 'chora', displayName: 'Chora', packageName: '@reunion-labs/chora', legacyNames: ['old-tool'] };
+const WITH_LEGACY: ProductIdentity = { name: 'betty', displayName: 'Betty', packageName: '@reunion-labs/betty', legacyNames: ['old-tool'] };
 
 const temporaries: string[] = [];
 async function temp(prefix = 'identity-legacy-'): Promise<string> {
@@ -52,14 +52,14 @@ async function makeSourceRepo(parent: string, name: string): Promise<void> {
 
 describe('environment variables', () => {
   it('reads the primary prefix first and falls back to each legacy prefix', () => {
-    vi.stubEnv('CHORA_ROOT', '');
+    vi.stubEnv('BETTY_ROOT', '');
     vi.stubEnv('OLD_TOOL_ROOT', '');
-    delete process.env.CHORA_ROOT;
+    delete process.env.BETTY_ROOT;
     delete process.env.OLD_TOOL_ROOT;
-    expect(resolveRoot()).toBe(path.join(os.homedir(), 'chora'));
+    expect(resolveRoot()).toBe(path.join(os.homedir(), 'betty'));
     vi.stubEnv('OLD_TOOL_ROOT', '/legacy/root');
     expect(resolveRoot()).toBe('/legacy/root');
-    vi.stubEnv('CHORA_ROOT', '/primary/root');
+    vi.stubEnv('BETTY_ROOT', '/primary/root');
     expect(resolveRoot()).toBe('/primary/root');
   });
 
@@ -69,14 +69,14 @@ describe('environment variables', () => {
     const script = 'process.stdout.write(JSON.stringify(Object.fromEntries(Object.entries(process.env).filter(([name]) => /HOOK_CONTEXT|AGENT_REQUEST|AGENT_RESULT/.test(name)))))';
     await expect(runHookProcess(process.execPath, ['-e', script], options)).resolves.toMatchObject({ exitCode: 0 });
     expect(JSON.parse(await fs.readFile(options.stdoutPath, 'utf8'))).toEqual({
-      CHORA_HOOK_CONTEXT: '/ctx.json', OLD_TOOL_HOOK_CONTEXT: '/ctx.json'
+      BETTY_HOOK_CONTEXT: '/ctx.json', OLD_TOOL_HOOK_CONTEXT: '/ctx.json'
     });
     const withAgent = { ...options, stdoutPath: path.join(base, 'out2'), agentRequestPath: '/req.json', agentResultPath: '/res.json' };
     await runHookProcess(process.execPath, ['-e', script], withAgent);
     expect(JSON.parse(await fs.readFile(withAgent.stdoutPath, 'utf8'))).toEqual({
-      CHORA_HOOK_CONTEXT: '/ctx.json', OLD_TOOL_HOOK_CONTEXT: '/ctx.json',
-      CHORA_AGENT_REQUEST: '/req.json', OLD_TOOL_AGENT_REQUEST: '/req.json',
-      CHORA_AGENT_RESULT: '/res.json', OLD_TOOL_AGENT_RESULT: '/res.json'
+      BETTY_HOOK_CONTEXT: '/ctx.json', OLD_TOOL_HOOK_CONTEXT: '/ctx.json',
+      BETTY_AGENT_REQUEST: '/req.json', OLD_TOOL_AGENT_REQUEST: '/req.json',
+      BETTY_AGENT_RESULT: '/res.json', OLD_TOOL_AGENT_RESULT: '/res.json'
     });
   });
 });
@@ -85,11 +85,11 @@ describe('agent root storage slug', () => {
   it('uses the primary name for a new root and the legacy name for an existing legacy root', async () => {
     const root = await temp();
     expect(rootStorage(root)).toMatchObject({
-      slug: 'chora', configDirName: '.chora', mirrorRemote: 'chora-source', refNamespace: 'refs/chora/',
-      runLogPrefix: 'chora-', lockReasonPrefix: 'chora pool', restoredInfix: '.chora-restored-',
-      startFailureBegin: '<!-- chora:start-failure -->', startFailureEnd: '<!-- /chora:start-failure -->'
+      slug: 'betty', configDirName: '.betty', mirrorRemote: 'betty-source', refNamespace: 'refs/betty/',
+      runLogPrefix: 'betty-', lockReasonPrefix: 'betty pool', restoredInfix: '.betty-restored-',
+      startFailureBegin: '<!-- betty:start-failure -->', startFailureEnd: '<!-- /betty:start-failure -->'
     });
-    expect(rootPaths(root).config).toBe(path.join(root, '.chora', 'config.yaml'));
+    expect(rootPaths(root).config).toBe(path.join(root, '.betty', 'config.yaml'));
     await fs.mkdir(path.join(root, '.old-tool'));
     expect(rootStorage(root)).toMatchObject({
       slug: 'old-tool', configDirName: '.old-tool', mirrorRemote: 'old-tool-source', refNamespace: 'refs/old-tool/',
@@ -97,26 +97,26 @@ describe('agent root storage slug', () => {
     });
     expect(rootPaths(root).registry).toBe(path.join(root, '.old-tool', 'repos.yaml'));
     // A root that has both keeps the primary slug.
-    await fs.mkdir(path.join(root, '.chora'));
-    expect(rootStorage(root).slug).toBe('chora');
+    await fs.mkdir(path.join(root, '.betty'));
+    expect(rootStorage(root).slug).toBe('betty');
   });
 
   it.each([
-    ['legacy', '.old-tool', 'old-tool', 'Chora'],
-    ['new', '.chora', 'chora', 'Chora']
+    ['legacy', '.old-tool', 'old-tool', 'Betty'],
+    ['new', '.betty', 'betty', 'Betty']
   ])('keeps every persisted name of a %s root on its own slug through start, status and end', async (_kind, configDir, slug) => {
     const root = await temp('identity-root-');
     const sources = await temp('identity-src-');
     if (configDir === '.old-tool') await fs.mkdir(path.join(root, configDir));
     await initRoot(root);
     expect((await fs.stat(path.join(root, configDir, 'config.yaml'))).isFile()).toBe(true);
-    await expect(fs.access(path.join(root, configDir === '.chora' ? '.old-tool' : '.chora'))).rejects.toThrow();
+    await expect(fs.access(path.join(root, configDir === '.betty' ? '.old-tool' : '.betty'))).rejects.toThrow();
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
 
     const cli = async (...args: string[]) => {
       const stdout: string[] = [];
-      await runCli(['node', 'chora', '--root', root, '--json', '--no-auto-update', ...args], {
+      await runCli(['node', 'betty', '--root', root, '--json', '--no-auto-update', ...args], {
         stdout: (value) => stdout.push(value), stderr: () => undefined, stdin: Readable.from(['']), setExitCode: () => undefined
       });
       return JSON.parse(stdout.join('\n')) as { ok: boolean; data: Record<string, unknown> };
@@ -135,15 +135,15 @@ describe('agent root storage slug', () => {
     expect(git(['-C', mirror, 'config', '--get', 'remote.lfsdefault']).stdout.trim()).toBe(`${slug}-source`);
     const fetches = readFileSync(trace, 'utf8').split('\n').filter((line) => line.includes('built-in: git fetch'));
     expect(fetches.some((line) => line.includes(`:refs/${slug}/base/`))).toBe(true);
-    expect(fetches.every((line) => !line.includes(`refs/${slug === 'chora' ? 'old-tool' : 'chora'}/`))).toBe(true);
+    expect(fetches.every((line) => !line.includes(`refs/${slug === 'betty' ? 'old-tool' : 'betty'}/`))).toBe(true);
     expect(git(['-C', mirror, 'remote']).stdout.trim().split('\n')).toEqual([`${slug}-source`]);
 
     // Prose and generated names follow the running identity.
     const agents = await fs.readFile(path.join(taskRoot, 'AGENTS.md'), 'utf8');
-    expect(agents).toContain('# Chora Guide');
-    expect(agents).toContain('`chora status ');
+    expect(agents).toContain('# Betty Guide');
+    expect(agents).toContain('`betty status ');
     expect(agents).not.toContain('old-tool');
-    expect(agents).toContain('`context/runs/` is written by chora; do not add files there.');
+    expect(agents).toContain('`context/runs/` is written by betty; do not add files there.');
 
     // The run log of the start command takes the root's slug as its prefix.
     const runs = (await fs.readdir(path.join(taskRoot, 'context', 'runs'))).filter((name) => name !== 'index.jsonl');
@@ -161,8 +161,8 @@ describe('agent root storage slug', () => {
     await fs.writeFile(file, body);
     await expect(recordStartFailure(taskRoot, { code: 'X', message: 'boom' })).resolves.toBe(true);
     let content = await fs.readFile(file, 'utf8');
-    expect(content).toContain('<!-- chora:start-failure -->');
-    expect(content).toContain('Re-run `chora start` with the same slug');
+    expect(content).toContain('<!-- betty:start-failure -->');
+    expect(content).toContain('Re-run `betty start` with the same slug');
     await expect(clearStartFailure(taskRoot)).resolves.toBe(true);
     await expect(fs.readFile(file, 'utf8')).resolves.toBe(body);
     await expect(clearStartFailure(taskRoot)).resolves.toBe(false);
@@ -175,7 +175,7 @@ describe('agent root storage slug', () => {
     await recordStartFailure(taskRoot, { code: 'Y', message: 'again' });
     content = await fs.readFile(file, 'utf8');
     expect(content).not.toContain('old-tool:start-failure');
-    expect(content.match(/chora:start-failure/g)).toHaveLength(2);
+    expect(content.match(/betty:start-failure/g)).toHaveLength(2);
     // The legacy block is removed by name.
     await fs.writeFile(file, body.replace('notes', '<!-- old-tool:start-failure -->\nold\n<!-- /old-tool:start-failure -->\nnotes'));
     await expect(clearStartFailure(taskRoot)).resolves.toBe(true);
@@ -201,7 +201,7 @@ describe('pool claim lock reasons', () => {
     const mirror = path.join(base, 'mirror.git');
     git(['clone', '-q', '--mirror', source, mirror]);
     const claim = { id: 'aaaa0001', pid: 4242, claimedAt: 1_700_000_000_000 };
-    expect(poolLockReason('alpha', claim)).toBe('chora pool alpha/aaaa0001 pid 4242 at 1700000000000');
+    expect(poolLockReason('alpha', claim)).toBe('betty pool alpha/aaaa0001 pid 4242 at 1700000000000');
     const legacy = poolLockReason('alpha', { ...claim, id: 'bbbb0001' }, rootStorage(await (async () => {
       const root = await temp();
       await fs.mkdir(path.join(root, '.old-tool'));
@@ -233,15 +233,15 @@ describe('repo hook configuration', () => {
     const legacy = await readHookConfig(repo, 'repo');
     expect(legacy?.hooks.map((hook) => hook.id)).toEqual(['legacy']);
     expect(legacy?.configPath).toBe(path.join(repo, '.old-tool', 'hooks.json'));
-    await writeConfig(repo, '.chora', 'primary');
+    await writeConfig(repo, '.betty', 'primary');
     const primary = await readHookConfig(repo, 'repo');
     expect(primary?.hooks.map((hook) => hook.id)).toEqual(['primary']);
-    expect(primary?.configPath).toBe(path.join(repo, '.chora', 'hooks.json'));
+    expect(primary?.configPath).toBe(path.join(repo, '.betty', 'hooks.json'));
   });
 
   it('fails closed when a config directory is not a directory', async () => {
     const repo = await temp();
-    await fs.writeFile(path.join(repo, '.chora'), 'file');
+    await fs.writeFile(path.join(repo, '.betty'), 'file');
     await expect(readHookConfig(repo, 'repo')).rejects.toMatchObject({ code: 'ENOTDIR' });
   });
 
@@ -254,13 +254,13 @@ describe('repo hook configuration', () => {
   it('discovers nested configurations of either name and skips every config directory name', async () => {
     const repo = await temp();
     await writeConfig(path.join(repo, 'one'), '.old-tool', 'one');
-    await writeConfig(path.join(repo, 'two'), '.chora', 'two');
-    for (const hidden of ['.old-tool/inner', '.chora/inner']) {
-      await writeConfig(path.join(repo, hidden), '.chora', 'hidden');
+    await writeConfig(path.join(repo, 'two'), '.betty', 'two');
+    for (const hidden of ['.old-tool/inner', '.betty/inner']) {
+      await writeConfig(path.join(repo, hidden), '.betty', 'hidden');
     }
     expect((await readRepoHookConfigs(repo)).map((config) => config.subdirectory)).toEqual(['one', 'two']);
     // Explicit directories that name a config directory are skipped too.
-    expect((await readRepoHookConfigs(repo, ['one', '.old-tool/inner', '.chora/inner'])).map((config) => config.subdirectory)).toEqual(['one']);
+    expect((await readRepoHookConfigs(repo, ['one', '.old-tool/inner', '.betty/inner'])).map((config) => config.subdirectory)).toEqual(['one']);
   });
 
 });

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "driver-response.schema.json",
-  "title": "ChoraRemoteDriverResponse",
+  "title": "BettyRemoteDriverResponse",
   "description": "Shape contract; request binding, evidence, dry-run and state invariants are additionally checked at runtime. Extra driver keys are ignored, never authoritative.",
   "type": "object",
   "required": ["protocolVersion", "requestId", "status", "binding", "matchedWorkspaceCount", "capabilities", "steps", "evidence", "reason", "warnings"],

@@ -77,7 +77,7 @@ const REGISTER = `
 `;
 
 async function registerTogether(registrations: Array<{ name: string; gitUrl: string }>, ifAbsent = true): Promise<Array<{ ok: boolean; action?: string | null; code?: string }>> {
-  const barrier = await makeTempDir('chora-registry-barrier-');
+  const barrier = await makeTempDir('betty-registry-barrier-');
   const go = path.join(barrier, 'go');
   const runs = registrations.map((registration, index) =>
     startNode(REGISTER, [registryUrl, root, registration.name, registration.gitUrl, path.join(barrier, `ready-${index}`), go, ifAbsent ? 'yes' : 'no'])
@@ -120,10 +120,10 @@ describe('repo add --if-absent', () => {
   }, externalTimeout(120_000));
 
   it('does not lose a registration to a scan that writes the registry at the same time', async () => {
-    const sources = await makeTempDir('chora-registry-scan-');
+    const sources = await makeTempDir('betty-registry-scan-');
     for (const name of ['scan-a', 'scan-b', 'scan-c']) await makeSourceRepo(sources, name);
     const names = Array.from({ length: 8 }, (_, index) => `svc-${index}`);
-    const barrier = await makeTempDir('chora-registry-barrier-');
+    const barrier = await makeTempDir('betty-registry-barrier-');
     const go = path.join(barrier, 'go');
     const scan = startNode(
       `
@@ -168,14 +168,14 @@ describe('repo add --if-absent', () => {
   });
 
   it('reports a repo with no git_url on either side as unchanged, and one with a git_url against none as different', async () => {
-    const local = await makeSourceRepo(await makeTempDir('chora-registry-local-'), 'local');
+    const local = await makeSourceRepo(await makeTempDir('betty-registry-local-'), 'local');
     git(['remote', 'add', 'origin', 'git@example.local:team/local.git'], local);
     await addRepo(root, 'plain', { gitUrl: 'git@example.local:team/plain.git' });
     await expect(addRepo(root, 'plain', { gitUrl: 'git@example.local:team/plain.git', ifAbsent: true })).resolves.toMatchObject({ action: 'unchanged', entry: { git_url: 'git@example.local:team/plain.git' } });
     // A local path with an origin registers that origin as git_url: the second call finds the same one.
     await expect(addRepo(root, 'local', { localPath: local, ifAbsent: true })).resolves.toMatchObject({ action: 'added' });
     await expect(addRepo(root, 'local', { localPath: local, ifAbsent: true })).resolves.toMatchObject({ action: 'unchanged', entry: { git_url: 'git@example.local:team/local.git' } });
-    const bare = await makeSourceRepo(await makeTempDir('chora-registry-local-'), 'bare');
+    const bare = await makeSourceRepo(await makeTempDir('betty-registry-local-'), 'bare');
     await expect(addRepo(root, 'plain', { localPath: bare, ifAbsent: true })).rejects.toMatchObject({
       details: { registered_git_url: 'git@example.local:team/plain.git', requested_git_url: null }
     });
@@ -191,7 +191,7 @@ describe('repo add --if-absent', () => {
 
   it('compares the settings the caller gave explicitly, and only those', async () => {
     const url = 'git@example.local:team/svc.git';
-    const local = await makeSourceRepo(await makeTempDir('chora-registry-local-'), 'local');
+    const local = await makeSourceRepo(await makeTempDir('betty-registry-local-'), 'local');
     await addRepo(root, 'svc', { gitUrl: url, baseRef: 'main', sourcePreference: 'git-url-first' });
     const before = await fs.readFile(rootPaths(root).registry, 'utf8');
     await expect(addRepo(root, 'svc', { gitUrl: url, baseRef: 'main', sourcePreference: 'git-url-first', ifAbsent: true })).resolves.toMatchObject({ action: 'unchanged' });
@@ -273,9 +273,9 @@ describe('the registry lock', () => {
   });
 
   it('is taken by init, by scan --write and by init --repo-dir, and gone afterwards', async () => {
-    const sources = await makeTempDir('chora-registry-init-');
+    const sources = await makeTempDir('betty-registry-init-');
     await makeSourceRepo(sources, 'alpha');
-    const fresh = await makeTempDir('chora-registry-fresh-');
+    const fresh = await makeTempDir('betty-registry-fresh-');
     await initRoot(fresh, { repoDir: sources });
     expect(Object.keys((await readRegistry(fresh)).repos)).toEqual(['alpha']);
     await scanRepos(fresh, sources, true);

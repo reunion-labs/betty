@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ChoraStartCommandResult",
+  "title": "BettyStartCommandResult",
   "type": "object",
   "description": "Lifecycle main outcome is separate from explicit Hook results. No automatic installer or verified dependency readiness. Dry-run is read-only and cannot discover unmaterialized Repo Hooks.",
   "required": [
@@ -104,7 +104,7 @@
                 "parent_id": {
                   "type": "string",
                   "minLength": 1,
-                  "description": "Present only on child tasks (chora child create): the id of the parent task."
+                  "description": "Present only on child tasks (betty child create): the id of the parent task."
                 }
               },
               "additionalProperties": false
@@ -387,7 +387,7 @@
                     "parent_id": {
                       "type": "string",
                       "minLength": 1,
-                      "description": "Present only on child tasks (chora child create): the id of the parent task."
+                      "description": "Present only on child tasks (betty child create): the id of the parent task."
                     }
                   },
                   "additionalProperties": false
@@ -706,7 +706,7 @@
                 "parent_id": {
                   "type": "string",
                   "minLength": 1,
-                  "description": "Present only on child tasks (chora child create): the id of the parent task."
+                  "description": "Present only on child tasks (betty child create): the id of the parent task."
                 }
               },
               "required": [
@@ -1048,7 +1048,7 @@
                       "run",
                       "follow-up"
                     ],
-                    "description": "When the Hook takes effect. confirm: a caller prompt of a before event, performed by the calling Agent and confirmed with --confirm before anything runs. run: executed by Chora. follow-up: a caller prompt of an after or failure event, returned to the calling Agent once its other Hooks have run. Plans are listed in this order."
+                    "description": "When the Hook takes effect. confirm: a caller prompt of a before event, performed by the calling Agent and confirmed with --confirm before anything runs. run: executed by Betty. follow-up: a caller prompt of an after or failure event, returned to the calling Agent once its other Hooks have run. Plans are listed in this order."
                   },
                   "interpreterPath": {
                     "type": [
@@ -1381,7 +1381,7 @@
     "callerFollowUps": {
       "type": "array",
       "minItems": 1,
-      "description": "Caller prompts of the after or failure event in execution order. They were handed off, not executed: the calling Agent performs them after the command returns, and Chora does not wait for or record their outcome.",
+      "description": "Caller prompts of the after or failure event in execution order. They were handed off, not executed: the calling Agent performs them after the command returns, and Betty does not wait for or record their outcome.",
       "items": {
         "type": "object",
         "properties": {
@@ -1510,7 +1510,7 @@
                       "parent_id": {
                         "type": "string",
                         "minLength": 1,
-                        "description": "Present only on child tasks (chora child create): the id of the parent task."
+                        "description": "Present only on child tasks (betty child create): the id of the parent task."
                       }
                     },
                     "required": [

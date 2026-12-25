@@ -1,0 +1,108 @@
+# Closeout details
+
+Read this file when the `end` dry run shows blocks, when you need to read the `block`/`archive`/`delete`/`unpushed` classification, when protected files or unpushed commits must be archived, when `end --execute` failed or was interrupted, or when you must confirm the disk was freed. The basic flow (dry-run first, what `archive` means, which actions need the user's confirmation) is in the "Closeout" section of `../SKILL.md`.
+
+```bash
+betty end <task> --dry-run --json
+betty end <task> --execute --json
+betty end <task> --execute --archive-untracked --json   # only after the user confirms
+betty end <task> --execute --archive-unpushed --json    # only when the user confirms the commits merely need to be kept
+betty end <task> --execute --reclaim-sync --json
+betty gc --dry-run --json                               # removes nothing: what gc would delete or skip
+betty gc --json                                         # skips staging directories that hold protected files
+betty gc --delete-protected --json                      # read "Staging directories an interruption leaves" below first
+```
+
+## How the dry run classifies
+
+What blocks and what `unpushed` lists are in the "Closeout" section of `../SKILL.md`. In addition:
+
+- `unpushed` is judged by the result of the most recent fetch; tags do not count, because a tag may exist only locally.
+- Untracked files that Git does not ignore are unsaved work even under the generic build-output and cache names `dist`, `build`, `target`, `coverage`, `.cache` and `.rush-temp`, so `build/webpack.cdn.conf.js` or an unignored `dist/` is in `archive` and needs `--archive-untracked`. Untracked dependency installs and caches (`node_modules`, `.next`, `.turbo`, `.venv`, `site-packages`, `dist-packages`, `.gradle`, `.pnpm-store`, `.parcel-cache`, `common/temp`, `.rush/temp`) and every ignored path under one of these names are in `delete`. To keep build output out of the archive, add it to `.gitignore` and dry-run again.
+- Ignored directories: Git reports an ignored directory as a single item without listing its contents, so the dry run enters such directories to look for protected files and directories and lists each one into `archive` (a protected directory is listed as a whole), for example `secrets/.env.local` when `.gitignore` says `secrets/`; the directory itself is still in `delete`. The search skips only `.git` and fixed build and cache directory names (such as `node_modules`, `dist`, a virtual environment's `site-packages`), while other ignored directories such as `vendor/` are still checked, and a bundled `cacert.pem` and the like inside them are also listed into `archive`.
+- When an ignored directory cannot be fully read, it is listed in `block`, and the `reason` in `errors` is `ignored-directory-unreadable`: tell the user that directory, the user decides whether to fix permissions or delete it, and then dry-run again.
+
+## Plugin-provided clones
+
+A plugin-provided checkout is a standalone clone when its plugin says so (`usesMirror: false`; for a checkout type that no loaded plugin provides, when it is not a linked worktree), and `end` deletes it whole, with everything only the clone holds. The dry run protects that as `remove-repo` does. A worktree's other branches and stash live in the shared mirror and are not affected; that includes a plugin-provided checkout that is a worktree of the shared mirror.
+
+- Other local branches: `unpushed` also lists the commits of every local branch of the clone that no remote-tracking branch or the base commit contains, and `unpushedBranches` names the branches other than the task branch that hold them. Tell the user the branch names. Push the ones that are needed, delete the ones nobody needs, or keep them in the bundle with `--archive-unpushed` once the user confirms; `unpushedBranchesHint` (and the refusal of `--execute`) prints the `git -C <clone> push origin <branch>...` and `git -C <clone> branch -D <branch>...` commands.
+- Stash entries: `<stash-entries>` in `block`, with `count` in the `errors` entry. Ask the user whether to apply each entry and commit or push the result (`git -C <clone> stash pop`, newest first) or drop it (`git -C <clone> stash drop`), then dry-run again. Never drop an entry without the user's confirmation. `<git-stash-failed>` means Git could not list the stash (the failed command is in `errors`): tell the user, who repairs the repository, then dry-run again.
+- The `hint` of each `errors` entry prints these commands with the clone's path, ready to run; `--execute` repeats the hints in its error.
+
+## Initialized submodules
+
+`end` deletes the repositories of initialized submodules with every checkout it removes: a standalone clone keeps them in its own git dir, and a worktree (also a plugin-provided checkout that is a worktree of the shared mirror) keeps them in the mirror's record of that worktree, which goes when the worktree is pruned. The repository's `git status` does not show a commit made inside a submodule once the repository records it, so the dry run blocks on every initialized submodule, pushed or not, as `remove-repo` does. A source-backed repo is not removed and not checked.
+
+- `<submodules-initialized>` in `block`, with `paths` in the `errors` entry: each submodule whose path holds a repository, also a repository added with `git add` that `.gitmodules` does not register. A conflicted submodule that was never checked out holds no repository and is not listed; its unmerged path blocks on its own.
+- Ask the user to push the work in each submodule, then run `git -C <checkout> submodule deinit --all`, then dry-run again. Push before deinitializing: `deinit` keeps a submodule's repository (inside the clone, or in the worktree's record in the mirror), and `end` does not check it once the submodule is deinitialized.
+- `deinit` leaves a repository that `.gitmodules` does not register, and the hint names it: once its work is pushed, move it out of the checkout and leave its directory empty.
+- `<git-ls-files-failed>` means Git could not list the checkout's index (the failed command is in `errors`), so the dry run could not look for every submodule: tell the user, who repairs the repository, then dry-run again.
+- The `hint` prints the commands with the checkout's path, ready to run; `--execute` repeats it in its error.
+
+## Repositories whose checkout was never created
+
+A start, add-repo or child create that failed midway may leave in the list a worktree repo whose checkout was never created. Such a repo is marked `neverCreated: true` in the plan with all lists empty and does not block (when the repository's registered name is exactly the reserved key described below, `<reserved-plan-key>` is still listed and blocks) when all of these hold:
+
+- the directory does not exist;
+- there is no directory in the task directory's `repos/`, `archive/` or `.cursor/` that betty did not create (it creates in these places only registered checkouts, the parent directories leading to them and `.cursor/rules`; files and symlinks do not count);
+- (for a worktree repo) the shared mirror does not exist, or the mirror is readable and contains neither the task branch nor a worktree registered at that path.
+
+When the directory is missing but there is still such a directory in those places (perhaps a renamed or moved checkout), or the mirror cannot be read, the mirror still has the task branch or a worktree registered at that path, or the path of a worktree registered in the mirror cannot be resolved, it still blocks with `<git-status-failed>`. Handle it in this order:
+
+1. First move a renamed checkout back to the registered path, and move other such directories to the task root (closeout will list them in the plan) or out of the task: closeout does not inspect such directories left in these places, and even if a rerun rebuilds the checkout they would be deleted along with the task directory.
+2. If the dry run still blocks afterwards, rerun `start` or `add-repo` with the same arguments to rebuild the checkout (a child task cannot rerun, handle it as [child-tasks.md](child-tasks.md#when-creation-fails) says), and then dry-run again.
+
+## Unmanaged task-root files: `__task-files__`
+
+Besides each repo's plan, the dry run may also give a `__task-files__` section: the managed top-level entries are only `context/`, `repos/`, `archive/`, `quarantine/`, `AGENTS.md`, `CLAUDE.md`, `.cursor/` and the dynamic `<workspace>.code-workspace`, and any other top-level entry (a zero-repo task's prompt/configuration drafts, research files) is treated as a task artifact.
+
+- Git ignores nothing at the task root, so a path segment hitting a fixed dependency or cache name (such as `node_modules`) goes to `delete` and is reclaimed with the sentinel, and the rest, build output such as `dist/` included, go to `archive`, copied at execution to `archive/<task-id>/task-files/`, reusing the same `--archive-untracked` switch, the final rescan and the interrupted put-back semantics (identified in `details.restoredAside` with the `__task-files__/` prefix).
+- A task-root `.claude/` is planned entry by entry: Claude Code, when run at the task root, leaves `.claude/scheduled_tasks.lock`, which is only a runtime lock and, like an empty `.claude/`, goes to `delete` and is removed with the task, needs no `--archive-untracked` and no separate request to the user to archive it; the other entries under `.claude/` (such as `settings.local.json` or `skills/`) are listed as `.claude/<name>` and classified as usual.
+- The judgment looks only at the managed allowlist: a file whose name contains the `.terminating-` infix (such as `prompt.terminating-notes.md`) is still archived as usual, and a real sentinel never appears inside an active task root.
+- A task with no unmanaged top-level entries has no such key, and the plan has no such entry; a repository task in which Claude Code was run at the task root usually has the key with only `delete` entries, where `requiresArchiveUntracked` is false and, with no other block, `--execute` can run directly.
+
+## Reserved keys
+
+`__task-files__` and `__quarantine__` are reserved keys: if a registered repository itself has such a name, its plan is listed under the unambiguous escaped key `__repo:<repo name>`, `block` contains `<reserved-plan-key>` and a `reserved-plan-key` error is reported, and `end --execute` refuses to run, so the registered repository must be renamed first.
+
+## Child tasks
+
+When the task still has active child tasks, `--execute` refuses with `BLOCKING_STATE` and lists them in `details.children`. The closeout rules of a child task itself are in [child-tasks.md](child-tasks.md#ending).
+
+## Unpushed commits
+
+The refusal and the push-first and `git fetch origin` rules are in the "Closeout" section of `../SKILL.md`. When the user confirms the commits merely need to be kept and you used `--archive-unpushed`:
+
+- The commits are written as a Git bundle to `archive/<task-id>/unpushed/<repo>.bundle`, and the result's `unpushedBundles` lists the path, the refs actually stored in the bundle (`HEAD` and/or the task branch, and for a plugin-provided clone its other local branches) and the commits.
+- To restore, in a clone of the same repository first run `git bundle verify <bundle>` (it lists the prerequisite commits that the clone lacks), then `git fetch <bundle> <ref>:refs/heads/<new branch>`.
+- After the remote squash-merges and deletes the branch, if the corresponding local remote-tracking branch has also been cleaned (for example after `git fetch --prune`), the original commits are listed as `unpushed` again, and after confirmation are likewise kept with a bundle.
+
+## What happens when execution fails
+
+- When the final check finds that a repository's state changed, `end` aborts with `BLOCKING_STATE`, puts the already-moved protected files back into the original repo, and discards the staged archive. If a path was recreated in the meantime, the new content is kept and the moved copy is placed beside it as `<path>.betty-restored-<timestamp>` and listed in the error's `details.restoredAside`; tell the user these paths, and the user decides how to merge.
+- When moving protected files fails midway (for example a file is unreadable), the moved files are likewise put back and the staged archive discarded, and it fails with `BLOCKING_STATE` with the underlying error in `details.error`; retry after fixing.
+- The same applies when moving the staged archive to `archive/<task-id>/` or renaming the task root fails (for example `tasks/` has no write permission): the files are put back, the new archive deleted, the task stays usable, and you retry after fixing per `details.error`.
+- When `archive/<task-id>/` already exists (only a previously interrupted or failed closeout leaves it), `end --execute` refuses directly and does not overwrite, with the directory in `details.archiveRoot`; first ask the user to confirm the files in it have been retrieved, then move it out of `archive/`.
+- The dry run already reports both leftovers of an earlier run (this one and the staging directories below): `hasBlock` is `true` and `executeBlockers` holds `{ reason: "archive-exists", archiveRoot }` and/or `{ reason: "stranded-staging", staging }`, so deal with them before `--execute`.
+
+### Staging directories an interruption leaves
+
+If `end --execute` is interrupted before completing or fails with an unexpected error, the task root still exists, and the protected files already moved away may exist only in `archive/<task-id>.terminating-*/protected-untracked/<repo>/` (moved out of a repository) or `archive/<task-id>.terminating-*/task-files/` (unmanaged drafts moved out of the task root; the task-root scan runs for every task, not just zero-repo tasks).
+
+- As long as such a directory contains either of the two (a directory that cannot be looked into, for example one without search permission, counts as containing them), `end --execute` refuses with `BLOCKING_STATE` and lists it in `details.staging`; its hint names `betty gc --dry-run --json`, which removes nothing and lists every leftover staging directory with `holdsProtectedFiles`, then `betty gc --delete-protected --json`.
+- To handle it, first ask the user to confirm, copy the files missing from the repo back to their original repo path and put the files missing from the task root back into the task root, then delete that directory and retry `end --execute`.
+- A plain `betty gc --json` does not delete it: it leaves every staging directory that holds protected files (`skipped[].reason: "holds-protected-files"`) or whose task's workspace lock a live process holds (`"task-locked"`: that task's `end --execute` may still be running and writing the directory), and its `hint` says what to do. `betty gc --delete-protected --json` deletes the ones that hold protected files, of all tasks at once (never a `task-locked` one): ask the user before running it, and run `betty gc --dry-run --json` first, which deletes nothing. Each of its `sentinels` with `kind: "archive-staging"` carries `taskId`, `holdsProtectedFiles` (the same test as `end`: for one task, the entries with it true are the paths of that task's `stranded-staging` blocker), `taskLocked` and `skipReason` (why the run with the same `--delete-protected` would leave it). Run `--delete-protected` only once the files of every entry with `holdsProtectedFiles: true` have been copied back or are not needed, whichever task it belongs to. Other staging directories, which hold neither, do not block `end`, and a plain `gc` removes them.
+
+### Locks an interruption leaves
+
+A killed `end` can leave an operation lock, a workspace lock and an unfinished operation record. Rerunning `end --execute` recovers a dead-PID `operation:<slug>` lock, and takes over a workspace lock whose owner has exited when no Hook run of the task is unfinished (a never-dispatched `prepared` run of an operation that already succeeded, failed or was abandoned does not count); a dry run only observes and recovers nothing. When the rerun still reports a lock, or `A lifecycle operation still owns this workspace.`, identify the lock as [hooks.md](hooks.md#which-lock-is-it) says and handle it there.
+
+## After the commit point
+
+Renaming the task root to `*.terminating-*` is the commit point of closeout. After that the task is logically gone:
+
+- A line is appended to `archive/index.jsonl` (id, slug, workspace name, creation and end times, archive directory, repos); read it first when looking for an archive by slug or name. The result's `archiveIndex` is the path of that file, and it is `null` when the append failed, which does not affect the end.
+- The worktree metadata and the task branch are cleaned from the mirror (a lock on a checkout of the task, such as one a killed `git worktree add` left, is removed first). `worktreePrune[].taskBranches[].result` says what became of each task branch: `deleted`, `absent`, or `failed` with Git's `stderr` (the branch stays; the end still succeeds). `worktreePrune[].quarantineBranches` lists the `quarantine/<slug>/<repo>/...` branches of quarantined checkouts, which are never deleted automatically; delete one with `git --git-dir <mirror> branch -D <branch>` once nothing on it is needed. The recursive disk deletion runs by default in the background with `rm -rf`; when something cannot be deleted, such as a read-only directory, a `*.terminating-*` marker is left and `gc` cleans it later.
+- When you need the disk to be freed by the time the command returns, use `--reclaim-sync` and judge the disk freed by the returned `reclaim.reclaimed === true`.
+- When the later Hook lock release fails, the result may also carry `maintenanceError`; keep the real reclaim result and check that lock-maintenance warning separately.

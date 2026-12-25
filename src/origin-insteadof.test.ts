@@ -18,7 +18,7 @@ import { makeTempDir } from './testing/index.js';
 // worktree whose origin is exactly the recorded https source read back as SSH.
 //
 // Every rule and include below is written to this test's own Git global config
-// file. The user's ~/.gitconfig, the system config, the chora config home
+// file. The user's ~/.gitconfig, the system config, the betty config home
 // and the default agent root are never read or written.
 
 const HOSTED = 'https://code.example/org/';
@@ -30,15 +30,15 @@ let sources = '';
 let gitconfig = '';
 
 beforeEach(async () => {
-  base = await makeTempDir('chora-origin-insteadof-');
+  base = await makeTempDir('betty-origin-insteadof-');
   root = path.join(base, 'root');
   sources = path.join(base, 'sources');
   gitconfig = path.join(base, 'user.gitconfig');
   await fs.writeFile(gitconfig, '');
   vi.stubEnv('GIT_CONFIG_GLOBAL', gitconfig);
   vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
-  vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
-  vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
+  vi.stubEnv('BETTY_CONFIG_HOME', path.join(base, 'config'));
+  vi.stubEnv('BETTY_POOL_AUTOFILL', '0');
   await initRoot(root);
 });
 
@@ -118,7 +118,7 @@ describe('worktree tasks whose recorded origin a url.<base>.insteadOf rule rewri
     expect(git(['config', '--worktree', '--get', 'remote.origin.url'], betaCheckout).stdout.trim()).toBe(`${HOSTED}beta`);
     expect(git(['remote', 'get-url', 'origin'], betaCheckout).stdout.trim()).toBe(beta);
     expect(git(['remote', 'get-url', 'origin'], gammaCheckout).stdout.trim()).toBe(gamma);
-    expect(git(['-C', mirrorPath(root, 'hosted-gamma'), 'config', '--get', 'remote.chora-source.url']).stdout.trim()).toBe(`${HOSTED}gamma`);
+    expect(git(['-C', mirrorPath(root, 'hosted-gamma'), 'config', '--get', 'remote.betty-source.url']).stdout.trim()).toBe(`${HOSTED}gamma`);
 
     const doctor = await doctorTask(firstRoot);
     expect(doctor).toMatchObject({ ok: true });

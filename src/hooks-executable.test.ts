@@ -102,7 +102,7 @@ async function on<T>(property: 'platform' | 'arch', value: string, run: () => Pr
 }
 
 let base: string;
-beforeEach(async () => { base = await makeTempDir('chora-hook-executable-'); });
+beforeEach(async () => { base = await makeTempDir('betty-hook-executable-'); });
 afterEach(async () => { vi.restoreAllMocks(); await fs.rm(base, { recursive: true, force: true }); });
 async function file(name: string, contents: string | Buffer, mode = 0o755): Promise<string> {
   const target = path.join(base, name);

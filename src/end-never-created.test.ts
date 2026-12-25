@@ -55,10 +55,10 @@ let root: string;
 let sources: string;
 
 beforeEach(async () => {
-  base = await makeTempDir('chora-never-created-');
+  base = await makeTempDir('betty-never-created-');
   root = path.join(base, 'root');
   sources = path.join(base, 'sources');
-  vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
+  vi.stubEnv('BETTY_CONFIG_HOME', path.join(base, 'config'));
   await initRoot(root);
 });
 
@@ -75,7 +75,7 @@ async function makeSourceRepo(name: string): Promise<string> {
   await fs.writeFile(path.join(repo, 'README.md'), `# ${name}\n`);
   git(['init', '-b', 'main'], repo, true);
   git(['config', 'user.email', 'test@example.local'], repo);
-  git(['config', 'user.name', 'Chora Never Created Test'], repo);
+  git(['config', 'user.name', 'Betty Never Created Test'], repo);
   git(['add', '.'], repo);
   git(['commit', '-m', 'init'], repo);
   return repo;
@@ -125,7 +125,7 @@ function registeredWorktrees(mirror: string): string[] {
 function commitFile(repoPath: string, file: string, subject: string): string {
   writeFileSync(path.join(repoPath, file), `${subject}\n`);
   git(['add', file], repoPath);
-  git(['-c', 'user.email=test@example.local', '-c', 'user.name=Chora Never Created Test', 'commit', '--quiet', '-m', subject], repoPath);
+  git(['-c', 'user.email=test@example.local', '-c', 'user.name=Betty Never Created Test', 'commit', '--quiet', '-m', subject], repoPath);
   return git(['rev-parse', 'HEAD'], repoPath).stdout.trim();
 }
 
@@ -146,7 +146,7 @@ async function runCli(args: string[]): Promise<{ stdout: string; stderr: string;
   const stdout: string[] = [];
   const stderr: string[] = [];
   let exitCode = 0;
-  await runCliEntrypoint(['node', 'chora', ...args], {
+  await runCliEntrypoint(['node', 'betty', ...args], {
     stdout: (value) => stdout.push(value),
     stderr: (value) => stderr.push(value),
     stdin: Readable.from(['']),
@@ -517,7 +517,7 @@ describe('end planning for a missing checkout beside other entries in repos/, ar
     await expect(fs.readFile(path.join(moved, 'notes.txt'), 'utf8')).resolves.toBe('uncommitted notes\n');
   });
 
-  it.each(['repos', 'archive', '.cursor'])('blocks a never-created checkout while %s/ holds an empty directory chora did not create', async (area) => {
+  it.each(['repos', 'archive', '.cursor'])('blocks a never-created checkout while %s/ holds an empty directory betty did not create', async (area) => {
     await registerRepos(['repo-a']);
     const taskRoot = await failedStart('never-created-unknown-directory', ['repo-a'], 'repo-a');
     await fs.mkdir(path.join(taskRoot, area, 'scratch'));

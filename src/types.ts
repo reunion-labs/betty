@@ -95,7 +95,7 @@ export interface Manifest {
     created_at: string;
     // Snapshot of the workspace personal prompt captured when the task was
     // created. Null/undefined means no prompt was configured; later edits to
-    // the root's .chora/personal-prompt.md never mutate existing tasks.
+    // the root's .betty/personal-prompt.md never mutate existing tasks.
     personal_prompt?: string | null;
     // Set only on child tasks created by `child create`: the parent task's id.
     // Children are found by scanning for it; the parent records no child list.

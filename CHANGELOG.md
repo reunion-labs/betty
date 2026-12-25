@@ -4,6 +4,28 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## Unreleased
 
+## 0.2.0 — Chora is now Betty
+
+The project is renamed from Chora to Betty. This is the first version on npm: 0.1.0 exists only as a tag of the repository, under the old name.
+
+### Changed
+
+- **Breaking:** every product name follows the new one, and the old names are not read. There is no `chora` alias.
+  - command `chora` -> `betty`; package `@reunion-labs/chora` -> `@reunion-labs/betty`, with its subpaths `/launch`, `/plugin` and `/testing`;
+  - environment variables `CHORA_*` -> `BETTY_*`;
+  - default agent root `~/chora` -> `~/betty`, root config directory and repository hook directory `.chora/` -> `.betty/`, user config directory `chora` -> `betty`;
+  - bundled Skill `chora` -> `betty`.
+- Commands, flags, JSON shapes, exit codes and the plugin API version are unchanged. A plugin has to import `@reunion-labs/betty/plugin` and accept core 0.2 in its `coreRange`.
+
+### Migration
+
+0.1.0 could only be installed from a checkout of the repository. To move such an installation to 0.2.0:
+
+1. Finish or `end` the active tasks with the old command, then uninstall `@reunion-labs/chora`. npm leaves the installed Skill behind: delete the `chora` directory from the skill directories of your agents (`~/.agents/skills`, `~/.claude/skills`).
+2. Install `@reunion-labs/betty` and run `betty init`. An agent root made by 0.1.0 is not converted: every command that is pointed at it, `~/chora` for example, fails with `VALIDATION_ERROR` and leaves it untouched. Register your repositories again in the new root, with `betty init --repo-dir <dir>` or `betty repo add`.
+3. Move the whole user config directory from `chora` to `betty` (`~/.config/chora` to `~/.config/betty` on Linux). It holds `hooks.json`, `launch.yaml` and `agent-runners.json`, and the scripts and prompt files that `hooks.json` refers to. Correct the absolute paths in these files that name the old directory.
+4. Rename the `.chora/` directory of each repository that commits hooks to `.betty/`, with the script paths in its `hooks.json` that start with `.chora/`. Rename every `CHORA_*` variable to `BETTY_*`: the ones you set, and the ones that your hook scripts and runner adapters read (`CHORA_HOOK_CONTEXT`, `CHORA_AGENT_REQUEST` and `CHORA_AGENT_RESULT`).
+
 ## 0.1.0 — Initial public release
 
 The first published version, so everything below is new. The [CLI contract](docs/cli-contract.md) describes each command in full.

@@ -29,10 +29,10 @@ describe('executable remote-open source examples', () => {
   });
 
   it('loads the example launch config under schema v2 without activating any App', async () => {
-    const configDir = await makeTempDir('chora-remote-example-');
+    const configDir = await makeTempDir('betty-remote-example-');
     const raw = await fs.readFile(path.join(examples, 'launch-v2.yaml'), 'utf8');
     await fs.writeFile(path.join(configDir, 'launch.yaml'), raw);
-    const { config } = await readLaunchConfig({ platform: 'linux', homedir: '/home/test', env: { CHORA_CONFIG_HOME: configDir } });
+    const { config } = await readLaunchConfig({ platform: 'linux', homedir: '/home/test', env: { BETTY_CONFIG_HOME: configDir } });
     expect(config.schema_version).toBe(2);
     if (config.schema_version !== 2) throw new Error('Expected schema v2');
     expect(Object.keys(config.remote_apps!)).toEqual(['cursor-remote', 'cmux-native-demo', 'iterm2-demo']);
@@ -63,6 +63,6 @@ describe('executable remote-open source examples', () => {
     const result = run(process.execPath, [path.join(examples, 'protocol-demo.mjs')], { input: JSON.stringify(request), timeoutMs: externalTimeout(5000), allowFailure: true });
     expect(result.status).not.toBe(0);
     expect(result.stdout).toBe('');
-    expect(result.stderr).toContain('Expected a Chora exec-json-v1 open-workspace request.');
+    expect(result.stderr).toContain('Expected a Betty exec-json-v1 open-workspace request.');
   });
 });
