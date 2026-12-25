@@ -122,7 +122,10 @@ function withConfigLock<T>(root: string, work: () => Promise<T>): Promise<T> {
 export async function ensureConfig(root: string, backend?: RepoBackend): Promise<RootConfig> {
   return withConfigLock(root, async () => {
     const config = backend ? await configWithBackend(root, backend) : await readConfig(root);
-    if (backend || !(await exists(rootPaths(root).config))) {
+    // Written as two statements, not `backend || !(await exists(...))`: v8 coverage instrumentation
+    // miscounts a branch whose condition awaits inside a logical OR's short-circuited right side.
+    const configFileExists = await exists(rootPaths(root).config);
+    if (backend || !configFileExists) {
       await writeConfig(root, config);
     }
     return config;

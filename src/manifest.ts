@@ -9,6 +9,7 @@ import { exists, parseSchema, readYaml, writeYaml, type YamlFile } from './fsuti
 import { materializationType, sourceMaterializationPath } from './materialization.js';
 import type { CheckoutProvider } from './plugin-api.js';
 import { isSafeRepoPathSegment } from './repo-layout.js';
+import { dynamicSchema } from './schema-check.js';
 import type { Manifest, ManifestRepo } from './types.js';
 
 export const manifestRelativePath = path.join('context', 'manifest.yaml');
@@ -113,7 +114,7 @@ export const manifestRepoSchema = z.object({
   base_ref_resolved_sha: z.string().nullable(),
   task_branch: z.string().min(1),
   read_only: z.boolean(),
-  runtime: z.lazy(manifestRuntimeSchema) as z.ZodType<Record<string, unknown>>,
+  runtime: dynamicSchema(manifestRuntimeSchema) as z.ZodType<Record<string, unknown>>,
   fetch: z
     .object({
       last_at: z.string().nullable(),
@@ -142,7 +143,7 @@ export const manifestSchema = z.object({
       freshness_window_seconds: z.number().int().nonnegative()
     })
     .strict(),
-  repos: z.record(manifestRepoSchema)
+  repos: z.record(z.string(), manifestRepoSchema)
 }).strict();
 
 function assertSafeRepoPath(repoName: string, repoPath: string, filePath: string): void {

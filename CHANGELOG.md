@@ -4,6 +4,32 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## Unreleased
 
+## 0.2.1 — Dependency security updates
+
+### Security
+
+- `zod` is updated from version 3 to a version 4 release that fixes [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5): memory exhaustion while validating oversized collections. Version 3 has no fix.
+- `semver` is updated to 7.8.6, which fixes [GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6): slow parsing of crafted version ranges.
+- The development dependencies are updated to versions without known advisories. They are not part of the package.
+
+### Changed
+
+- Commands, flags, exit codes, defaults and JSON shapes stay the same, and configuration errors keep their wording. These rare inputs are treated differently:
+  - An integer beyond ±9007199254740991 is rejected, in configuration files as well as in task manifests, restore points and remote answers.
+  - If both the name and the value of an entry are invalid, for example a repository in `pool.yaml`, only the name is reported until it is fixed.
+  - A number that breaks two rules at once, such as `0.5` where a whole number of at least 1 is expected, is reported once instead of twice. If the `depth` of an entry in `pool.yaml` is not a whole number, a missing `max_bytes` is reported once `depth` is fixed.
+  - An entry named `__proto__` is ignored.
+- For plugin authors:
+  - A checkout provider written for 0.2.0 keeps working, also after an automatic update: a provider schema built with zod 3 is accepted, and a value it rejects is reported as before. Such a schema still runs in the plugin's own zod 3, so the `zod` fix above does not cover it.
+  - The `z` that `@reunion-labs/betty/plugin` exports is now zod 4; the [zod 4 migration guide](https://zod.dev/v4/changelog) lists what differs. In TypeScript, the type of `registrySchema` is now `ZodType<CheckoutPlan>`.
+  - An automatic update does not change what an installed plugin imports. Its `z` stays zod 3, and `checkSchema` is missing, until `npm install -g` is run again; see [Plugins and automatic updates](docs/plugins.md#plugins-and-automatic-updates).
+  - A plugin that calls zod 3's global `z.setErrorMap` no longer changes the wording of the core's own errors, only of its own schemas.
+  - A malformed `coreRange` such as `x.2.x` fails to load with `invalid-export`. The previous `semver` read it as any version.
+
+### Added
+
+- `@reunion-labs/betty/plugin` exports `checkSchema(schema, value)`, which reports validation failures the way the core's own errors do.
+
 ## 0.2.0 — Chora is now Betty
 
 The project is renamed from Chora to Betty. This is the first version on npm: 0.1.0 exists only as a tag of the repository, under the old name.

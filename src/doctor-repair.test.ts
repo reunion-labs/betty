@@ -237,6 +237,28 @@ describe('doctor classifications and repair', () => {
     await expectDoctorSchemaValid(repeatedData);
   });
 
+  it('falls back to a resolved path when normalizing an existing repo checkout path fails', async () => {
+    const root = await makeTempDir('betty-doctor-root-');
+    const sources = await makeTempDir('betty-doctor-src-');
+    await initRoot(root);
+    await makeSourceRepo(sources, 'repo-a');
+    await scanRepos(root, sources, true);
+    const started = await startTask(root, 'doctor-realpath-failure', ['repo-a'], {}, { deps: 'off', refreshLocal: false });
+    const taskRoot = started.taskRoot as string;
+    const repoPath = path.join(taskRoot, 'repos', 'repo-a');
+    const nativeRealpath = fs.realpath;
+    const spy = vi.spyOn(fs, 'realpath');
+    spy.mockImplementation((target: Parameters<typeof fs.realpath>[0]) =>
+      target === repoPath ? Promise.reject(Object.assign(new Error('realpath denied'), { code: 'EACCES' })) : nativeRealpath(target)
+    );
+    try {
+      const doctor = await doctorTask(taskRoot);
+      expect(checks(doctor)).toContainEqual(expect.objectContaining({ repo: 'repo-a', check: 'git-dir', ok: true }));
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('classifies structural Git corruption as non-operational and never offers a repair action', async () => {
     const root = await makeTempDir('betty-doctor-root-');
     const sources = await makeTempDir('betty-doctor-src-');

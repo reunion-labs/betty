@@ -10,7 +10,7 @@ betty update apply --json
 betty update recover --json
 betty update config disable --json
 betty update config enable --json
-betty update apply --target 0.2.0 --json
+betty update apply --target <version> --json
 ```
 
 `check` queries the registry and records its result without installing. `apply` checks and installs an applicable version. `recover` retries failed work or reconciles an interrupted commit from its journal. `--target` requires an exact available semantic version; this is the only way to request another major, a prerelease, or a downgrade. The target must support the generation launcher and the current Node/platform. Default selection uses the highest newer stable version in the active major. A prerelease current version requires an explicit target.
@@ -50,6 +50,17 @@ Every automatic switch compares target links and complete content digests with t
 Existing local source paths that resolve to the bundled directory (including trailing separators and symlink aliases) use bundled registration. When that default directory is absent, a valid explicit local source still reaches installation, subject to existing managed-content protection. Explicit global custom replacements retain affected canonical/Claude entries as sibling backups before running the installer, so writes cannot follow managed links into a live generation. Success atomically removes only affected managed targets and records their custom digests in `installation.customSkills`; those records are not automatic-update enrollment. If no base target remains managed, `cliOnly` becomes true. Other managed agents stay registered. Installations requesting other agents also leave canonical/Claude outputs unregistered rather than claiming unverified ownership; their other destinations remain the community installer's responsibility.
 
 An explicit bundled install/named update can restore unchanged recorded custom directories or the standard Claude alias, clearing only the restored custom records. After it succeeds, the backups it created that only hold a displaced link or a copy identical to the registered payload are removed, since agents would otherwise load them as a second `betty` Skill; every other backup, such as the replaced custom directory, is retained. Backups left by custom replacements, failed rollbacks and earlier releases are not touched: compare them with the installed Skill, then remove them by hand. Subsequent local edits or external source links are refused, not silently discarded. Installer errors, missing custom readback, or receipt-write failures restore the affected entries and keep the previous receipt. If rollback itself fails, preserved sibling backups require operator inspection. This is a caught-failure rollback, not a crash-atomic filesystem transaction.
+
+## Go back to an earlier version
+
+An automatic update never installs an older version, and reinstalling the older package is not enough: the next ordinary command updates it again. Turn updates off first, then select the version:
+
+```bash
+betty update config disable
+betty update apply --target <version>
+```
+
+Both commands work even while a plugin fails to load. `betty update config enable` turns updates on again. The version must still be available on npm.
 
 ## Status, failures, and recovery
 

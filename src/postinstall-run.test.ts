@@ -84,7 +84,7 @@ describe('the global postinstall step', () => {
       return { skill: 'betty' };
     });
     await expect((await load(install))()).resolves.toBe(1);
-    const messages = error.mock.calls.map((call) => String(call[0]));
+    const messages = error.mock.calls.map((call: unknown[]) => String(call[0]));
     expect(messages[0]).toContain('installed skill does not match the bundled package files:');
     expect(messages[0]).toContain(path.join(universal, 'SKILL.md'));
     expect(messages[0]).toContain(path.join(claude, 'skills', 'betty', 'SKILL.md'));
@@ -92,10 +92,37 @@ describe('the global postinstall step', () => {
     expect(register).not.toHaveBeenCalled();
   });
 
+  it('does not compare a non-regular bundled entry, such as a symlink, against the installed targets', async () => {
+    const fakePackageRoot = path.join(home, 'fake-package');
+    const skillDir = path.join(fakePackageRoot, 'skills', 'betty');
+    await fs.mkdir(skillDir, { recursive: true });
+    await fs.writeFile(path.join(skillDir, 'SKILL.md'), '# fixture skill\n');
+    // A symlink entry inside the bundled skill is neither a directory nor a regular file; listFiles skips it,
+    // so its absence from the installed copies below never shows up as a mismatch.
+    await fs.symlink(path.join(skillDir, 'SKILL.md'), path.join(skillDir, 'SKILL.md.link'));
+    const universal = path.join(home, '.agents', 'skills', 'betty');
+    const claudeTarget = path.join(claude, 'skills', 'betty');
+    const install = vi.fn(async () => {
+      for (const target of [universal, claudeTarget]) {
+        await fs.mkdir(target, { recursive: true });
+        await fs.copyFile(path.join(skillDir, 'SKILL.md'), path.join(target, 'SKILL.md'));
+      }
+      return { skill: 'betty' };
+    });
+    vi.resetModules();
+    vi.doMock('./update-store.js', () => ({ initializeUpdateInstallation: initialize, registerManagedSkill: register }));
+    vi.doMock('./skill.js', () => ({ installSkill: install }));
+    const { setDistribution: setFreshDistribution } = await import('./distribution.js');
+    setFreshDistribution({ packageRoot: fakePackageRoot, version: '0.0.0-fixture' });
+    const { runPostinstall } = await import('./postinstall.js');
+    const code = await runPostinstall();
+    expect({ code, errors: error.mock.calls }).toEqual({ code: 0, errors: [] });
+  });
+
   it('reports an install failure with its hint, and one without', async () => {
     const hinted = Object.assign(new Error('synthetic install failure'), { hint: 'synthetic recovery hint' });
     await expect((await load(async () => { throw hinted; }))()).resolves.toBe(1);
-    expect(error.mock.calls.map((call) => String(call[0])).slice(0, 2)).toEqual([
+    expect(error.mock.calls.map((call: unknown[]) => String(call[0])).slice(0, 2)).toEqual([
       '[betty] Automatic bundled skill installation failed: synthetic install failure',
       '[betty] synthetic recovery hint'
     ]);

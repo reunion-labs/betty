@@ -211,6 +211,12 @@ describe('repository task path derivation', () => {
     ).toBe('repos/CONSOLE/COM10/LPT10/service');
   });
 
+  it('strips a trailing query string from the raw URL path before deriving segments', () => {
+    expect(
+      deriveRepoTaskPath('registry-name', registryEntry({ git_url: 'https://example.test/org/service.git?ref=main' }))
+    ).toBe('repos/org/service');
+  });
+
   it('sanitizes unsafe fallback names deterministically into safe flat paths', () => {
     const unsafeRemote = registryEntry({ git_url: 'https://example.test/org/../service.git' });
     const expectedPaths = {

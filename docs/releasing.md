@@ -2,8 +2,8 @@
 
 Nothing in this repository publishes automatically. A release happens only when a maintainer starts it. There are two paths:
 
-- **The first npm release, 0.2.0.** (0.1.0 exists only as a tag of this repository and was never published to npm.) A maintainer publishes it from a maintainer machine, without provenance (see [First release](#first-release)). The `Release` workflow is disabled on GitHub until the setup below exists.
-- **Later releases.** They go through the `Release` workflow, which publishes with provenance after a second maintainer approves it. Before the first workflow run, enable it once: create the `npm-publish` environment with required reviewers, add an npm token as its secret `NPM_TOKEN` (or set up npm trusted publishing for this repository and drop the token), and only then enable the workflow. Do not enable or dispatch it before the environment has required reviewers: a missing environment is created on the first run without any approval rule.
+- **Until the `Release` workflow is set up.** A maintainer publishes from a maintainer machine, without provenance (see [Release without the workflow](#release-without-the-workflow)). 0.2.0, the first version on npm, was published this way; 0.1.0 exists only as a tag of this repository. The workflow is disabled on GitHub until the setup below exists.
+- **With the workflow.** From then on every release goes through the `Release` workflow, which publishes with provenance after a second maintainer approves it. Before the first workflow run, enable it once: create the `npm-publish` environment with required reviewers, add an npm token as its secret `NPM_TOKEN` (or set up npm trusted publishing for this repository and drop the token), and only then enable the workflow. Do not enable or dispatch it before the environment has required reviewers: a missing environment is created on the first run without any approval rule.
 
 ## Roles and secrets (workflow releases)
 
@@ -12,7 +12,7 @@ Nothing in this repository publishes automatically. A release happens only when 
 - The workflow publishes with provenance, so it needs `id-token: write` and `package.json` must carry `repository.url` (it must match the GitHub repository that runs the workflow). The URLs name the `reunion-labs/betty` repository; `node scripts/rename.mjs --to <name>` rewrites the package part of `repository.url`, `homepage` and `bugs`, a different organisation would have to be set by hand.
 - The CI secret scan runs the gitleaks CLI, pinned to a release and verified against a SHA-256 checksum in `ci.yml`. It replaces `gitleaks/gitleaks-action`, which needs a paid `GITLEAKS_LICENSE` for organisation repositories; no secret or licence is required. To upgrade, change `GITLEAKS_VERSION` and `GITLEAKS_SHA256` together (the checksum comes from the release's `*_checksums.txt`).
 
-## First release
+## Release without the workflow
 
 Steps 1 to 3 below are the same. Then, instead of the workflow, a maintainer runs from a clean checkout of the tagged commit, on their own machine and logged in to npm with an account that may publish `@reunion-labs`:
 
@@ -37,7 +37,7 @@ This publish has no provenance attestation, so step 5 skips the `dist.attestatio
 
    The packed file list must contain only `package.json`, `README.md`, `LICENSE`, `dist/`, `docs/json-schemas/`, `scripts/postinstall.mjs` and `skills/betty/`. CI enforces this.
 3. **Tag.** Create and push an annotated tag `v<version>` on the merge commit.
-4. **Publish** (workflow releases; the first release uses the section above). Run the `Release` workflow (`workflow_dispatch`) with input `version` (and `npm_tag` for a pre-release). The job runs in the `npm-publish` environment, so nothing starts until a maintainer approves it. After approval it checks that the tag `v<version>` exists and matches `package.json`, runs `pnpm validate` and then `npm publish --provenance --access public`.
+4. **Publish** (workflow releases; without the workflow, use the section above). Run the `Release` workflow (`workflow_dispatch`) with input `version` (and `npm_tag` for a pre-release). The job runs in the `npm-publish` environment, so nothing starts until a maintainer approves it. After approval it checks that the tag `v<version>` exists and matches `package.json`, runs `pnpm validate` and then `npm publish --provenance --access public`.
 5. **Verify.**
 
    ```bash
@@ -55,6 +55,6 @@ This publish has no provenance attestation, so step 5 skips the `dist.attestatio
 ## Rules
 
 - Do not enable or dispatch `release.yml` until the `npm-publish` environment has required reviewers and a token or trusted publishing is set up.
-- Apart from the first npm release (0.2.0), never publish from a developer machine.
-- A bad release is deprecated with `npm deprecate` and fixed forward with a new patch version; do not unpublish except for leaked secrets.
+- Once the workflow is enabled, never publish from a maintainer machine.
+- A bad release is deprecated with `npm deprecate` and fixed forward with a new patch version; do not unpublish except for leaked secrets. `npm deprecate`, or moving the `latest` tag back, does not stop automatic updates: an installation takes the highest available version of its major. Users go back with the two commands in [Go back to an earlier version](auto-update.md#go-back-to-an-earlier-version).
 - Pre-releases use a semver prerelease version and a non-default dist-tag (`npm_tag` input); the workflow refuses a pre-release version under `latest`.

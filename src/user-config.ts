@@ -9,6 +9,7 @@ import { configError } from './errors.js';
 import { schemaIssues } from './fsutil.js';
 import { readEnvVar } from './identity.js';
 import { remoteAppSchema, remoteIdSchema, remoteTargetSchema } from './remote-config.js';
+import { checkSchema } from './schema-check.js';
 
 // The launch configuration is a user-global file, deliberately separate from the
 // agent root config (`.<name>/config.yaml`, schema v2) and from any task
@@ -101,8 +102,8 @@ const launchConfigV1Schema = z
       })
       .strict()
       .optional(),
-    custom_terminals: z.record(customTerminalSchema).optional(),
-    custom_agents: z.record(customAgentSchema).optional()
+    custom_terminals: z.record(z.string(), customTerminalSchema).optional(),
+    custom_agents: z.record(z.string(), customAgentSchema).optional()
   })
   .strict();
 
@@ -124,14 +125,14 @@ export function defaultLaunchConfig(): LaunchConfig {
 }
 
 function validateLaunchConfig(value: unknown, filePath: string): LaunchConfig {
-  const parsed = launchConfigSchema.safeParse(value);
-  if (!parsed.success) {
+  const result = checkSchema(launchConfigSchema, value);
+  if (!result.success) {
     throw configError('Launch config schema validation failed.', 'Fix the launch.yaml fields or remove the file to use defaults.', {
       filePath,
-      issues: schemaIssues(parsed.error)
+      issues: schemaIssues(result.issues)
     });
   }
-  return parsed.data;
+  return result.data;
 }
 
 function isErrnoException(error: unknown): error is NodeJS.ErrnoException {

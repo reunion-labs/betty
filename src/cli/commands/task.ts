@@ -64,10 +64,8 @@ export function registerTaskCommands(program: Command, runtime: Required<CliRunt
             seedPaths: parseSeedPaths(opts.seedPath as string[] | undefined)
           }
         );
-        const inferred = inferTaskRoot(result);
-        if (inferred) {
-          ctx.setTaskRoot(inferred);
-        }
+        // Every result, a dry run's too, has a taskRoot; a failure throws.
+        ctx.setTaskRoot(inferTaskRoot(result)!);
         return result;
       }, { implicitTaskLog: !opts.dryRun });
     });

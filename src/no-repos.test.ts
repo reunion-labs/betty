@@ -538,6 +538,20 @@ describe('end planning for files at the task root', () => {
     expectSchemaValid('end-result.schema.json', 'clean no-repos end dry-run', { ok: true, command: 'end', data: dry });
   });
 
+  it('treats an unreadable quarantine entry as empty instead of blocking the plan', async () => {
+    const root = await makeEmptyRoot();
+    const { taskRoot } = await startNoRepo(root, 'end-plan-quarantine-unreadable');
+    // quarantine/ is normally a directory of quarantined checkouts; a plain file in its place
+    // makes `fs.readdir` fail with ENOTDIR, which the plan treats as no quarantined entries.
+    const quarantineDir = path.join(taskRoot, 'quarantine');
+    await fs.rm(quarantineDir, { recursive: true, force: true });
+    await fs.writeFile(quarantineDir, 'not a directory\n');
+
+    const dry = await endTask(root, taskRoot, false);
+    expect(dry).toMatchObject({ dryRun: true, hasBlock: false });
+    expect('__quarantine__' in (dry.plan as Record<string, unknown>)).toBe(false);
+  });
+
   it('keeps the plan shape unchanged for an ordinary repository task without stray task-root files', async () => {
     const { root } = await makeRootWithRepos(['repo-a']);
     const started = await startTask(root, 'end-plan-with-repos', ['repo-a'], {}, { deps: 'off', refreshLocal: false });

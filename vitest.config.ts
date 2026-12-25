@@ -16,7 +16,6 @@ export default defineConfig({
     // Lifecycle integration files create many temporary Git repositories and
     // subprocesses. Capping file workers prevents I/O contention from turning
     // deterministic Git operations into publish-gate timeouts.
-    minWorkers: 1,
     maxWorkers: 2,
     coverage: {
       provider: 'v8',

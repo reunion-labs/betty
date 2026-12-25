@@ -10,7 +10,8 @@ The core loads plugins through one small, versioned API. A plugin is an ES modul
 
 - the `Plugin`, `DistributionProfile`, `DistributionText` and `PluginExport` types, `PLUGIN_API_VERSION`, the checkout provider types (`CheckoutProvider`, `CheckoutPlan`, `CheckoutCliOption`, `CheckoutDoctorCheck`, `CheckoutRepoContext`, `CheckoutSourceContext`, `CheckoutRestore`) and the terminal launcher types (`TerminalLauncher`, `TerminalLaunchContext`, `TerminalLaunchOutcome`, `TerminalModeResolution`, `TerminalRunner`, `TerminalMode`, `UserConfigEnv`);
 - the error constructors (`validationError`, `blockingError`, `configError`, `gitError`, `unexpectedError`) and `CliError`;
-- `z` (zod, for provider schemas) and the manifest types `ManifestRepo`, `RepoRegistryEntry`, `ResolvedRepoSource`;
+- `z` (zod 4, for provider schemas) and the manifest types `ManifestRepo`, `RepoRegistryEntry`, `ResolvedRepoSource`. Build provider schemas with this `z`. A zod 3 schema, which is what core 0.2.0 exported, is accepted too: the core runs it with the plugin's own zod and reports its issues unchanged;
+- `checkSchema(schema, value)`: validates a value and, on failure, returns `issues` in the same vocabulary the core's own errors use (with `SchemaCheckResult` and `SchemaIssue`). Since 0.2.1; read [Plugins and automatic updates](#plugins-and-automatic-updates) before you import it;
 - the command runner (`run`, `git`, `RunOptions`, `RunResult`), `rewrittenRemoteUrl`, `defaultUserConfigEnv` and executable resolution (`makeExecutableProbe`, `resolveExecutable`, `ExecutableProbe`): all subprocess work goes through the runner; a `git` it starts (by name or by path) gets the caller's environment without the variables that point Git at one repository (`GIT_DIR`, `GIT_INDEX_FILE` and the others the [CLI contract](cli-contract.md) lists), unless `RunOptions.env` passes them, and any other program, a provider's own tool included, gets the caller's environment unchanged;
 - the identity and distribution getters (`DEFAULT_IDENTITY`, `ProductIdentity`, `cliName`, `currentIdentity`, `currentNames`, `displayName`, `getDistribution`, `productEnv`, `readProductEnv`).
 
@@ -116,6 +117,15 @@ The bin only resolves the active generation and imports its `dist/index.js`, whi
 `enableCompileCache(name, import.meta.url)` turns on Node's compile cache in the per-user directory of the CLI `name` (see [Compile cache](auto-update.md#compile-cache)); it does nothing when `import.meta.url` ends in `.ts`, so a test that imports the entry from source never writes a cache. Static imports load before any statement of a module runs, so an entry imports only `@reunion-labs/betty/launch` (and modules as light) statically, calls it first and imports the CLI and the plugins with `await import()` after it. `dist/index.js` turns it on too because a launcher of an earlier release, which does not, imports it.
 
 Every detached process the core starts is a **worker** and runs through `<packageRoot>/dist/worker.js` of the distribution that started it: `update` (the background update check and install), `pool <root> <repo>` (a worktree pool refill) and `hooks <root> <run id>` (an asynchronous or queued Hook run). `workerCommand(kind)` builds the command from the current distribution's package root (the source tree under test runs `src/worker.ts` through `tsx` instead). So a worker sees the same identity, package root and bundled plugins as its parent without any environment variable. `node dist/worker.js describe` prints that distribution as JSON (`identity`, `packageRoot`, `version`, `plugins`), which a distribution test can use to check its entry. A distribution that lacks `dist/worker.js` cannot run the update, pool or Hook workers.
+
+## Plugins and automatic updates
+
+An [automatic update](auto-update.md) installs a new core next to the npm package and switches the `betty` command to it. The npm package itself stays at the version that `npm install -g` put there, and a plugin installed next to it keeps importing `@reunion-labs/betty/plugin` from that package. So after an update from 0.2.0 to 0.2.1 the core that runs is 0.2.1, while the plugin still gets the exports of 0.2.0:
+
+- its `z` is still zod 3. The core accepts such schemas, so the plugin keeps working;
+- an export that is new in 0.2.1, such as `checkSchema`, does not exist for it. The import fails, the plugin does not load, and most commands refuse to run until it does. `coreRange` does not catch this: it is compared with the core that runs.
+
+A plugin that uses a newer export should therefore tell its users to run `npm install -g --allow-scripts=@reunion-labs/betty @reunion-labs/betty` first, which updates the package that plugins import from.
 
 ## Validation and compatibility
 

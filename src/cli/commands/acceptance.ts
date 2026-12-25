@@ -20,10 +20,8 @@ export function registerAcceptance(program: Command, runtime: Required<CliRuntim
           throw new CliError('VALIDATION_ERROR', 'Only log-chain acceptance scenario is supported.', 1);
         }
         const result = await createLogChainAcceptance(rootFrom(program));
-        const inferred = inferTaskRoot(result);
-        if (inferred) {
-          ctx.setTaskRoot(inferred);
-        }
+        // Every result has a taskRoot; a failure throws.
+        ctx.setTaskRoot(inferTaskRoot(result)!);
         return result;
       });
     });

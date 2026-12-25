@@ -106,6 +106,16 @@ describe('small module coverage', () => {
       await fs.chmod(readonly, 0o700);
     }
     expect((await fs.readdir(readonly)).filter((name) => name.startsWith('no.json.tmp-') || name.startsWith('no.yaml.tmp-'))).toEqual([]);
+
+    // atomicWrite's cleanup swallows a failure to remove its own temp file, surfacing the original rename error instead.
+    const renameFailure = vi.spyOn(fs, 'rename').mockRejectedValueOnce(new Error('rename failed'));
+    const rmFailure = vi.spyOn(fs, 'rm').mockRejectedValueOnce(new Error('rm failed'));
+    try {
+      await expect(writeJson(path.join(root, 'cleanup-failure.json'), { ok: true })).rejects.toThrow('rename failed');
+    } finally {
+      renameFailure.mockRestore();
+      rmFailure.mockRestore();
+    }
   });
 
   it('covers shell success, allowed failure, thrown failure, and missing command stderr', () => {

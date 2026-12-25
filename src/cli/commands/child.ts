@@ -42,10 +42,8 @@ export function registerChild(program: Command, runtime: Required<CliRuntime>): 
           confirm: opts.confirm as string | undefined,
           dryRun: Boolean(opts.dryRun)
         });
-        const inferred = inferTaskRoot(result);
-        if (inferred) {
-          ctx.setTaskRoot(inferred);
-        }
+        // Every result, a dry run's too, has a taskRoot; a failure throws.
+        ctx.setTaskRoot(inferTaskRoot(result)!);
         return result;
       }, { implicitTaskLog: !opts.dryRun });
     });

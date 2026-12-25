@@ -21,13 +21,9 @@ export interface DoctorOptions {
   repair?: DoctorRepairMode;
 }
 
-interface DoctorRepairAction {
-  type: 'write-generated-file' | 'set-origin' | 'set-hooks-path';
-  check: string;
-  repo?: string;
-  file?: string;
-  value?: string;
-}
+type DoctorRepairAction =
+  | { type: 'write-generated-file'; check: string; file: string }
+  | { type: 'set-origin' | 'set-hooks-path'; check: string; repo: string; value: string };
 
 interface SourceBranchRuntimeState {
   status: 'switched' | 'skipped';
@@ -452,11 +448,11 @@ async function applyDoctorRepair(
   action: DoctorRepairAction
 ): Promise<Record<string, unknown>> {
   try {
-    if (action.type === 'write-generated-file' && action.file) {
+    if (action.type === 'write-generated-file') {
       const content = taskSurfaceContents(taskRoot, manifest)[action.file];
       await ensureDir(path.dirname(path.join(taskRoot, action.file)));
       await replaceTaskFile(taskRoot, path.join(taskRoot, action.file), content);
-    } else if (action.type === 'set-origin' && action.repo && action.value) {
+    } else if (action.type === 'set-origin') {
       const repo = manifest.repos[action.repo];
       const repoPath = repoWorkingPath(taskRoot, repo);
       if (materializationType(repo) === 'worktree') {
@@ -475,7 +471,7 @@ async function applyDoctorRepair(
           git(['remote', 'add', 'origin', action.value], repoPath);
         }
       }
-    } else if (action.type === 'set-hooks-path' && action.repo && action.value) {
+    } else {
       const repoPath = repoWorkingPath(taskRoot, manifest.repos[action.repo]);
       await ensureDir(action.value);
       git(['config', '--worktree', 'core.hooksPath', action.value], repoPath);

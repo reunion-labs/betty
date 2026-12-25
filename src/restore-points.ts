@@ -4,8 +4,9 @@ import crypto from 'node:crypto';
 import { z } from 'zod';
 import { cliName } from './distribution.js';
 import { configError } from './errors.js';
-import { ensureDir, removeTree, writeJson } from './fsutil.js';
+import { ensureDir, removeTree, schemaIssues, writeJson } from './fsutil.js';
 import { manifestRepoSchema } from './manifest.js';
+import { checkSchema } from './schema-check.js';
 import type { ManifestRepo } from './types.js';
 
 // A restore point is the record `remove-repo` leaves for a removed repository
@@ -114,14 +115,14 @@ export function newRestorePointId(now: Date = new Date(), after?: string): strin
 }
 
 function parsePoint(value: unknown, file: string): RestorePoint {
-  const parsed = restorePointSchema.safeParse(value);
-  if (!parsed.success) {
+  const result = checkSchema(restorePointSchema, value);
+  if (!result.success) {
     throw configError('Restore point validation failed.', 'Inspect the restore point file; it must not be edited by hand.', {
       file,
-      issues: parsed.error.issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message }))
+      issues: schemaIssues(result.issues)
     });
   }
-  return parsed.data as RestorePoint;
+  return result.data as RestorePoint;
 }
 
 async function repoEntries(taskRoot: string, repo: string): Promise<string[]> {

@@ -299,7 +299,7 @@ describe('personal prompt atomic write', () => {
 
     const failure = Object.assign(new Error('simulated no space left'), { code: 'ENOSPC' });
     const originalWriteFile = fs.writeFile.bind(fs) as (...args: unknown[]) => Promise<unknown>;
-    const writeFileSpy = vi.spyOn(fs, 'writeFile' as never).mockImplementation(
+    const writeFileSpy = vi.spyOn(fs, 'writeFile').mockImplementation(
       (async (target: string, ...rest: unknown[]) => {
         if (String(target).includes(`${PERSONAL_PROMPT_FILE}.tmp-`)) {
           throw failure;

@@ -73,6 +73,27 @@ describe('acceptance output evaluation', () => {
     await expect(evaluateAcceptance(pageSchema)).resolves.toMatchObject({ ok: true });
   });
 
+  it('skips a fenced block that fails to parse and keeps scanning the rest of the output', async () => {
+    const invalidFenceThenAnswer = await makeRunDir(
+      `\`\`\`json\nnot valid json\n\`\`\`\n${JSON.stringify(correctAnswer('BFF config missing caused SCHEMA_CONFIG_MISSING.'))}`
+    );
+    await expect(evaluateAcceptance(invalidFenceThenAnswer)).resolves.toMatchObject({ ok: true });
+  });
+
+  it('keeps checking later JSON candidates nested in a string field after an earlier one does not contain the answer', async () => {
+    const payload =
+      `\`\`\`json\n{"junk":true}\n\`\`\`\n\`\`\`json\n${JSON.stringify(correctAnswer('BFF config missing caused SCHEMA_CONFIG_MISSING.'))}\n\`\`\``;
+    const nestedInField = await makeRunDir(JSON.stringify({ payload }));
+    await expect(evaluateAcceptance(nestedInField)).resolves.toMatchObject({ ok: true });
+  });
+
+  it('treats a run-dir entry it cannot read as empty output instead of failing', async () => {
+    const runDir = await makeRunDir(JSON.stringify(correctAnswer('BFF config missing caused SCHEMA_CONFIG_MISSING.')));
+    // readdir lists this directory entry; readFile on it fails with EISDIR, which the scan swallows as ''.
+    await fs.mkdir(path.join(runDir, 'unreadable-subdir'));
+    await expect(evaluateAcceptance(runDir)).resolves.toMatchObject({ ok: true });
+  });
+
   it('reports missing fixture signals and wrong root-cause layers', async () => {
     const missingSignals = {
       entry_request: 'request without fixture id',

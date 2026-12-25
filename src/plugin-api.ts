@@ -94,7 +94,7 @@ export interface CheckoutProvider {
   /** Whether repositories of this type are worktrees of the shared mirror. */
   usesMirror: boolean;
   /** One arm of the business registry `checkout` union. */
-  registrySchema: z.ZodType<CheckoutPlan, z.ZodTypeDef, unknown>;
+  registrySchema: z.ZodType<CheckoutPlan>;
   normalize(plan: CheckoutPlan): CheckoutPlan;
   /** Folds `source` into `target` when one start selects the repo twice with this type. */
   merge(target: CheckoutPlan, source: CheckoutPlan): void;
@@ -216,6 +216,7 @@ export { git, run, type RunOptions, type RunResult } from './shell.js';
 export { rewrittenRemoteUrl } from './remote-url.js';
 export { defaultUserConfigEnv } from './user-config.js';
 export { z } from 'zod';
+export { checkSchema, type SchemaCheckResult, type SchemaIssue } from './schema-check.js';
 export type { ManifestRepo, RepoRegistryEntry, ResolvedRepoSource } from './types.js';
 export { makeExecutableProbe, resolveExecutable, type ExecutableProbe, type TerminalMode } from './terminals.js';
 export type { UserConfigEnv } from './user-config.js';

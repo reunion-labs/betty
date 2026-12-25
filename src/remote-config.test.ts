@@ -3,7 +3,7 @@ import path from 'node:path';
 import YAML from 'yaml';
 import { describe, expect, it } from 'vitest';
 import { readLaunchConfig } from './user-config.js';
-import { isBoundedDriverOptions, isSafeText } from './remote-config.js';
+import { isBoundedDriverOptions, isSafeText, zodIssuePaths } from './remote-config.js';
 import { makeTempDir } from './testing/index.js';
 
 const target = { ssh_host: 'dev-main', task_root: "/home/用户/Task Spaces/it's fine" };
@@ -19,6 +19,17 @@ async function parse(config: unknown) {
   expect(await fs.readFile(configPath, 'utf8')).toBe(raw);
   return result.config;
 }
+
+describe('zod issue paths', () => {
+  it('falls back to a fixed message for an issue code the table does not list', () => {
+    expect(zodIssuePaths([{ path: ['a', 'b'], code: 'invalid_type', message: 'ignored' }])).toEqual([
+      { path: 'a.b', code: 'invalid_type', message: 'Wrong type or missing.' }
+    ]);
+    expect(zodIssuePaths([{ path: [], code: 'not_finite', message: 'ignored' }])).toEqual([
+      { path: '', code: 'not_finite', message: 'Fails a validation rule of this field.' }
+    ]);
+  });
+});
 
 describe('launch schema v2 remote configuration', () => {
   it('validates Unicode and rejects non-JSON or resource-exhausting driver values before serialization', () => {

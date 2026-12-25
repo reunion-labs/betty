@@ -13,6 +13,7 @@ import { isProductIdentity } from './identity.js';
 import { resolveRoot, unguardedRootStorage } from './paths.js';
 import { PLUGIN_API_VERSION, type CheckoutProvider, type Plugin, type TerminalLauncher } from './plugin-api.js';
 import { RESERVED_CHECKOUT_TYPES, RESERVED_FLAG_CLAIMS, RESERVED_RUNTIME_KEYS, flagClaims } from './reserved-names.js';
+import { adoptSchema, parseSchemaOrThrow } from './schema-check.js';
 import { OPEN_RESULT_CORE_KEYS, builtinTerminalIds } from './terminals.js';
 
 export type PluginFailureReason =
@@ -63,7 +64,7 @@ const pluginsConfigSchema = z.object({
   plugins: z.array(z.object({
     module: z.string().min(1),
     enabled: z.boolean().default(true),
-    config: z.record(z.unknown()).default({})
+    config: z.record(z.string(), z.unknown()).default({})
   }).strict()).default([])
 }).strict();
 
@@ -211,10 +212,11 @@ function snapshotProvider(value: Record<string, unknown>): Record<string, unknow
   } else if (restore !== undefined) {
     copy.restore = restore;
   }
+  for (const key of ['registrySchema', 'runtimeSchema'] as const) if (isSchema(copy[key])) copy[key] = adoptSchema(copy[key]);
   return Object.freeze(copy);
 }
 
-function isSchema(value: unknown): boolean {
+function isSchema(value: unknown): value is object {
   return isRecord(value) && typeof value.safeParse === 'function' && typeof value.parse === 'function';
 }
 
@@ -376,7 +378,7 @@ function readConfig(root: string): { module: string; config: Record<string, unkn
   const file = pluginsConfigPath(root);
   if (!fs.existsSync(file)) return [];
   try {
-    const parsed = pluginsConfigSchema.parse(YAML.parse(fs.readFileSync(file, 'utf8')));
+    const parsed = parseSchemaOrThrow(pluginsConfigSchema, YAML.parse(fs.readFileSync(file, 'utf8')));
     return parsed.plugins.filter((entry) => entry.enabled).map(({ module, config }) => ({ module, config }));
   } catch (error) {
     throw failure('invalid-config', `${file} is not a valid plugins.yaml: ${describeThrown(error)}`, null, file);

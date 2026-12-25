@@ -1,8 +1,8 @@
 # Publishes the package to npm with provenance, from a GitHub environment that
-# needs a maintainer's approval. The first npm release (0.2.0) is published by a
-# maintainer from a maintainer machine, without provenance, and this workflow is
-# disabled until an npm token or trusted publishing and the `npm-publish`
-# environment with required reviewers are set up. See docs/releasing.md.
+# needs a maintainer's approval. It is disabled until an npm token or trusted
+# publishing and the `npm-publish` environment with required reviewers are set
+# up; until then a maintainer publishes from a maintainer machine, without
+# provenance. See docs/releasing.md.
 name: Release
 
 on:

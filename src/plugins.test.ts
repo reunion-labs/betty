@@ -3,16 +3,23 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z as z3 } from 'zod/v3';
+import { readBusinessRegistry } from './business.js';
 import { resetDistribution, setDistribution } from './distribution.js';
 import type { ProductIdentity } from './identity.js';
-import { PLUGIN_API_VERSION, type Plugin } from './plugin-api.js';
+import { initRoot } from './init.js';
+import { readManifest } from './manifest.js';
+import { rootPaths } from './paths.js';
+import { PLUGIN_API_VERSION, type CheckoutProvider, type Plugin } from './plugin-api.js';
 import {
   firstPluginFailure, getPluginRegistry, guardPlugin, loadBundledPlugins, loadPluginRegistry, loadPlugins, pluginsConfigPath, pluginsListResult, prescanRoot,
   setPluginRegistry, wrapPluginError
 } from './plugins.js';
 import { CliError, unexpectedError } from './errors.js';
+import { scanRepos } from './registry.js';
 import { fakeCheckoutProvider, fakeTerminalLauncher } from './testing/fakes.js';
-import { makeTempDirSync } from './testing/index.js';
+import { makeSourceRepo, makeTempDir, makeTempDirSync } from './testing/index.js';
+import { startTask } from './task.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RENAMED: ProductIdentity = { name: 'betty', displayName: 'Betty', packageName: 'betty', legacyNames: ['betty'] };
@@ -557,5 +564,102 @@ describe('the registry without runCli', () => {
     expect(loadBundledPlugins([plugin({ name: 'a' })], '4.4.3').records[0]).toMatchObject({ name: 'a', status: 'loaded' });
     expect(loadBundledPlugins([plugin({ name: 'a', coreRange: '>=5' })], '4.4.3').records[0]).toMatchObject({ status: 'failed', error: { details: { reason: 'incompatible-core' } } });
     expect(loadBundledPlugins([plugin()]).records[0].status).toBe('loaded');
+  });
+});
+
+// A plugin written for core 0.2.0 built its registrySchema and runtimeSchema with zod 3 (the `z` export of the
+// core it was installed with); a background update only switches the active bootstrap, not the installed npm
+// package, so such a plugin still hands the core a zod 3 schema after the update. `adoptSchema` (see
+// schema-check.ts) lets the core's zod 4 unions carry it. These cases check the whole path against real files:
+// readBusinessRegistry's `businesses.yaml` (through `checkoutSchema()`'s union) and readManifest's `manifest.yaml`
+// (through `buildManifestRuntimeSchema()`'s union), both built with the loaded provider's own schema.
+describe('a zod 3 plugin schema checked against real businesses.yaml and manifest.yaml files', () => {
+  function zod3Provider() {
+    const registrySchema = z3.object({ type: z3.literal('zodtype'), profile: z3.string().min(1) }).strict();
+    const runtimeSchema = z3.object({ profile: z3.string().min(1) }).strict();
+    return fakeCheckoutProvider({
+      type: 'zodtype', runtimeKey: 'zodtype',
+      registrySchema: registrySchema as unknown as CheckoutProvider['registrySchema'],
+      runtimeSchema: runtimeSchema as unknown as CheckoutProvider['runtimeSchema'],
+      cli: { options: [{ flags: '--zodtype-profile <value>', description: 'profile' }], fromOptions: (options: Record<string, unknown>) => ({ type: 'zodtype', profile: options.zodtypeProfile }) }
+    } as Partial<CheckoutProvider>);
+  }
+
+  async function loadZod3Provider(root: string): Promise<void> {
+    setPluginRegistry(await loadPlugins({ root, bundled: [plugin({ name: 'zod3-plugin', checkoutProviders: [zod3Provider()] })], coreVersion: '4.4.3' }));
+  }
+
+  describe('readBusinessRegistry', () => {
+    it('accepts a checkout the zod 3 registrySchema allows, through adoptSchema', async () => {
+      const root = temp();
+      await initRoot(root);
+      await loadZod3Provider(root);
+      fs.writeFileSync(rootPaths(root).businesses, YAML.stringify({
+        businesses: { shop: { repos: { web: { checkout: { type: 'zodtype', profile: 'checkout' } } } } }
+      }));
+      const registry = await readBusinessRegistry(root);
+      expect(registry.businesses.shop.repos.web.checkout).toEqual({ type: 'zodtype', profile: 'checkout' });
+    });
+
+    it('reports the zod 3 schema\'s own failure at the full path, through adoptSchema', async () => {
+      const root = temp();
+      await initRoot(root);
+      await loadZod3Provider(root);
+      fs.writeFileSync(rootPaths(root).businesses, YAML.stringify({
+        businesses: { shop: { repos: { web: { checkout: { type: 'zodtype', profile: '' } } } } }
+      }));
+      let caught: unknown;
+      try {
+        await readBusinessRegistry(root);
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(CliError);
+      expect((caught as CliError).details?.issues).toEqual([
+        { path: 'businesses.shop.repos.web.checkout.profile', message: 'String must contain at least 1 character(s)' }
+      ]);
+    });
+  });
+
+  describe('readManifest', () => {
+    async function taskWithZod3Provider(): Promise<{ root: string; taskRoot: string }> {
+      const root = temp();
+      const sources = temp();
+      await initRoot(root);
+      await loadZod3Provider(root);
+      await makeSourceRepo(sources, 'repo-a');
+      await scanRepos(root, sources, true);
+      const started = await startTask(root, 'zod3-manifest', ['repo-a'], {}, { deps: 'off', refreshLocal: false });
+      return { root, taskRoot: started.taskRoot as string };
+    }
+
+    async function setRuntime(taskRoot: string, runtime: Record<string, unknown>): Promise<void> {
+      const file = path.join(taskRoot, 'context', 'manifest.yaml');
+      const manifest = YAML.parse(fs.readFileSync(file, 'utf8')) as { repos: Record<string, { runtime: unknown }> };
+      manifest.repos['repo-a'].runtime = runtime;
+      fs.writeFileSync(file, YAML.stringify(manifest));
+    }
+
+    it('accepts a repo runtime the zod 3 runtimeSchema allows, through adoptSchema', async () => {
+      const { taskRoot } = await taskWithZod3Provider();
+      await setRuntime(taskRoot, { checkout: { type: 'zodtype' }, materialization: { type: 'zodtype' }, zodtype: { profile: 'checkout' } });
+      const manifest = await readManifest(taskRoot);
+      expect(manifest.repos['repo-a'].runtime).toMatchObject({ checkout: { type: 'zodtype' }, zodtype: { profile: 'checkout' } });
+    });
+
+    it('reports the zod 3 schema\'s own failure at the full path, through adoptSchema', async () => {
+      const { taskRoot } = await taskWithZod3Provider();
+      await setRuntime(taskRoot, { checkout: { type: 'zodtype' }, materialization: { type: 'zodtype' }, zodtype: { profile: '' } });
+      let caught: unknown;
+      try {
+        await readManifest(taskRoot);
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(CliError);
+      expect((caught as CliError).details?.issues).toEqual([
+        { path: 'repos.repo-a.runtime.zodtype.profile', message: 'String must contain at least 1 character(s)' }
+      ]);
+    });
   });
 });

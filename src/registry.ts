@@ -3,6 +3,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { blockingError, configError, validationError } from './errors.js';
 import { acquireDirLock, ensureDir, exists, readValidatedYaml, parseSchema, schemaIssues, writeYaml, type YamlFile } from './fsutil.js';
+import { checkSchema } from './schema-check.js';
 import { rootPaths } from './paths.js';
 import { mirrorPath } from './cache.js';
 import { readPoolConfig, type PoolRepoConfig } from './pool-config.js';
@@ -26,7 +27,7 @@ const repoRegistryEntrySchema = z
 
 const repoRegistrySchema = z
   .object({
-    repos: z.record(repoRegistryEntrySchema)
+    repos: z.record(z.string(), repoRegistryEntrySchema)
   })
   .strict();
 
@@ -199,14 +200,14 @@ function detectGitUrl(repoPath: string): string | undefined {
 }
 
 function validateRepoEntry(name: string, entry: RepoRegistryEntry): RepoRegistryEntry {
-  const parsed = repoRegistryEntrySchema.safeParse(entry);
-  if (!parsed.success) {
+  const result = checkSchema(repoRegistryEntrySchema, entry);
+  if (!result.success) {
     throw configError('Repo registry entry schema validation failed.', undefined, {
       repo: name,
-      issues: schemaIssues(parsed.error)
+      issues: schemaIssues(result.issues)
     });
   }
-  return parsed.data;
+  return result.data;
 }
 
 async function isGitWorktree(repoPath: string | undefined): Promise<boolean> {

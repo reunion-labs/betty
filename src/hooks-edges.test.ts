@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -294,6 +295,27 @@ it('closes the stdout descriptor when stderr log creation fails before spawning'
     cwd: base, contextPath: path.join(base, 'context.json'), stdoutPath, stderrPath, timeoutMs: 100
   })).rejects.toThrow('stderr denied'); open.mockRestore();
   await expect(file.stat()).rejects.toMatchObject({ code: 'EBADF' });
+});
+
+it('settles a timed-out Hook process even when the runtime cannot provide a child PID', async () => {
+  vi.resetModules();
+  const child = Object.assign(new EventEmitter(), { pid: undefined });
+  vi.doMock('node:child_process', () => ({ spawn: () => child }));
+  try {
+    const { runHookProcess: mockedRun } = await import('./hooks-process.js');
+    const result = mockedRun(process.execPath, [], {
+      cwd: base, contextPath: path.join(base, 'context.json'),
+      stdoutPath: path.join(base, 'pid-missing-out'), stderrPath: path.join(base, 'pid-missing-err'), timeoutMs: 20
+    });
+    // Real time, not faked: the setTimeout callback this waits past runs before this emits 'exit', while a stub
+    // child has no pid for it to try killing.
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    child.emit('exit', null, 'SIGKILL');
+    expect(await result).toEqual({ exitCode: 124, timedOut: true, error: 'SIGKILL' });
+  } finally {
+    vi.doUnmock('node:child_process');
+    vi.resetModules();
+  }
 });
 
 

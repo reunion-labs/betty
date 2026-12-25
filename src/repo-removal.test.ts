@@ -686,6 +686,29 @@ describe('remove-repo on a worktree checkout', () => {
     expect((await pointOf(fixture.taskRoot, 'repo-a')).state).toBe('restored');
   });
 
+  it('resumes a checkout-less restore whose interrupted attempt left the manifest entry in place', async () => {
+    const fixture = await startTaskWith('no-checkout-resume');
+    await fs.rm(fixture.repoPath, { recursive: true, force: true });
+    await removeReposFromTask(root, fixture.taskRoot, ['repo-a'], { force: true });
+    expect((await pointOf(fixture.taskRoot, 'repo-a')).checkout).toMatchObject({ present: false });
+
+    // Simulates a crash after an earlier restore attempt re-added the manifest entry (restoreOne does this before
+    // provisioning a checkout-less repo) but before it finished: the point is still 'restoring' and the entry is
+    // back in the manifest, while the checkout itself was never created.
+    await editPoint(fixture.taskRoot, 'repo-a', (point) => {
+      point.state = 'restoring';
+    });
+    const manifest = await readManifest(fixture.taskRoot);
+    const point = await pointOf(fixture.taskRoot, 'repo-a');
+    manifest.repos['repo-a'] = point.manifestEntry;
+    await writeManifest(fixture.taskRoot, manifest);
+
+    const restored = await restoreReposToTask(root, fixture.taskRoot, ['repo-a']);
+    expect(restored).toMatchObject({ restoredRepos: ['repo-a'], repos: ['repo-a'] });
+    expect(existsSync(path.join(fixture.repoPath, 'README.md'))).toBe(true);
+    expect((await pointOf(fixture.taskRoot, 'repo-a')).state).toBe('restored');
+  });
+
   it('removes a checkout whose directory is not a git checkout only when it is gone, and blocks otherwise', async () => {
     const fixture = await startTaskWith('not-a-checkout');
     await fs.rm(path.join(fixture.repoPath, '.git'));

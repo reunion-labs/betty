@@ -4,6 +4,7 @@ import { configError, validationError } from './errors.js';
 import { ensureDir, parseSchema, readYaml, writeYaml, type YamlFile } from './fsutil.js';
 import { rootPaths } from './paths.js';
 import { readRegistry, requireRepo, withRootFileLock } from './registry.js';
+import { dynamicSchema } from './schema-check.js';
 import type {
   BusinessRegistry,
   BusinessRegistryEntry,
@@ -36,11 +37,13 @@ function checkoutSchema(): z.ZodTypeAny {
 const businessRegistrySchema = z
   .object({
     businesses: z.record(
+      z.string(),
       z.object({
         repos: z.record(
+          z.string(),
           z
             .object({
-              checkout: z.lazy(checkoutSchema)
+              checkout: dynamicSchema(checkoutSchema)
             })
             .strict()
         )
@@ -279,11 +282,10 @@ export async function expandBusinessSelection(
       }
       for (const [repo, repoEntry] of Object.entries(entry.repos)) {
         requireRepo(repoRegistry, repo);
+        // Always a new key: the business names are deduplicated, and this loop runs before any explicit pair.
         const key = businessRepoKey(business, repo);
-        if (!selectedPairKeys.has(key)) {
-          selectedPairKeys.add(key);
-          businessRepoSelections.push(key);
-        }
+        selectedPairKeys.add(key);
+        businessRepoSelections.push(key);
         if (!businesses.includes(business)) {
           businesses.push(business);
         }

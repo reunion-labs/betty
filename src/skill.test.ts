@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { CliError } from './errors.js';
 import * as shell from './shell.js';
+import * as updateStore from './update-store.js';
 import { makeTempDir } from './testing/index.js';
 import {
   buildInstallCommand,
@@ -723,6 +724,38 @@ describe('skill helpers', () => {
     }
     expect(captured?.hint).toContain('--skill other-skill');
     expect(captured?.hint).toContain('betty skill update other-skill');
+  });
+
+  it('updates a named Skill that is not the bundled one without registering it as managed', async () => {
+    const home = await makeTempDir('agent-skill-home-');
+    vi.stubEnv('HOME', home);
+    const registerSpy = vi.spyOn(updateStore, 'registerManagedSkill');
+    try {
+      const lockDir = path.join(home, '.agents');
+      await fs.mkdir(lockDir, { recursive: true });
+      await fs.writeFile(
+        path.join(lockDir, '.skill-lock.json'),
+        JSON.stringify({
+          version: 3,
+          skills: {
+            'other-skill': {
+              source: 'owner/repo',
+              sourceType: 'github',
+              skillPath: 'skills/other-skill/SKILL.md'
+            }
+          }
+        })
+      );
+      const result = await updateSkill({
+        skill: 'other-skill',
+        run: () => ({ stdout: 'updated', stderr: '', status: 0 })
+      });
+      expect(result).toMatchObject({ skill: 'other-skill', updated: true, stdout: 'updated' });
+      expect(registerSpy).not.toHaveBeenCalled();
+    } finally {
+      registerSpy.mockRestore();
+      vi.unstubAllEnvs();
+    }
   });
 
   it('tailors the install failure hint to a named skill', async () => {

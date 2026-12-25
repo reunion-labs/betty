@@ -4,6 +4,7 @@ import path from 'node:path';
 import YAML, { type YAMLParseError } from 'yaml';
 import type { z } from 'zod';
 import { configError } from './errors.js';
+import { checkSchema, type SchemaIssue } from './schema-check.js';
 
 export interface LockOwner {
   pid: number;
@@ -105,18 +106,18 @@ export async function readYaml<T>(filePath: string, fallback: T, file: YamlFile 
   return (parsed ?? fallback) as T;
 }
 
-/** The issues of a failed schema check as `{ path, message }`, the shape of `details.issues` in every config error. */
-export function schemaIssues(error: z.ZodError): Array<{ path: string; message: string }> {
-  return error.issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message }));
+/** `checkSchema`'s issues as `{ path, message }`, the shape of `details.issues` in every config error. */
+export function schemaIssues(issues: SchemaIssue[]): Array<{ path: string; message: string }> {
+  return issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message }));
 }
 
 /** `value` as `schema` reads it, or CONFIG_ERROR `<label> schema validation failed.` with `details.filePath` and `details.issues`. */
 export function parseSchema<S extends z.ZodTypeAny>(schema: S, value: unknown, filePath: string, file: YamlFile): z.output<S> {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) {
-    throw configError(`${file.label} schema validation failed.`, file.hint, { filePath, issues: schemaIssues(parsed.error) });
+  const result = checkSchema(schema, value);
+  if (!result.success) {
+    throw configError(`${file.label} schema validation failed.`, file.hint, { filePath, issues: schemaIssues(result.issues) });
   }
-  return parsed.data;
+  return result.data as z.output<S>;
 }
 
 /** Reads a YAML file and checks it against `schema`; both failures are CONFIG_ERROR with the same hint (see `readYaml`). */

@@ -618,6 +618,15 @@ describe('replaceTaskFile', () => {
     expect(await leftovers(taskRoot)).toEqual([]);
   });
 
+  it('surfaces the rename failure even when cleaning up its own staged copy also fails', async () => {
+    const { taskRoot, read } = await render('replace-rename-cleanup');
+    const before = await read('AGENTS.md');
+    vi.spyOn(fs, 'rename').mockRejectedValueOnce(new Error('rename failed'));
+    vi.spyOn(fs, 'rm').mockRejectedValueOnce(new Error('rm failed'));
+    await expect(replaceTaskFile(taskRoot, path.join(taskRoot, 'AGENTS.md'), 'new content')).rejects.toThrow('rename failed');
+    expect(await read('AGENTS.md')).toBe(before);
+  });
+
   it('keeps the mode of the file it replaces and creates a missing one', async () => {
     const { taskRoot, currentTaskPath } = await render('replace-mode');
     await fs.chmod(currentTaskPath, 0o600);

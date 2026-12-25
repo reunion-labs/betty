@@ -5,14 +5,10 @@ import { Ajv2020 } from 'ajv/dist/2020.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makeTempDirSync } from './testing/index.js';
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.doUnmock('./update.js');
-  vi.doUnmock(path.join(repoRoot, 'dist/index.js'));
-  vi.doUnmock(path.join(repoRoot, 'dist/update.js'));
   vi.resetModules();
 });
 
@@ -63,18 +59,29 @@ describe('structured explicit update CLI contract', () => {
 
 describe('pinned-generation launch and background worker entry', () => {
   it('keeps status, config, and recovery on the bootstrap control entry when selected runtime loading fails', async () => {
-    const runCli = vi.fn(async () => undefined);
-    const scheduleUpdate = vi.fn();
-    vi.doMock(path.join(repoRoot, 'dist/index.js'), () => ({ runCli }));
-    vi.doMock(path.join(repoRoot, 'dist/update.js'), () => ({ scheduleUpdate }));
+    // A bootstrap package of its own: this package has no `dist` before its first build.
+    const bootstrap = makeTempDirSync('agent-launcher-bootstrap-');
+    fs.mkdirSync(path.join(bootstrap, 'dist'));
+    fs.writeFileSync(path.join(bootstrap, 'package.json'), '{"type":"module","version":"0.0.0-fixture"}');
+    const capture = path.join(bootstrap, 'calls.jsonl');
+    fs.writeFileSync(path.join(bootstrap, 'dist/index.js'), `import fs from 'node:fs';
+export async function runCli(args) { fs.appendFileSync(${JSON.stringify(capture)}, JSON.stringify({ operation: 'run', args }) + '\\n'); }
+`);
+    fs.writeFileSync(path.join(bootstrap, 'dist/update.js'), `import fs from 'node:fs';
+export function scheduleUpdate(args, root) { fs.appendFileSync(${JSON.stringify(capture)}, JSON.stringify({ operation: 'schedule', args, root }) + '\\n'); }
+`);
+    const { setDistribution } = await import('./distribution.js');
+    setDistribution({ packageRoot: bootstrap });
     const store = await import('./update-store.js');
     const select = vi.spyOn(store, 'selectedRoot').mockImplementation(() => { throw new Error('selected runtime unavailable'); });
     const { launch } = await import('./launch.js');
     for (const subcommand of ['status', 'config', 'recover']) {
       const argv = ['node', 'betty', '--root', '/task-root', '--json', 'update', subcommand];
       await launch(argv);
-      expect(runCli).toHaveBeenLastCalledWith(argv);
-      expect(scheduleUpdate).toHaveBeenLastCalledWith(argv.slice(2), repoRoot);
+      expect(fs.readFileSync(capture, 'utf8').trim().split('\n').slice(-2).map((line) => JSON.parse(line))).toEqual([
+        { operation: 'schedule', args: argv.slice(2), root: bootstrap },
+        { operation: 'run', args: argv }
+      ]);
     }
     expect(select).not.toHaveBeenCalled();
     for (const args of [['update'], ['update', 'apply'], ['update', 'check']]) {

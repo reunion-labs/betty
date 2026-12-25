@@ -230,7 +230,8 @@ function summarize(entries: RepoPullEntry[]): RepoPullSummary {
   for (const entry of entries) {
     if (entry.localPull.status === 'pulled') summary.localPulled += 1;
     else if (entry.localPull.status === 'skipped') summary.localSkipped += 1;
-    else if (entry.localPull.status === 'failed') summary.localFailed += 1;
+    // LocalPullStatus is exactly 'pulled' | 'skipped' | 'failed', so eliminating the two arms above leaves 'failed'.
+    else summary.localFailed += 1;
     if (entry.mirrorFetch.status === 'failed') summary.mirrorFailed += 1;
     else summary.mirrorFetched += 1;
   }

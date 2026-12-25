@@ -4,6 +4,7 @@ import { Readable } from 'node:stream';
 import { Option } from 'commander';
 import YAML from 'yaml';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z as z3 } from 'zod/v3';
 import { resetDistribution, setDistribution } from './distribution.js';
 import { CLI_ERROR_BRAND, CliError, asCliError, describeThrown, isCliError, validationError } from './errors.js';
 import { createProgram, runCli as runCliEntrypoint } from './index.js';
@@ -118,6 +119,26 @@ describe('every member of a checkout provider and a terminal launcher is validat
     expect(outcome(registry)).toEqual([['p', 'failed', 'invalid-export']]);
     expect(registry.records[0].error?.message).toContain('invalid checkoutProviders (entry 0)');
     expect(registry.plugins).toEqual([]);
+  });
+
+  // A plugin written for core 0.2.0 built its registrySchema and runtimeSchema with zod 3: the `z` export of the
+  // core it was installed with, which a background update does not replace (only the active bootstrap switches).
+  // Such a provider must still load; only something with neither `parse` nor `safeParse` is not a schema at all,
+  // and keeps the exact 0.2.0 wording (no mention of the zod version or how the schema was built).
+  it.each([
+    ['missing', undefined],
+    ['without parse or safeParse', { parse: noop }],
+    ['a string', 'schema']
+  ] as [string, unknown][])('rejects a registrySchema that is %s with the exact "must be a schema" message, unchanged from 0.2.0', async (_label, value) => {
+    const registry = await loadBundled(fakePlugin('p', { checkoutProviders: [provider('x', { registrySchema: value })] }));
+    expect(registry.records[0].error?.message).toBe('Plugin p has an invalid checkoutProviders (entry 0): registrySchema must be a schema.');
+  });
+
+  it('loads a provider whose registrySchema and runtimeSchema are built with zod 3, as a 0.2.0 plugin still is after a background update', async () => {
+    const z3Schema = z3.object({ type: z3.literal('x'), selectors: z3.array(z3.string()) }).strict();
+    const registry = await loadBundled(fakePlugin('p', { checkoutProviders: [provider('x', { registrySchema: z3Schema, runtimeSchema: z3Schema })] }));
+    expect(outcome(registry)).toEqual([['p', 'loaded', null]]);
+    expect(registry.plugins[0].checkoutProviders?.[0].type).toBe('x');
   });
 
   it.each([

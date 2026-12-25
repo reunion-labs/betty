@@ -331,6 +331,21 @@ describe('failed start after rendering, with injected failures', () => {
     await expect(fs.access(path.join(source, 'README.md'))).resolves.toBeUndefined();
   }, externalTimeout(60_000));
 
+  it('still reports the original doctor failure when removing the new source-backed task also fails', async () => {
+    const { root } = await makeRoot();
+    const { startTask: startWithFailingDoctor } = await importTaskWithDoctorFailure(() => new Error('doctor crashed for source task'));
+    const removeFailure = vi.spyOn(fs, 'rm').mockRejectedValueOnce(new Error('rm failed'));
+    try {
+      const error = await caught(
+        startWithFailingDoctor(root, 'source-failure-cleanup', ['repo-a'], {}, { ...startOptions, repoBackend: 'dangerously-cursor-source' })
+      );
+      expect(error).toMatchObject({ code: 'UNEXPECTED_ERROR', exitCode: 5, message: 'doctor crashed for source task' });
+      expect(error.details).toEqual(failureDetails);
+    } finally {
+      removeFailure.mockRestore();
+    }
+  }, externalTimeout(60_000));
+
   it('leaves no task directory or run log behind when a new source-backed start fails through the CLI --json', async () => {
     const sourceStart = ['--deps', 'off', '--no-refresh-local', '--repo-backend', 'dangerously-cursor-source'];
 

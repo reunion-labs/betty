@@ -188,10 +188,10 @@ async function ignore(repoPath: string, pattern: string): Promise<void> {
 }
 
 // The checkout of one repo cannot be renamed into the trash (the step every removal takes).
-function failsRename(repoName: string): void {
+function failsRename(...repoNames: string[]): void {
   const original = fs.rename.bind(fs);
   vi.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
-    if (String(from).endsWith(`repos/${repoName}`)) {
+    if (repoNames.some((name) => String(from).endsWith(`repos/${name}`))) {
       throw Object.assign(new Error('injected rename failure'), { code: 'EXDEV' });
     }
     return original(from, to);
@@ -383,8 +383,7 @@ describe('remove-repo failure handling', () => {
     const second = await fixtureFor(fixture.taskRoot, 'repo-b');
     commitFile(fixture.repoPath, 'work.txt', 'unpushed work');
     commitFile(fixture.repoPath, 'more.txt', 'more unpushed work');
-    failsRename('repo-a');
-    failsRename('repo-b');
+    failsRename('repo-a', 'repo-b');
     await caught(removeReposFromTask(root, fixture.taskRoot, ['repo-a', 'repo-b'], { force: true }));
     vi.restoreAllMocks();
     // repo-a failed first, so repo-b was never started: start it too, then move both checkouts out.
@@ -634,6 +633,24 @@ describe('restore-repo failure handling and recovery', () => {
     inject.fail = null;
     expect((await restoreReposToTask(root, fixture.taskRoot, ['repo-a'])).restoredRepos).toEqual(['repo-a']);
     expect(await fs.readFile(path.join(fixture.repoPath, 'todo.txt'), 'utf8')).toBe('todo\n');
+  });
+
+  it('names the repo still waiting behind the one that failed in a batch restore', async () => {
+    const fixture = await startTaskWith('restore-batch-pending', ['repo-a', 'repo-b']);
+    const fixtureB = await fixtureFor(fixture.taskRoot, 'repo-b');
+    // Restoring a tracked edit back needs `git apply`; a clean checkout has nothing to reapply and never calls it.
+    await write(path.join(fixture.repoPath, 'todo.txt'), 'todo\n');
+    await write(path.join(fixture.repoPath, 'README.md'), '# edited\n');
+    await removeReposFromTask(root, fixture.taskRoot, ['repo-a', 'repo-b'], { force: true });
+    inject.fail = (args) => args[0] === 'apply';
+
+    const error = await caught(restoreReposToTask(root, fixture.taskRoot, ['repo-a', 'repo-b']));
+    expect(error).toMatchObject({ code: 'GIT_CACHE_ERROR', details: { restoredRepos: [], failedRepo: 'repo-a', pendingRepos: ['repo-b'] } });
+    expect(existsSync(fixture.repoPath)).toBe(false);
+    expect(existsSync(fixtureB.repoPath)).toBe(false);
+
+    inject.fail = null;
+    expect((await restoreReposToTask(root, fixture.taskRoot, ['repo-a', 'repo-b'])).restoredRepos).toEqual(['repo-a', 'repo-b']);
   });
 
   it('rolls back and reports a checkout that does not match its restore point after restoring', async () => {

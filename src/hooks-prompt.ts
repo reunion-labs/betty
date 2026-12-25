@@ -4,6 +4,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { validationError } from './errors.js';
 import type { HookContext, HookRun } from './hooks-store.js';
+import { checkSchema } from './schema-check.js';
 
 export interface AgentHookRequest {
   schemaVersion: 1; runId: string; eventId: string; taskId: string;
@@ -29,8 +30,8 @@ export async function createAgentHookRequest(run: HookRun): Promise<AgentHookReq
 }
 
 export function validateAgentHookReceipt(run: HookRun, input: unknown): AgentHookReceipt {
-  const parsed = agentHookReceiptSchema.safeParse(input);
-  if (!parsed.success) throw validationError('Invalid Agent Hook completion receipt.', undefined, { issues: parsed.error.issues });
+  const parsed = checkSchema(agentHookReceiptSchema, input);
+  if (!parsed.success) throw validationError('Invalid Agent Hook completion receipt.', undefined, { issues: parsed.issues });
   const receipt = parsed.data;
   if (!run.request || receipt.runId !== run.id || receipt.eventId !== run.eventId || receipt.taskId !== run.taskId || receipt.requestDigest !== run.request.requestDigest) {
     throw validationError('Completion receipt does not match this frozen Hook request.');

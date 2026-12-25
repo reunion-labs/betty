@@ -204,7 +204,8 @@ export function beginSkillReplacement(name: string, agents: readonly string[], r
       const custom = targets.map((target) => ({ name, target, digest: digestTree(target) }));
       receipt.skills = receipt.skills.filter((skill) => !targets.includes(skill.target));
       receipt.customSkills = [...(receipt.customSkills || []).filter((skill) => !targets.includes(skill.target)), ...custom];
-      if (name === currentNames().skillName) receipt.cliOnly = !receipt.skills.some((skill) => skill.name === name);
+      // The guard at the top returned for every name but the bundled Skill's.
+      receipt.cliOnly = !receipt.skills.some((skill) => skill.name === name);
       atomicJson(paths.receipt, receipt);
     }
   };
@@ -239,7 +240,7 @@ export function registerManagedSkill(name: string, root = updateRoot(), home = o
       if (real !== bundled && (target === targets[0] || real !== fs.realpathSync(targets[0]))) throw new Error(`Unmanaged Skill link: ${target}`);
     }
   }
-  const changes: Array<{ target: string; backup?: string; link?: string }> = [];
+  const changes: Array<{ target: string; backup: string } | { target: string; link: string }> = [];
   try {
     for (const target of targets) {
       if (fs.lstatSync(target).isSymbolicLink()) {
@@ -256,19 +257,20 @@ export function registerManagedSkill(name: string, root = updateRoot(), home = o
     receipt.skills = receipt.skills.filter((skill) => !targets.includes(skill.target));
     receipt.skills.push(...targets.map((target) => ({ name, target, digest })));
     if (receipt.customSkills) receipt.customSkills = receipt.customSkills.filter((skill) => !targets.includes(skill.target));
-    if (name === currentNames().skillName) receipt.cliOnly = false;
+    // The guard at the top returned for every name but the bundled Skill's.
+    receipt.cliOnly = false;
     atomicJson(paths.receipt, receipt);
   } catch (error) {
     for (const change of changes.reverse()) {
-      if (change.backup) {
+      if ('backup' in change) {
         if (fs.existsSync(change.target)) fs.unlinkSync(change.target);
         fs.renameSync(change.backup, change.target);
-      } else if (change.link) linkAtomic(change.link, change.target);
+      } else linkAtomic(change.link, change.target);
     }
     throw error;
   }
   // The readback above ran before the move, so a directory written to since then must stay.
-  for (const { backup } of changes) if (backup && redundantBackup(backup, () => digest)) removeBackup(backup);
+  for (const change of changes) if ('backup' in change && redundantBackup(change.backup, () => digest)) removeBackup(change.backup);
 }
 function redundantBackup(backup: string, payloadDigest: () => string): boolean {
   try { return fs.lstatSync(backup).isSymbolicLink() || digestTree(backup) === payloadDigest(); }

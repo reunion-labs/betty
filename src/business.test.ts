@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
-import { expandBusinessSelection, readBusinessRegistry, writeBusinessRegistry } from './business.js';
+import { addBusinessRepo, expandBusinessSelection, readBusinessRegistry, writeBusinessRegistry } from './business.js';
 import { initRoot } from './init.js';
 import { rootPaths } from './paths.js';
 import { writeRegistry } from './registry.js';
@@ -112,5 +112,16 @@ describe('business registry', () => {
       businessRepoSelections: [],
       selections: [{ repo: 'extra_repo', checkout: { type: 'full' }, businesses: [] }]
     });
+  });
+
+  it('dedupes a --business-repo pair already pulled in by --business-all without re-adding it', async () => {
+    const root = await makeRootWithRepos();
+    await addBusinessRepo(root, 'webapp', 'gateway_app', { type: 'full' });
+
+    const result = await expandBusinessSelection(root, ['webapp/gateway_app'], ['webapp'], []);
+
+    expect(result.businesses).toEqual(['webapp']);
+    expect(result.businessRepoSelections).toEqual(['webapp/gateway_app']);
+    expect(result.selections).toEqual([{ repo: 'gateway_app', checkout: { type: 'full' }, businesses: ['webapp'] }]);
   });
 });

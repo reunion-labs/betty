@@ -474,7 +474,7 @@ describe('betty prompt set fs rejection guards', () => {
     // vi.doMock-ing node:fs/promises: mockRestore() puts the builtin back in
     // place, so no module-registry override survives past this test.
     const originalReadFile = fsPromises.default.readFile.bind(fsPromises.default);
-    const readFileSpy = vi.spyOn(fsPromises.default, 'readFile' as never).mockImplementation(
+    const readFileSpy = vi.spyOn(fsPromises.default, 'readFile').mockImplementation(
       ((...args: unknown[]) => {
         if (args[0] === marker) {
           // fs.readFile never rejects with a non-Error in practice; the command

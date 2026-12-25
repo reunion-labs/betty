@@ -2,7 +2,7 @@
 name: betty
 description: "Use betty to manage local multi-repo task workspaces: locate tasks, open the full workspace from a connected Cursor Remote-SSH session through its session IPC channel, open remote tasks over SSH on explicit request, initialize the repo registry, create, add repositories to, remove and restore repositories of, list, resume, inspect and end tasks, open Cursor/Codex/Claude, and check lifecycle Hooks plus AGENTS.md, current-task and the manifest."
 metadata:
-  version: "0.2.0"
+  version: "0.2.1"
 ---
 
 # Betty Guide

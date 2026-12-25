@@ -5,12 +5,58 @@ import { createHash } from 'node:crypto';
 import { createServer, type ServerResponse } from 'node:http';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import YAML from 'yaml';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { rootPaths } from './paths.js';
+import { pluginsConfigPath } from './plugins.js';
 import { runBounded, type RunResult } from './shell.js';
 import { externalTimeout } from './testing/external-timeout.js';
 import { digestTree, readJson, updatePaths, type Installation } from './update-store.js';
 import type { UpdateState } from './update.js';
 import { makeTempDirSync } from './testing/index.js';
+
+/*
+ * A plugin written for core 0.2.0: it only imports `z` from `@reunion-labs/betty/plugin`, the way the real
+ * contract requires. Placed inside the npm-installed bootstrap directory, Node's self-reference resolves that
+ * specifier to the bootstrap's own `dist/plugin-api.js`, whichever version is currently active, so this plugin
+ * keeps seeing the bootstrap's zod (patched to zod 3 below) across a background update that only switches
+ * `.updates/current`.
+ */
+const zod3PluginSource = `import { z } from '@reunion-labs/betty/plugin';
+const registrySchema = z.object({ type: z.literal('zodplugin'), profile: z.string().min(1) }).strict();
+const runtimeSchema = z.object({ profile: z.string().min(1) }).strict();
+const noop = () => undefined;
+export default {
+  apiVersion: 1,
+  name: 'zod3-plugin',
+  version: '1.0.0',
+  checkoutProviders: [{
+    type: 'zodplugin',
+    runtimeKey: 'zodplugin',
+    usesMirror: false,
+    agentsRule: 'A zod 3 plugin checkout, for the update-integration fixture only.',
+    registrySchema,
+    runtimeSchema,
+    normalize: (value) => value,
+    merge: noop,
+    equals: (a, b) => a.profile === b.profile,
+    buildRuntime: (value) => ({ profile: value.profile }),
+    readPlan: (runtime) => ({ type: 'zodplugin', profile: runtime.profile }),
+    resolveSource: () => { throw new Error('not exercised by this fixture'); },
+    checkSource: noop,
+    preflight: noop,
+    provision: () => { throw new Error('not exercised by this fixture'); },
+    isHealthy: () => true,
+    doctorChecks: () => [],
+    contextLines: () => [],
+    hookDirectories: async () => [],
+    cli: {
+      options: [{ flags: '--zodplugin-profile <value>', description: 'profile' }],
+      fromOptions: (options) => ({ type: 'zodplugin', profile: options.zodpluginProfile })
+    }
+  }]
+};
+`;
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const npm = fs.realpathSync(path.join(path.dirname(process.execPath), 'npm'));
@@ -95,11 +141,13 @@ interface BuiltPackage { payload: string; manifest: Record<string, unknown>; tar
 /* Builds the payload of one fixture version in `payload` (production modules transpiled from src, the Skill with
  * the version substituted, the dependencies copied) and packs it with npm in `env`. */
 async function buildPackage(payload: string, version: string, fullPackage: boolean, env: NodeJS.ProcessEnv): Promise<BuiltPackage> {
-  const sourcePackage = readJson<{ dependencies: Record<string, string> }>(path.join(repo, 'package.json'))!;
+  const sourcePackage = readJson<{ dependencies: Record<string, string>; exports: Record<string, unknown> }>(path.join(repo, 'package.json'))!;
   const dependencies = fullPackage ? sourcePackage.dependencies : { semver: '7.8.2' };
   const manifest = { name: '@reunion-labs/betty', version, type: 'module', engines: { node: '>=20' },
     bin: { 'betty': 'dist/launcher.js' }, scripts: { postinstall: 'node scripts/postinstall.mjs' },
-    dependencies, bundledDependencies: Object.keys(dependencies) };
+    dependencies, bundledDependencies: Object.keys(dependencies),
+    // A plugin fixture imports `@reunion-labs/betty/plugin`, which only resolves through the real exports map.
+    ...(fullPackage ? { exports: sourcePackage.exports } : {}) };
   // Every production module: neither the tests nor the test support, which the build leaves out too.
   const modules = fullPackage
     ? (fs.readdirSync(path.join(repo, 'src'), { recursive: true }) as string[]).filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts') && !file.startsWith(`test-support${path.sep}`)).map((file) => file.slice(0, -3))
@@ -849,5 +897,56 @@ describe('real npm reinstall over an existing managed installation', { timeout: 
     }
     expect(fs.readdirSync(path.dirname(f.root)).filter((name) => name.startsWith('.betty-'))).toEqual([]);
     success(await f.cli(['--version', '--no-auto-update']), state === 'an applied update' ? '2.3.1' : '2.3.0');
+  });
+
+  // The bootstrap package's own files (`f.root`, the npm-installed 2.3.0) never change across a background update:
+  // only `.updates/current` switches. A plugin written for core 0.2.0 built its registrySchema and runtimeSchema
+  // with zod 3 (the `z` of the core it was installed with); after the update to a zod 4 core, that plugin still
+  // hands out a zod 3 schema, which adoptSchema (schema-check.ts) must keep accepting. This reproduces the bug
+  // narrowly: it patches only the installed bootstrap's `dist/plugin-api.js` to re-export zod 3's `z`, never the
+  // shared/cached fixture packages other cases in this file reuse.
+  it('keeps a zod 3 plugin schema working across a background update to a zod 4 core', async () => {
+    const f = await registryFixture(false, { fullPackage: true });
+    const pluginApiFile = path.join(f.root, 'dist/plugin-api.js');
+    const originalPluginApi = fs.readFileSync(pluginApiFile, 'utf8');
+    expect(originalPluginApi).toContain("export { z } from 'zod';");
+    fs.writeFileSync(pluginApiFile, originalPluginApi.replace("export { z } from 'zod';", "export { z } from 'zod/v3';"));
+
+    const pluginFile = path.join(f.root, 'zod3-plugin.mjs');
+    fs.writeFileSync(pluginFile, zod3PluginSource);
+    const configuredPluginsYaml = pluginsConfigPath(f.env.BETTY_ROOT!);
+    fs.mkdirSync(path.dirname(configuredPluginsYaml), { recursive: true });
+    fs.writeFileSync(configuredPluginsYaml, YAML.stringify({ schema_version: 1, plugins: [{ module: pluginFile }] }));
+    const businessesYaml = rootPaths(f.env.BETTY_ROOT!).businesses;
+    const validBusinesses = { businesses: { shop: { repos: { web: { checkout: { type: 'zodplugin', profile: 'checkout' } } } } } };
+    const invalidBusinesses = { businesses: { shop: { repos: { web: { checkout: { type: 'zodplugin', profile: '' } } } } } };
+    fs.writeFileSync(businessesYaml, YAML.stringify(validBusinesses));
+
+    const lsBefore = await f.cli(['ls', '--json', '--no-auto-update']);
+    expect(lsBefore.status, lsBefore.stderr).toBe(0);
+    const pluginsBefore = await f.cli(['plugins', 'list', '--json', '--no-auto-update']);
+    expect(pluginsBefore.status, pluginsBefore.stderr).toBe(0);
+    expect(JSON.parse(pluginsBefore.stdout).data.plugins).toContainEqual(expect.objectContaining({ name: 'zod3-plugin', status: 'loaded' }));
+
+    fs.writeFileSync(businessesYaml, YAML.stringify(invalidBusinesses));
+    const beforeError = await f.cli(['business', 'ls', '--json', '--no-auto-update']);
+    expect(beforeError.status).not.toBe(0);
+    fs.writeFileSync(businessesYaml, YAML.stringify(validBusinesses));
+
+    // An ordinary command, with auto-update left on, lets the background update complete and switch the active version.
+    success(await f.cli(['--version']), '2.3.0');
+    await settled(f, 'updated');
+    success(await f.cli(['--version', '--no-auto-update']), '2.3.1');
+
+    const lsAfter = await f.cli(['ls', '--json', '--no-auto-update']);
+    expect(lsAfter.status, lsAfter.stderr).toBe(0);
+    const pluginsAfter = await f.cli(['plugins', 'list', '--json', '--no-auto-update']);
+    expect(pluginsAfter.status, pluginsAfter.stderr).toBe(0);
+    expect(JSON.parse(pluginsAfter.stdout).data.plugins).toContainEqual(expect.objectContaining({ name: 'zod3-plugin', status: 'loaded' }));
+
+    fs.writeFileSync(businessesYaml, YAML.stringify(invalidBusinesses));
+    const afterError = await f.cli(['business', 'ls', '--json', '--no-auto-update']);
+    expect(afterError.status).toBe(beforeError.status);
+    expect(afterError.stderr).toBe(beforeError.stderr);
   });
 });

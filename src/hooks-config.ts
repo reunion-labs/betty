@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { configError } from './errors.js';
 import { assertRepoPathsUsable, repoWorkingPath } from './manifest.js';
 import { readRegistry } from './registry.js';
+import { checkSchema, parseSchemaOrThrow } from './schema-check.js';
 import { makeExecutableProbe, resolveExecutable } from './terminals.js';
 import { currentNames } from './distribution.js';
 import { defaultUserConfigEnv, userConfigDir } from './user-config.js';
@@ -129,7 +130,7 @@ async function repoConfigRelative(base: string): Promise<string> {
 }
 
 export async function readHookConfig(base: string, scope: 'global' | 'repo', subdirectory?: string): Promise<HookConfig | null> {
-  if (subdirectory !== undefined) relativePath.parse(subdirectory);
+  if (subdirectory !== undefined) parseSchemaOrThrow(relativePath, subdirectory);
   const relative = scope === 'repo' ? await repoConfigRelative(base) : 'hooks.json';
   const configPath = path.join(base, relative);
   // Only a missing config is absent; inaccessible and malformed files fail closed.
@@ -143,9 +144,9 @@ export async function readHookConfig(base: string, scope: 'global' | 'repo', sub
   let raw: unknown;
   try { raw = JSON.parse(configFile.contents.toString('utf8')); }
   catch (error) { throw configError('Invalid lifecycle Hook JSON.', undefined, { configPath, error: (error as SyntaxError).message }); }
-  const parsed = hookConfigSchema.safeParse(raw);
+  const parsed = checkSchema(hookConfigSchema, raw);
   if (!parsed.success) {
-    throw configError('Invalid lifecycle Hook configuration.', undefined, { configPath, issues: parsed.error.issues });
+    throw configError('Invalid lifecycle Hook configuration.', undefined, { configPath, issues: parsed.issues });
   }
   const ids = new Set<string>();
   const files = new Map<string, HookFile>([[relative, configFile]]);
@@ -213,7 +214,7 @@ export async function readRepoHookConfigs(base: string, directories?: string[]):
   if (directories) {
     for (const directory of directories) {
       if (directory === '.') continue;
-      relativePath.parse(directory);
+      parseSchemaOrThrow(relativePath, directory);
       let current = base;
       let present = true;
       for (const segment of directory.split('/')) {

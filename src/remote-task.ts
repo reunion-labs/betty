@@ -2,6 +2,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { displayName, productEnv } from './distribution.js';
 import { validationError } from './errors.js';
+import { checkSchema } from './schema-check.js';
 import { remoteKeys, remotePathSchema, remoteTextSchema, zodIssuePaths, type RemoteTargetConfig } from './remote-config.js';
 import { isTerminatingName } from './reclaim.js';
 import { run, type RunOptions, type RunResult } from './shell.js';
@@ -106,10 +107,10 @@ function parseJson(value: string): unknown {
 }
 
 export function parseRemoteLocation(stdout: string, selector: string): RemoteLocation {
-  const parsed = z.object({ ok: z.literal(true), command: z.literal('locate'), data: remoteLocationSchema }).safeParse(parseJson(stdout));
+  const parsed = checkSchema(z.object({ ok: z.literal(true), command: z.literal('locate'), data: remoteLocationSchema }), parseJson(stdout));
   if (!parsed.success) {
     throw validationError('Remote locate returned an incompatible response.', `Use a remote ${displayName()} CLI with locate protocol version 1 on Linux; details.issues names the response fields that failed.`,
-      { issues: zodIssuePaths(parsed.error) });
+      { issues: zodIssuePaths(parsed.issues) });
   }
   const result = parsed.data.data;
   const failedChecks = ([

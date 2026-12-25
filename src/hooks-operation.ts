@@ -143,7 +143,8 @@ async function releaseOperationLock(root: string, operation: HookOperation | und
       operation ? { operationId: operation.id, ...(operation.result ? { mainOperation: 'succeeded', result: operation.result } : {}) } : undefined);
     result.maintenanceError = mergeMaintenanceErrors(result.maintenanceError as string | undefined, `Operation lock release failed: ${(error as Error).message}`);
     operation!.input.maintenanceError = result.maintenanceError;
-    if (operation!.result) operation!.result.maintenanceError = result.maintenanceError;
+    // A `result` reaches this point only after executeOperation stored it in the operation.
+    operation!.result!.maintenanceError = result.maintenanceError;
     try { await saveHookOperation(root, operation!); }
     catch (persistError) { result.maintenanceError += ` Warning persistence failed: ${(persistError as Error).message}`; }
   }

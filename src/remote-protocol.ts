@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { validationError } from './errors.js';
+import { checkSchema } from './schema-check.js';
 import { isBoundedDriverOptions, remoteIdSchema, remotePathSchema, remoteSshHostSchema, remoteTextSchema, zodIssuePaths } from './remote-config.js';
 
 export const driverRequestSchema = z.object({
@@ -19,11 +20,11 @@ export const driverRequestSchema = z.object({
 export type RemoteDriverRequest = z.infer<typeof driverRequestSchema>;
 
 export function validateDriverRequest(value: unknown): RemoteDriverRequest {
-  const parsed = driverRequestSchema.safeParse(value);
+  const parsed = checkSchema(driverRequestSchema, value);
   if (!parsed.success) {
     throw validationError('Remote App request is invalid.',
       'All request identity, binding and driver option fields must be valid before opening an App; details.issues names the failing fields (task fields come from the remote locate, app.driverOptions from launch.yaml).',
-      { issues: zodIssuePaths(parsed.error) });
+      { issues: zodIssuePaths(parsed.issues) });
   }
   return parsed.data;
 }
@@ -57,11 +58,11 @@ export function validateDriverResponse(stdout: string, request: RemoteDriverRequ
   try { value = JSON.parse(stdout); } catch {
     throw validationError('Remote App driver returned invalid JSON.', 'stdout must contain exactly one protocol-v1 JSON object.');
   }
-  const parsed = driverResponseSchema.safeParse(value);
+  const parsed = checkSchema(driverResponseSchema, value);
   if (!parsed.success) {
     throw validationError('Remote App driver response is incompatible.',
       'Use exec-json-v1 and include all required response fields; details.issues names the failing fields.',
-      { issues: zodIssuePaths(parsed.error) });
+      { issues: zodIssuePaths(parsed.issues) });
   }
   const result = parsed.data;
   const binding = result.binding;

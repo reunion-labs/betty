@@ -1,16 +1,19 @@
 import path from 'node:path';
 import { z } from 'zod';
 import { cliName, currentIdentity } from './distribution.js';
+import { dynamicSchema, type SchemaIssue } from './schema-check.js';
 
 export function isSafeText(value: string): boolean {
   if (/[\x00-\x1f\x7f]/.test(value)) return false;
   try { encodeURIComponent(value); return true; } catch { return false; }
 }
 
-// One fixed sentence per zod issue code. Remote issues keep the `{ path, message }`
-// of the launch.yaml CONFIG_ERROR issues, but zod's own message can quote the
-// received value (an enum message names it), so the message is chosen by code.
-const ISSUE_MESSAGES: Record<z.ZodIssueCode, string> = {
+// One fixed sentence per issue code, in the zod 3 vocabulary checkSchema reports (see schema-check.ts): the codes
+// stay stable across a validator change. Remote issues keep the `{ path, code, message }` of the launch.yaml
+// CONFIG_ERROR issues, but zod's own message can quote the received value (an enum message names it), so the
+// message is chosen by code, and a code this table does not list (a future issue kind) gets a fixed fallback
+// rather than undefined.
+const ISSUE_MESSAGES: Record<string, string> = {
   invalid_type: 'Wrong type or missing.',
   invalid_literal: 'Not the required value.',
   custom: 'Fails a validation rule of this field.',
@@ -18,24 +21,20 @@ const ISSUE_MESSAGES: Record<z.ZodIssueCode, string> = {
   invalid_union_discriminator: 'Unknown kind.',
   invalid_enum_value: 'Not one of the allowed values.',
   unrecognized_keys: 'Has fields that are not allowed.',
-  invalid_arguments: 'Invalid function arguments.',
-  invalid_return_type: 'Invalid function return value.',
-  invalid_date: 'Not a valid date.',
   invalid_string: 'Not in the required format.',
   too_small: 'Too small or too short.',
   too_big: 'Too big or too long.',
-  invalid_intersection_types: 'The combined forms conflict.',
-  not_multiple_of: 'Not a multiple of the required step.',
-  not_finite: 'Not a finite number.'
+  not_multiple_of: 'Not a multiple of the required step.'
 };
+const DEFAULT_ISSUE_MESSAGE = 'Fails a validation rule of this field.';
 
 /**
  * Where a zod validation failed, as `{ path, code, message }` per issue (at most 20), for error details. Only field
  * paths, issue codes and a fixed message per code: the received values may be remote output or user data, which
  * remote errors never copy.
  */
-export function zodIssuePaths(error: z.ZodError): Array<{ path: string; code: string; message: string }> {
-  return error.issues.slice(0, 20).map((issue) => ({ path: issue.path.join('.'), code: issue.code, message: ISSUE_MESSAGES[issue.code] }));
+export function zodIssuePaths(issues: SchemaIssue[]): Array<{ path: string; code: string; message: string }> {
+  return issues.slice(0, 20).map((issue) => ({ path: issue.path.join('.'), code: issue.code, message: ISSUE_MESSAGES[issue.code] ?? DEFAULT_ISSUE_MESSAGE }));
 }
 
 export const remoteTextSchema = z.string().min(1).max(4096).refine(isSafeText, 'Control characters and invalid Unicode are not allowed.');
@@ -86,7 +85,7 @@ export function remoteKeys(): { root: string; executable: string; named: boolean
 // the prefixed keys; at most one of each pair may then be set. A root is required. Every spelling normalizes to the
 // neutral keys, so every reader sees one shape. The default executable is the running CLI's name. The schema is built
 // when it is used, because the keys depend on the identity.
-function buildRemoteTargetSchema(): z.ZodType<RemoteTargetConfig, z.ZodTypeDef, unknown> {
+function buildRemoteTargetSchema(): z.ZodType<RemoteTargetConfig> {
   const { root, executable, named } = remoteKeys();
   const shape: z.ZodRawShape = {
     ssh_host: remoteSshHostSchema,
@@ -114,7 +113,7 @@ function buildRemoteTargetSchema(): z.ZodType<RemoteTargetConfig, z.ZodTypeDef, 
   }));
 }
 
-export const remoteTargetSchema: z.ZodType<RemoteTargetConfig, z.ZodTypeDef, unknown> = z.lazy(buildRemoteTargetSchema);
+export const remoteTargetSchema: z.ZodType<RemoteTargetConfig> = dynamicSchema(buildRemoteTargetSchema);
 
 const appFields = {
   executable: remoteTextSchema,
