@@ -2,7 +2,7 @@
 
 Task context is intentionally lightweight.
 
-`AGENTS.md` is the stable generated protocol. It tells agents to read `context/current-task.md` and `context/manifest.yaml`, discover repository facts before asking the user, run business commands inside the concrete repository paths listed under Active Repositories, read each repository's own `AGENTS.md` or contributor guide before changing it, and read files an integration keeps under `context/<integration>/`. Its Record Keeping section fixes where records go and what shape they take (see [Record keeping](#record-keeping)); it does not prescribe how agents work.
+`AGENTS.md` is the stable generated protocol. It tells agents to read `context/current-task.md` and `context/manifest.yaml`, discover repository facts before asking the user, read each repository's own `AGENTS.md` or contributor guide before changing it, and read files an integration keeps under `context/<integration>/`. Every session of every task reads it, so its Working Rules state each rule once and give the reason for each prohibition: business code is edited, and repo commands run with an explicit cwd, only in each repository's `Path` under Active Repositories; nothing runs from the task root, which is not a repository; a worktree's mirror is not pruned or rebuilt while the task is active, because the checkout needs it; and `cache`, `archive` and `quarantine` are not edited, because other tasks share the mirrors and what the CLI set aside can be the only copy of work. The origin rule appears only when the task has a task-local repo, and the materialization rule only when it has a `dangerously-cursor-source` repo. Its Record Keeping section fixes where records go and what shape they take (see [Record keeping](#record-keeping)); it does not prescribe how agents work.
 
 For each repo it includes:
 
@@ -12,6 +12,8 @@ For each repo it includes:
 - checkout and materialization;
 - business membership;
 - checkout-provider details when a plugin supplies the checkout type.
+
+`Path` is where the repository's work happens. For a worktree or provider-checkout repo it is relative to the task root, and the Working Rules say so and add that `Source` and `Local Path` name the registered source the checkout was created from, which lies outside the task, so nothing is edited, built or committed there; a `dangerously-cursor-source` repo's `Path` is that source checkout itself, so a task with only such repos gets neither sentence, and a mixed task gets them for its task-local repos. A repo registered with `repo add --read-only` renders `Read Only: true`, and a task with such a repo gets one more Working Rule: read it, but do not edit, commit or push in it. Nothing else enforces it.
 
 Worktree and provider-checkout repos use the task-local path recorded in the manifest. New entries preserve cross-platform-safe Git remote path segments, for example `git@example.com:team/service.git` becomes `repos/team/service`; local, raw empty/dot URL, Windows-reserved, trailing-dot, and other unsafe forms use the safe registered name. A valid repo identity that is unsafe only as a directory segment receives a deterministic sanitized-and-hashed fallback; identity-invalid names remain rejected. Colliding paths or existing/creation-time symbolic-link redirection fail before provisioning; persisted case-only aliases fail before repo access. `dangerously-cursor-source` lists its absolute source path and adds a note to the generated guidance that the workspace supports Cursor only.
 
@@ -36,7 +38,9 @@ Omitted values render as a short HTML comment that says what belongs in the sect
 
 `workspace_name` is recorded verbatim. The `.code-workspace` filename remains ASCII: if a display name contains non-ASCII characters, it falls back to the ASCII task slug. Use the returned `workspacePath` only for Cursor.
 
-The generated `## Tooling` section distinguishes the two Cursor situations instead of assuming a PATH `cursor` on the workspace host:
+The generated `## Tooling` section names the task's `status`, `doctor`, `hooks status` and `end --dry-run` commands. Its doctor line also says that `doctor` exits 1 whenever `ok` is false, uncommitted changes included, with the result in `error.details`, that `operational: true` there means the workspace is usable, and that the error's hint says whether a repair applies (see [CLI contract](cli-contract.md#list-status-and-doctor)), so an agent does not take normal drift for a broken workspace.
+
+The section distinguishes the two Cursor situations instead of assuming a PATH `cursor` on the workspace host:
 
 - from a Cursor Remote-SSH integrated terminal on the host, it directs agents to `chora open <task-dir> --ide cursor --json`, which verifies the session IPC channel and opens the canonical workspace path itself — a raw `cursor` is typically absent from the dev-machine PATH and `workspacePath` may be a `/home` alias rather than the canonical path;
 - on a local graphical client with Cursor on PATH, it keeps the `cursor --new-window "<workspacePath>"` form.
@@ -51,7 +55,7 @@ Do not pass a `.code-workspace` path to Codex App.
 
 `add-repo` regenerates `AGENTS.md`, `CLAUDE.md`, `.cursor/rules/task-context.mdc`, and the canonical `.code-workspace` from the updated manifest. Task-local Cursor folders use each repo's recorded logical path, including nested paths; source-backed folders point at their absolute source paths. No generated task file depends on a workspace-local CLI shim.
 
-Those four surfaces are deterministic derivatives of the manifest. `doctor` reports missing or content-drifted copies as `repairable`; `doctor --repair --execute` may regenerate them. It never regenerates `context/current-task.md`, because that file is user-owned after creation. When a release changes the generated text, existing tasks report their surfaces as `repairable`, and a plain `doctor` exits with `VALIDATION_ERROR`, until `doctor --repair --execute`, `add-repo`, or a resumed `start` regenerates them.
+Those four surfaces are deterministic derivatives of the manifest. Each rewrite replaces the file by renaming a temporary copy staged in `context/` over it, so no reader sees a truncated file (the mode, a symlink and a hard link are handled as the [CLI contract](cli-contract.md#start-and-resume) describes under task file writes). `doctor` reports missing or content-drifted copies as `repairable`; `doctor --repair --execute` may regenerate them. It never regenerates `context/current-task.md`, because that file is user-owned after creation. When a release changes the generated text, existing tasks report their surfaces as `repairable`, and a plain `doctor` exits with `VALIDATION_ERROR`, until `doctor --repair --execute`, `add-repo`, or a resumed `start` regenerates them.
 
 ## Record keeping
 
@@ -59,7 +63,7 @@ The generated Record Keeping section gives every task the same places for record
 
 | Path | Owner | Shape |
 | --- | --- | --- |
-| `context/current-task.md` | Agents and users | Current state, rewritten in place; readable in one pass (roughly 200 lines). |
+| `context/current-task.md` | Agents and users | Current state, rewritten in place; readable in one pass (roughly 200 lines). When chora changes it (the default Constraints line, the start-failure note), it replaces the file through a temporary `context/.current-task.md.tmp-<pid>-<hex>`, as it does the generated surfaces (see [CLI contract](cli-contract.md#start-and-resume), task file writes); a leftover from a crash is safe to delete. |
 | `context/notes/log.md` | Agents | History, one dated line per event. Created on first use. |
 | `context/notes/<topic>.md` | Agents | Conclusions such as designs, investigation reports, and review results. |
 | `context/notes/validation.md` | Agents | One table row per check: date, check, how, result, evidence path. `start` creates it with the table header. |

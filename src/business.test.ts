@@ -1,14 +1,13 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { expandBusinessSelection, readBusinessRegistry, writeBusinessRegistry } from './business.js';
 import { initRoot } from './init.js';
 import { rootPaths } from './paths.js';
 import { writeRegistry } from './registry.js';
+import { makeTempDir } from './testing/index.js';
 
 async function makeRootWithRepos(): Promise<string> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-business-root-'));
+  const root = await makeTempDir('chora-business-root-');
   await initRoot(root);
   await writeRegistry(root, {
     repos: {

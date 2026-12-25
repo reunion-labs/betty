@@ -1,17 +1,19 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { getDistribution } from './distribution.js';
 import { acquireHookWorkspaceLock } from './hooks-lock.js';
 import { publishHookOperation } from './hooks-operation-store.js';
 import { newHookId } from './hooks-store.js';
 import { createProgram, runCli as runCliEntrypoint } from './index.js';
 import { readManifest } from './manifest.js';
 import { git } from './shell.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDir } from './testing/index.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const schemaDir = path.join(repoRoot, 'docs', 'json-schemas');
@@ -65,8 +67,8 @@ interface CliTask {
 }
 
 async function startCliTask(slug: string): Promise<CliTask> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-runs-root-'));
-  const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-runs-src-'));
+  const root = await makeTempDir('chora-runs-root-');
+  const sources = await makeTempDir('chora-runs-src-');
   await makeSourceRepo(sources, 'repo-a');
   await makeSourceRepo(sources, 'repo-b');
   expect((await runCli(['--root', root, '--json', 'init'])).exitCode).toBe(0);
@@ -83,6 +85,7 @@ interface RunIndexLine {
   ok: boolean;
   error: { code: string; message: string } | null;
   dir: string;
+  durationMs?: number;
 }
 
 async function snapshotRuns(runsDir: string): Promise<{ entries: string[]; index: string }> {
@@ -110,6 +113,12 @@ async function readConsistentRunIndex(runsDir: string): Promise<RunIndexLine[]> 
     expectSchemaValid('command-result.schema.json', `command-result.json in ${line.dir}`, result);
     expect(result).toMatchObject({ ok: line.ok, command: line.command, loggedAt: line.loggedAt });
     expect(path.basename(result.logDir)).toBe(line.dir);
+    // The start time, the duration and the version are in both on-disk records; the duration is the time between
+    // the start and the write of the log, whole milliseconds.
+    expect(Number.isInteger(result.durationMs) && result.durationMs >= 0).toBe(true);
+    expect(line.durationMs).toBe(result.durationMs);
+    expect(Date.parse(result.loggedAt) - Date.parse(result.startedAt)).toBe(result.durationMs);
+    expect(result.version).toBe(getDistribution().version);
     expect(line.error).toEqual(result.ok ? null : { code: result.error.code, message: result.error.message });
   }
   return lines;
@@ -123,7 +132,7 @@ describe('task run logs', () => {
   it('records start in context/runs/index.jsonl and keeps read-only commands out of the task', async () => {
     const task = await startCliTask('runs-read-only');
     const startLines = await readConsistentRunIndex(task.runsDir);
-    expect(startLines).toEqual([{ loggedAt: expect.any(String), command: 'start', ok: true, error: null, dir: expect.any(String) }]);
+    expect(startLines).toEqual([{ loggedAt: expect.any(String), command: 'start', ok: true, error: null, dir: expect.any(String), durationMs: expect.any(Number) }]);
     const before = await snapshotRuns(task.runsDir);
 
     const readOnly: Array<{ args: string[]; exitCode: number }> = [
@@ -152,7 +161,7 @@ describe('task run logs', () => {
     expect(JSON.parse(failedDoctor.stderr).error).toMatchObject({ code: 'VALIDATION_ERROR', message: 'Task doctor failed.' });
 
     expect(await snapshotRuns(task.runsDir)).toEqual(before);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('logs doctor --repair --execute and add-repo, including failures, as ordered index lines', async () => {
     const task = await startCliTask('runs-mutating');
@@ -184,7 +193,7 @@ describe('task run logs', () => {
     ]);
     const timestamps = lines.map((line) => Date.parse(line.loggedAt));
     expect(timestamps).toEqual([...timestamps].sort((left, right) => left - right));
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('writes nothing into the task when another lifecycle operation still owns it', async () => {
     const task = await startCliTask('runs-owned');
@@ -224,12 +233,12 @@ describe('task run logs', () => {
       });
     }
     expect(await snapshotRuns(task.runsDir)).toEqual(before);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('writes only command-result.json to an explicit --log-dir, for read-only and mutating commands alike', async () => {
     const task = await startCliTask('runs-log-dir');
     const before = await snapshotRuns(task.runsDir);
-    const logParent = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-runs-log-dir-'));
+    const logParent = await makeTempDir('chora-runs-log-dir-');
 
     const cases: Array<{ name: string; args: string[]; schema: string }> = [
       { name: 'status', args: ['status', task.taskName], schema: 'command-result.schema.json' },
@@ -246,13 +255,15 @@ describe('task run logs', () => {
       expect(result.exitCode).toBe(0);
       expect(await fs.readdir(logDir)).toEqual(['command-result.json']);
       const logged = JSON.parse(await fs.readFile(path.join(logDir, 'command-result.json'), 'utf8'));
-      expect(logged).toMatchObject({ ok: true, logDir, loggedAt: expect.any(String), data: JSON.parse(result.stdout).data });
+      expect(logged).toMatchObject({ ok: true, logDir, loggedAt: expect.any(String), startedAt: expect.any(String), durationMs: expect.any(Number), version: getDistribution().version, data: JSON.parse(result.stdout).data });
+      // The envelope on stdout stays as it was: the timing and the version are only in the on-disk copy.
+      expect(Object.keys(JSON.parse(result.stdout)).sort()).toEqual(['command', 'data', 'ok']);
       expectSchemaValid(entry.schema, `--log-dir result for ${entry.name}`, logged);
     }
 
     expect(await snapshotRuns(task.runsDir)).toEqual(before);
     await expect(readManifest(task.taskRoot)).resolves.toMatchObject({ repos: { 'repo-b': expect.any(Object) } });
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('logs a refused end --execute into the task and a completed one into the archive', async () => {
     const endCommand = createProgram().commands.find((command) => command.name() === 'end');
@@ -311,5 +322,5 @@ describe('task run logs', () => {
     const archiveEntry = JSON.parse(archiveIndex[0]);
     expect(archiveEntry).toMatchObject({ id: manifest.task.id, slug: 'runs-end', workspaceName: null, archiveRoot, repos: ['repo-a'] });
     expectSchemaValid('archive-index-entry.schema.json', 'archive index line written by the CLI', archiveEntry);
-  }, 60_000);
+  }, externalTimeout(60_000));
 });

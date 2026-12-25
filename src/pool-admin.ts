@@ -59,7 +59,8 @@ export interface PoolRepoStatus {
     building: { id: string; pid: number; startedAt: string } | null;
   };
   bytes: { used: number; cap: number | null };
-  fill: { running: boolean; pid: number | null; startedAt: string | null; last: PoolState['lastFill'] };
+  // `interrupted`: a build whose process ended without finishing it (killed, crashed).
+  fill: { running: boolean; pid: number | null; startedAt: string | null; last: PoolState['lastFill']; interrupted: { id: string; pid: number; startedAt: string } | null };
   degraded: 'disk-cap' | null;
   // What `pool prune --execute` would remove as leftovers.
   cleanup: Array<{ kind: string; id: string; path: string; reason: string }>;
@@ -115,6 +116,7 @@ async function repoStatus(root: string, repo: string): Promise<PoolRepoStatus> {
   }
   const owner = await readPoolLockOwner(paths);
   const live = poolLockLive(owner) ? owner : null;
+  const buildAlive = state.building !== null && processAlive(state.building.pid);
   const used = ready.reduce((sum, entry) => sum + entry.bytes, 0);
   const cap = settings?.maxBytes ?? null;
   return {
@@ -126,10 +128,10 @@ async function repoStatus(root: string, repo: string): Promise<PoolRepoStatus> {
     entries: {
       ready,
       claimed: listing.claimed.map((claim) => ({ id: claim.id, pid: claim.pid, claimedAt: new Date(claim.claimedAt).toISOString(), alive: processAlive(claim.pid) })),
-      building: state.building && processAlive(state.building.pid) ? state.building : null
+      building: buildAlive ? state.building : null
     },
     bytes: { used, cap },
-    fill: { running: live !== null, pid: live?.pid ?? null, startedAt: live?.startedAt ?? null, last: state.lastFill },
+    fill: { running: live !== null, pid: live?.pid ?? null, startedAt: live?.startedAt ?? null, last: state.lastFill, interrupted: buildAlive ? null : state.building },
     degraded: state.lastFill?.degraded ?? (cap !== null && used > cap ? 'disk-cap' : null),
     cleanup: planPoolCleanup(paths, listing, state, poolClaimLocks(mirror)).map(({ kind, id, path, reason }) => ({ kind, id, path, reason }))
   };

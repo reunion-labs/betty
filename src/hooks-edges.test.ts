@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { CliError } from './errors.js';
 import { planHooks } from './hooks-config.js';
-import { dispatchHookEvent, executeHookRun, fireHooks, pendingHookResult, prepareHookEvent, retryHook, successfulHookResult } from './hooks.js';
+import { assertHooksAllowOperation, dispatchHookEvent, executeHookRun, fireHooks, pendingHookResult, prepareHookEvent, retryHook, successfulHookResult, type HookSummary } from './hooks.js';
 import * as executable from './hooks-executable.js';
 import * as processes from './hooks-process.js';
 import { assertDurableHookStore, claimRun, listHookRuns, newHookId, readRun, resolveHookRun, saveRun, type HookRun } from './hooks-store.js';
@@ -15,6 +15,7 @@ import { initRoot } from './init.js';
 import { scanRepos, writeRegistry } from './registry.js';
 import { git } from './shell.js';
 import type { Manifest } from './types.js';
+import { makeTempDir } from './testing/index.js';
 
 let base: string;
 let root: string;
@@ -23,7 +24,7 @@ let repoRoot: string;
 let configHome: string;
 let manifest: Manifest;
 beforeEach(async () => {
-  base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-hook-edges-'));
+  base = await makeTempDir('chora-hook-edges-');
   root = path.join(base, 'root'); taskRoot = path.join(root, 'tasks', 'fixture'); repoRoot = path.join(taskRoot, 'repos', 'one'); configHome = path.join(base, 'config');
   await fs.mkdir(path.join(repoRoot, '.chora'), { recursive: true }); await fs.mkdir(configHome);
   vi.stubEnv('CHORA_CONFIG_HOME', configHome);
@@ -89,7 +90,7 @@ it('executes a direct local executable and persists supervisor heartbeats while 
   expect(Date.parse(observed.heartbeatAt!)).toBeGreaterThan(Date.parse(observed.startedAt!));
 });
 
-it('records async worker spawn failure without veto and does not dispatch later sync Hooks after veto', async () => {
+it('records async worker spawn failure without veto, does not dispatch later sync Hooks after veto and keeps naming the vetoing run', async () => {
   await fs.writeFile(path.join(configHome, 'script.mjs'), 'process.exit(12);');
   const configFile = path.join(configHome, 'hooks.json');
   const first = { id: 'first', enabled: true, events: ['workspace.create.before'], script: 'script.mjs', interpreter: process.execPath, mode: 'async' };
@@ -101,6 +102,76 @@ it('records async worker spawn failure without veto and does not dispatch later 
   const syncEvent = await prepareHookEvent(root, taskRoot, manifest, 'workspace.create.before', { operation: 'create' });
   expect(await dispatchHookEvent(root, syncEvent, pendingHookResult)).toMatchObject({ veto: true, runs: [{ status: 'failed' }, { status: 'prepared' }] });
   expect((await resolveHookRun(root, syncEvent.runIds[1], 'not dispatched after veto', true)).status).toBe('abandoned');
+  // Observed again, the resolved later run is in a vetoing status too; the hint still names the run that vetoed.
+  const observed = await dispatchHookEvent(root, syncEvent, pendingHookResult);
+  expect(observed).toMatchObject({ veto: true, runs: [{ status: 'failed' }, { status: 'abandoned' }] });
+  const hint = (await rejection((async () => assertHooksAllowOperation(observed))())).hint;
+  expect(hint).toContain(`\`chora hooks status ${syncEvent.runIds[0]} --json\``);
+  expect(hint).not.toContain(syncEvent.runIds[1]);
+});
+
+it('falls back to the general veto hint for a summary that does not say which run vetoed', async () => {
+  // For example a summary built elsewhere, or one whose vetoing run has since been observed running again.
+  const id = newHookId();
+  const summary: HookSummary = { eventId: newHookId(), event: 'workspace.create.before', runIds: [id], veto: true,
+    runs: [{ id, hookId: 'gate', status: 'running', mode: 'sync', error: null, exitCode: null, stdoutPath: '/logs/stdout.log', stderrPath: '/logs/stderr.log' }] };
+  expect(await rejection((async () => assertHooksAllowOperation(summary))())).toMatchObject({
+    code: 'BLOCKING_STATE', message: 'Synchronous before Hook blocked the workspace operation.', hint: 'Inspect the Hook runs with `chora hooks status --json` and their logs; retry is explicit.',
+    details: { hooks: summary, mainOperation: 'not-completed' }
+  });
+});
+
+it('names the exit code and logs of each run in the event summary and the vetoing run in the veto hint', async () => {
+  await fs.writeFile(path.join(configHome, 'gate.mjs'), 'process.exit(2);');
+  const gate = (id: string, extra: Record<string, unknown> = {}) => ({ id, events: ['workspace.create.before'], enabled: true, script: 'gate.mjs', interpreter: process.execPath, ...extra });
+  await fs.writeFile(path.join(configHome, 'hooks.json'), JSON.stringify({ schema_version: 1, hooks: [gate('warn', { on_failure: 'warn' }), gate('block'), gate('later')] }));
+  const summary = await fireHooks(root, taskRoot, manifest, 'workspace.create.before', { operation: 'create' });
+  const [warn, block, later] = await Promise.all(summary.runIds.map((id) => readRun(root, id)));
+  const logs = (run: HookRun) => ({ stdoutPath: run.stdoutPath, stderrPath: run.stderrPath });
+  expect(summary).toMatchObject({ veto: true, runs: [
+    { hookId: 'warn', status: 'failed', error: 'Hook exited with code 2.', exitCode: 2, ...logs(warn) },
+    { hookId: 'block', status: 'failed', error: 'Hook exited with code 2.', exitCode: 2, ...logs(block) },
+    { hookId: 'later', status: 'prepared', error: null, exitCode: null, ...logs(later) }] });
+  expect(block).toMatchObject({ status: 'failed', exitCode: 2, error: 'Hook exited with code 2.' });
+  const error = await rejection((async () => assertHooksAllowOperation(summary))());
+  expect(error).toMatchObject({ code: 'BLOCKING_STATE', hint: expect.stringContaining(`hooks status ${block.id} --json`), details: { hooks: summary, mainOperation: 'not-completed' } });
+  expect(() => assertHooksAllowOperation({ ...summary, veto: false })).not.toThrow();
+});
+
+it('skips a run record removed after the listing and fails closed on a record that cannot be parsed', async () => {
+  const { run } = await prepared(), runs = path.join(root, 'hook-runs/runs');
+  vi.spyOn(fs, 'readdir').mockResolvedValueOnce([...await fs.readdir(runs), `${newHookId()}.json`] as never);
+  expect((await listHookRuns(root, manifest.task.id)).map((item) => item.id)).toEqual([run.id]);
+  await fs.writeFile(path.join(runs, `${newHookId()}.json`), '{broken');
+  await expect(listHookRuns(root, manifest.task.id)).rejects.toThrow(SyntaxError);
+});
+
+it('fails closed while listing a run file with an invalid name, a null record or one that cannot be read', async () => {
+  await prepared();
+  const runs = path.join(root, 'hook-runs/runs'), invalid = path.join(runs, 'not-a-run-id.json');
+  await fs.writeFile(invalid, '{}');
+  await expect(listHookRuns(root)).rejects.toMatchObject({ code: 'VALIDATION_ERROR', message: 'Invalid Hook record ID.' });
+  await fs.unlink(invalid);
+  const nullId = newHookId(), nullRecord = path.join(runs, `${nullId}.json`);
+  await fs.writeFile(nullRecord, 'null');
+  await expect(listHookRuns(root)).rejects.toMatchObject({ code: 'VALIDATION_ERROR', message: 'Hook run does not exist.', details: { runId: nullId } });
+  await fs.unlink(nullRecord);
+  await fs.mkdir(path.join(runs, `${newHookId()}.json`));
+  await expect(listHookRuns(root)).rejects.toMatchObject({ code: 'EISDIR' });
+});
+
+it('derives the same unknown outcome while listing as readRun for a dead supervisor and an expired queue lease', async () => {
+  const { run } = await prepared();
+  const dead = { ...run, id: newHookId(), status: 'running', pid: 2147483647, heartbeatAt: new Date().toISOString() } as HookRun;
+  const expired = { ...run, id: newHookId(), status: 'queued', pid: null, heartbeatAt: null, createdAt: new Date(Date.now() - 10 * 60_000).toISOString() } as HookRun;
+  await saveRun(root, dead); await saveRun(root, expired);
+  const listed = await listHookRuns(root, manifest.task.id);
+  for (const record of [dead, expired]) {
+    const read = await readRun(root, record.id);
+    expect(read).toMatchObject({ status: 'unknown', error: expect.stringContaining('Supervisor disappeared') });
+    expect(listed.find((item) => item.id === record.id)).toEqual(read);
+  }
+  expect(listed.find((item) => item.id === run.id)).toMatchObject({ status: 'prepared' });
 });
 
 it('does not hide filesystem errors while resolving durable state, claiming or listing', async () => {
@@ -124,9 +195,12 @@ it('rejects retry tool disappearance and a changed interpreter link into the tas
   const first = await prepared({ interpreter: tool }, 'process.exit(2);');
   await dispatchHookEvent(root, first.event, successfulHookResult);
   await fs.unlink(tool);
-  await expect(retryHook(root, first.run.id, 'tool-gone', false)).rejects.toThrow('interpreter is unavailable');
+  const configPath = path.join(repoRoot, '.chora/hooks.json');
+  await expect(retryHook(root, first.run.id, 'tool-gone', false)).rejects.toMatchObject({ code: 'VALIDATION_ERROR', message: expect.stringContaining('interpreter is unavailable'),
+    details: { configPath, hookId: 'edge', interpreter: tool } });
   const inside = path.join(taskRoot, 'tool'); await fs.writeFile(inside, '#!/bin/sh\nexit 0'); await fs.chmod(inside, 0o755); await fs.symlink(inside, tool);
-  await expect(retryHook(root, first.run.id, 'inside', false)).rejects.toThrow('interpreter must live outside');
+  await expect(retryHook(root, first.run.id, 'inside', false)).rejects.toMatchObject({ code: 'VALIDATION_ERROR', message: expect.stringContaining('interpreter must live outside'),
+    details: { interpreterPath: await fs.realpath(inside), configPath, hookId: 'edge' } });
 });
 
 it('makes reservation failures explicit and never dispatches the losing concurrent retry key', async () => {
@@ -187,11 +261,18 @@ it('classifies process signals, missing executables, permission-only liveness an
   const unlaunchable = await tool('unlaunchable', await fs.readFile('/bin/true')); await fs.chmod(unlaunchable, 0o644);
   expect(await processes.runHookProcess(unlaunchable, [], options)).toMatchObject({ exitCode: 127, timedOut: false, error: expect.stringContaining('EACCES') });
   expect(await processes.runHookProcess(process.execPath, ['-e', "process.kill(process.pid,'SIGTERM')"], options)).toMatchObject({ exitCode: 1, timedOut: false, error: 'SIGTERM' });
+  expect(await processes.runHookProcess(process.execPath, ['-e', 'process.exit(3)'], options)).toEqual({ exitCode: 3, timedOut: false, error: 'Hook exited with code 3.' });
+  expect(await processes.runHookProcess(process.execPath, ['-e', 'process.exit(0)'], options)).toEqual({ exitCode: 0, timedOut: false, error: null });
   const kill = process.kill.bind(process);
   const eperm = vi.spyOn(process, 'kill').mockImplementationOnce(() => { throw Object.assign(new Error('denied'), { code: 'EPERM' }); });
   expect(processes.processAlive(1)).toBe(true); eperm.mockRestore();
   const race = vi.spyOn(process, 'kill').mockImplementationOnce((pid, signal) => { kill(pid, signal); throw Object.assign(new Error('exited'), { code: 'ESRCH' }); });
   expect(await processes.runHookProcess(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { ...options, timeoutMs: 100 })).toMatchObject({ exitCode: 124, timedOut: true }); race.mockRestore();
+  // The timer fires while the process is exiting on its own (or where no signal is reported): the run timed out, so
+  // its error does not claim the exit code that its exitCode 124 replaces.
+  const exiting = vi.spyOn(process, 'kill').mockImplementationOnce(() => { throw Object.assign(new Error('exited'), { code: 'ESRCH' }); });
+  expect(await processes.runHookProcess(process.execPath, ['-e', 'setTimeout(()=>process.exit(3),300)'], { ...options, timeoutMs: 100 })).toEqual({ exitCode: 124, timedOut: true, error: null });
+  exiting.mockRestore();
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
   Object.defineProperty(process, 'platform', { value: 'win32' });
   try {
@@ -246,7 +327,10 @@ it('serializes repo queue publication with teardown and requires explicit stale 
 it('executes a native binary directly and rejects while planning an enabled script the kernel cannot start, never running it through /bin/sh', async () => {
   const direct = await prepared({ interpreter: undefined }, await fs.readFile('/bin/true'));
   expect((await dispatchHookEvent(root, direct.event, successfulHookResult)).runs[0].status).toBe('succeeded');
-  await expect(prepared({ interpreter: undefined }, '#!\nprintf implicit-empty-shebang')).rejects.toThrow('nonempty absolute shebang');
+  for (const script of ['#!\nprintf implicit-empty-shebang', '#!/usr/bin/env node\nprocess.exit(0);']) {
+    await expect(prepared({ interpreter: undefined }, script)).rejects.toMatchObject({ code: 'CONFIG_ERROR', message: expect.stringContaining('nonempty absolute shebang'),
+      hint: expect.stringContaining('"interpreter"'), details: { configPath: path.join(repoRoot, '.chora/hooks.json'), hookId: 'edge' } });
+  }
   const marker = path.join(base, 'marker'), script = path.join(repoRoot, 'script.mjs'), configPath = path.join(repoRoot, '.chora/hooks.json');
   const machine = process.arch === 'x64' ? 183 : 62, elf = Buffer.alloc(64);
   elf.set([0x7f, 0x45, 0x4c, 0x46, 2, os.endianness() === 'LE' ? 1 : 2, 1]);
@@ -523,7 +607,7 @@ it('keeps queue publication from reviving a resolved prepared attempt and lists 
   await expect(fs.stat(first.run.stdoutPath)).rejects.toMatchObject({ code: 'ENOENT' });
   const readdir = vi.spyOn(fs, 'readdir').mockRejectedValueOnce(Object.assign(new Error('locks denied'), { code: 'EACCES' }));
   await expect(listHookLocks(root)).rejects.toThrow('locks denied'); readdir.mockRestore();
-  const readFile = vi.spyOn(fs, 'access').mockRejectedValueOnce(Object.assign(new Error('removed during list'), { code: 'ENOENT' }));
+  const readFile = vi.spyOn(fs, 'readFile').mockRejectedValueOnce(Object.assign(new Error('removed during list'), { code: 'ENOENT' }));
   const held = await acquireHookWorkspaceLock(root, manifest.task.id, taskRoot);
   expect(await listHookLocks(root)).toEqual([]); readFile.mockRestore();
   await held();

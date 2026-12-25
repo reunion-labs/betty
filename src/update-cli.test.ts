@@ -1,9 +1,9 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { makeTempDirSync } from './testing/index.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -83,7 +83,7 @@ describe('pinned-generation launch and background worker entry', () => {
   });
 
   it('resolves one generation and preserves the original argv through scheduling and business execution', async () => {
-    const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-launcher-unit-'));
+    const temporary = makeTempDirSync('agent-launcher-unit-');
     fs.mkdirSync(path.join(temporary, 'dist'));
     fs.writeFileSync(path.join(temporary, 'package.json'), '{"type":"module"}');
     const capture = path.join(temporary, 'calls.jsonl');

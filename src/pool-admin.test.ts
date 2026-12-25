@@ -2,7 +2,6 @@ import { Ajv2020 } from 'ajv/dist/2020.js';
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -19,6 +18,8 @@ import { readRegistry, requireRepo, scanRepos } from './registry.js';
 import * as shell from './shell.js';
 import { git } from './shell.js';
 import { lockedWorktrees } from './worktree.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDir } from './testing/index.js';
 
 const schemaDir = path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), 'docs', 'json-schemas');
 const ajv = new Ajv2020({ allErrors: true, strict: false });
@@ -40,12 +41,9 @@ let root = '';
 let sources = '';
 
 beforeEach(async () => {
-  base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-pool-admin-'));
+  base = await makeTempDir('chora-pool-admin-');
   root = path.join(base, 'root');
   sources = path.join(base, 'sources');
-  await fs.writeFile(path.join(base, 'user.gitconfig'), '');
-  vi.stubEnv('GIT_CONFIG_GLOBAL', path.join(base, 'user.gitconfig'));
-  vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
   vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
   vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
   await initRoot(root);
@@ -181,15 +179,18 @@ describe('pool status', () => {
     expect(claimed[second.id]).toEqual({ id: second.id, pid: process.pid, alive: true, claimedAt: new Date(claim!.claimedAt).toISOString() });
     expect(claimed.bbbbbbbb).toMatchObject({ alive: false });
     expect(status.entries.building).toEqual({ id: 'cccccccc', pid: process.pid, startedAt: '2026-10-31T00:00:00.000Z' });
-    expect(status.fill).toMatchObject({ running: true, pid: process.pid, startedAt: expect.any(String) });
+    expect(status.fill).toMatchObject({ running: true, pid: process.pid, startedAt: expect.any(String), interrupted: null });
     expect(status.cleanup.map((item) => `${item.kind} ${item.id}`)).toEqual(['stale-claim bbbbbbbb', 'orphan-entry ' + first.id]);
     expectValid('pool-status-result.schema.json', { repos: [status] });
 
     await lock!.release();
-    await writePoolState(paths, { ...(await readPoolState(paths)), building: { id: 'cccccccc', pid: deadPid(), startedAt: '2026-10-31T00:00:00.000Z' } });
+    const dead = deadPid();
+    await writePoolState(paths, { ...(await readPoolState(paths)), building: { id: 'cccccccc', pid: dead, startedAt: '2026-10-31T00:00:00.000Z' } });
     const after = (await poolStatus(root, ['alpha'])).repos[0];
     expect(after.entries.building).toBeNull();
-    expect(after.fill).toMatchObject({ running: false, pid: null, startedAt: null });
+    // A build whose process died before it finished: the next fill removes its tree.
+    expect(after.fill).toMatchObject({ running: false, pid: null, startedAt: null, interrupted: { id: 'cccccccc', pid: dead, startedAt: '2026-10-31T00:00:00.000Z' } });
+    expectValid('pool-status-result.schema.json', { repos: [after] });
   });
 
   it('reports a pool over its cap as degraded, and shows nothing for a repo that has none', async () => {
@@ -310,7 +311,7 @@ describe('pool prune', () => {
 
     await prunePool(root, [], { all: true, execute: true });
     expect(await ready('alpha')).toEqual([]);
-    await vi.waitFor(async () => expect((await listPool(poolPaths(root, 'alpha'))).trash).toEqual([]), { timeout: 10_000 });
+    await vi.waitFor(async () => expect((await listPool(poolPaths(root, 'alpha'))).trash).toEqual([]), { timeout: externalTimeout(10_000) });
   });
 });
 
@@ -409,7 +410,7 @@ describe('the pool commands', () => {
     expect(executed.data).toMatchObject({ dryRun: false, totals: { removed: 1 } });
     expectValid('pool-prune-result.schema.json', executed.data);
     expect(await ready('alpha')).toEqual([]);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('report mistakes as errors with the usual codes and exit codes', async () => {
     expect(await cli('pool', 'set', 'nope', '--depth', '0')).toMatchObject({ code: 3, error: { code: 'CONFIG_ERROR' } });

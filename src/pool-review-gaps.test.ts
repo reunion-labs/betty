@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,6 +14,8 @@ import { readRegistry, requireRepo, scanRepos } from './registry.js';
 import { rootPaths } from './paths.js';
 import { git, run } from './shell.js';
 import { lockedWorktrees } from './worktree.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDir } from './testing/index.js';
 
 // Gaps found by the independent test review of the worktree pool. Each test
 // describes behaviour the pool should have and currently does not (see the
@@ -29,12 +30,9 @@ let root = '';
 let sources = '';
 
 beforeEach(async () => {
-  base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-pool-gaps-'));
+  base = await makeTempDir('chora-pool-gaps-');
   root = path.join(base, 'root');
   sources = path.join(base, 'sources');
-  await fs.writeFile(path.join(base, 'user.gitconfig'), '');
-  vi.stubEnv('GIT_CONFIG_GLOBAL', path.join(base, 'user.gitconfig'));
-  vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
   vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
   vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
   await initRoot(root);
@@ -108,7 +106,7 @@ describe('a fill killed while git is still checking out its entry', () => {
     expect(lockedWorktrees(mirror)).toEqual([]);
     const pool = await listPool(poolPaths(root, 'alpha'));
     expect(await fs.readdir(path.join(mirror, 'worktrees'))).toEqual(pool.worktrees);
-  }, 90_000);
+  }, externalTimeout(90_000));
 });
 
 describe('pool prune --all', () => {

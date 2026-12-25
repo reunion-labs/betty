@@ -4,7 +4,7 @@ import { validationError } from './errors.js';
 import { run } from './shell.js';
 import { ensureDir, exists, removePath, writeJson } from './fsutil.js';
 import { rootPaths } from './paths.js';
-import { readRegistry, writeRegistry } from './registry.js';
+import { updateRegistry } from './registry.js';
 import { startTask } from './task.js';
 import { cliName, displayName } from './distribution.js';
 
@@ -113,16 +113,17 @@ async function createFixtureSources(root: string): Promise<Record<string, string
 export async function createLogChainAcceptance(root: string): Promise<Record<string, unknown>> {
   const acceptanceRoot = isolatedAcceptanceRoot(root, 'log-chain-smoke');
   const sourcePaths = await createFixtureSources(acceptanceRoot);
-  const registry = await readRegistry(acceptanceRoot);
-  for (const repo of repos) {
-    registry.repos[repo] = {
-      local_path: sourcePaths[repo],
-      source_preference: 'local-first',
-      base_ref: 'main',
-      read_only: true
-    };
-  }
-  await writeRegistry(acceptanceRoot, registry);
+  await updateRegistry(acceptanceRoot, (registry) => {
+    for (const repo of repos) {
+      registry.repos[repo] = {
+        local_path: sourcePaths[repo],
+        source_preference: 'local-first',
+        base_ref: 'main',
+        read_only: true
+      };
+    }
+    return registry;
+  });
   const task = await startTask(acceptanceRoot, 'log-chain-smoke', [...repos], {
     taskType: 'investigation',
     goal: 'Investigate logid SMOKE-SSR-042 across the active repositories and identify the root cause.',

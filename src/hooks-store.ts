@@ -1,8 +1,10 @@
 import crypto from 'node:crypto';
 import type { AgentRunner } from './agent-runners.js';
 import type { AgentHookRequest, AgentHookReceipt } from './hooks-prompt.js';
+import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { cliName } from './distribution.js';
 import { blockingError, validationError } from './errors.js';
 import { ensureDir, readJson, writeJson } from './fsutil.js';
 import { rootStorage } from './paths.js';
@@ -79,6 +81,17 @@ export async function canonicalHookPath(target: string): Promise<string> {
     return path.join(await canonicalHookPath(path.dirname(target)), path.basename(target));
   }
 }
+// The store holds prompts, contexts and operation records: only its owner may enter it, which also covers everything
+// below it. Every process writes it first through a lock or an event preparation, both of which call this; a store an
+// earlier version created with the default mode is tightened then. Only the owner may change the mode, so a store
+// another user owns (a root shared between users) is left as it is rather than failing every command with EPERM.
+export async function ensureHookStore(root: string): Promise<void> {
+  const store = hookStore(root);
+  await ensureDir(root);
+  await fs.mkdir(store, { recursive: true, mode: 0o700 });
+  const stat = await fs.stat(store);
+  if (stat.mode & 0o077 && stat.uid === process.getuid?.()) await fs.chmod(store, 0o700);
+}
 export async function assertDurableHookStore(root: string, taskRoot: string): Promise<void> {
   const store = hookStore(root);
   try {
@@ -96,7 +109,10 @@ export function recordPath(root: string, id: string, kind: 'runs' | 'events' = '
 export async function saveRun(root: string, run: HookRun): Promise<void> { await writeJson(recordPath(root, run.id), run); }
 
 export async function readRun(root: string, id: string): Promise<HookRun> {
-  const run = await readJson<HookRun | null>(recordPath(root, id), null);
+  return observedRun(id, await readJson<HookRun | null>(recordPath(root, id), null));
+}
+
+function observedRun(id: string, run: HookRun | null): HookRun {
   if (!run) throw validationError('Hook run does not exist.', undefined, { runId: id });
   const active = run.status === 'queued' || run.status === 'running';
   // A stale queued record or a disappeared supervisor has an unknown outcome.
@@ -113,8 +129,16 @@ export async function listHookRuns(root: string, taskId?: string): Promise<HookR
   try { files = await fs.readdir(path.join(hookStore(root), 'runs')); }
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error; }
   const runs: HookRun[] = [];
+  // Every run is kept until it is pruned, so read each record with one synchronous
+  // call: several times faster than an awaited existence check and read per file.
+  // Writers replace records by rename, so a read never sees a partial record; one
+  // removed since the listing (by prune) is skipped, anything else fails closed.
   for (const file of files.filter((name) => name.endsWith('.json')).sort()) {
-    const run = await readRun(root, file.slice(0, -5));
+    const id = file.slice(0, -5);
+    let record: HookRun | null;
+    try { record = JSON.parse(readFileSync(recordPath(root, id), 'utf8')) as HookRun | null; }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue; throw error; }
+    const run = observedRun(id, record);
     if (!taskId || run.taskId === taskId) runs.push(run);
   }
   return runs.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
@@ -126,8 +150,17 @@ export async function assertNoLiveRepoHooks(root: string, taskId: string, repos?
   const unsafe = (await listHookRuns(root, taskId)).filter((run) => run.hook.cwd === 'repo' &&
     (!repos || repos.includes(run.repo?.name as string)) &&
     ['prepared', 'queued', 'running', 'unknown'].includes(run.status));
-  if (unsafe.length) throw blockingError('Repo-cwd Hooks may still be using this workspace.',
-    'Wait for active Hooks; inspect unknown outcomes before reclaiming the workspace.', { runIds: unsafe.map((run) => run.id) });
+  if (!unsafe.length) return;
+  const ids = (statuses: HookStatus[]) => unsafe.filter((run) => statuses.includes(run.status)).map((run) => run.id);
+  const active = ids(['queued', 'running']), stale = ids(['prepared', 'unknown']);
+  throw blockingError('Repo-cwd Hooks may still be using this workspace.', [
+    ...(active.length ? [`Wait for each run with ${active.map((id) => `\`${cliName()} hooks wait ${id} --json\``).join(', ')}.`] : []),
+    ...(stale.length ? [`Inspect ${stale.map((id) => `\`${cliName()} hooks status ${id} --json\``).join(', ')}; once no process uses the workspace, record that for each run with ${stale.map((id) => `\`${cliName()} hooks resolve ${id} --note <evidence> --execute --json\``).join(', ')}.`] : []),
+    'Then run this command again.'
+  ].join(' '), {
+    runIds: unsafe.map((run) => run.id),
+    runs: unsafe.map((run) => ({ id: run.id, hookId: run.hookId, repo: run.repo!.name, status: run.status, pid: run.pid, createdAt: run.createdAt, heartbeatAt: run.heartbeatAt }))
+  });
 }
 
 export async function claimRun(root: string, id: string): Promise<boolean> {

@@ -1,9 +1,9 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
+import { makeTempDir } from './testing/index.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const docsCheckScript = path.join(repoRoot, 'scripts', 'docs-check.mjs');
@@ -15,9 +15,9 @@ afterEach(async () => {
 });
 
 async function makeRepo(): Promise<string> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-docs-check-'));
+  const dir = await makeTempDir('agent-docs-check-');
   temporaryRepos.push(dir);
-  execFileSync('git', ['init'], { cwd: dir, stdio: 'ignore' });
+  execFileSync('git', ['init', '-b', 'main'], { cwd: dir, stdio: 'ignore' });
   return dir;
 }
 
@@ -483,6 +483,48 @@ describe('docs:check script', () => {
     });
 
     it.each(['src/remote-open.test.ts', 'src/hooks-order.test.ts', 'src/remoteness.ts', 'src/xhooks.ts'])('does not map %s to those documents', async (file) => {
+      const repo = await makeRepo();
+      await writeFile(repo, file);
+      const result = runDocsCheck(repo, ['--json']);
+      expect(JSON.parse(String(result.stdout)).matchedRules).toEqual([]);
+    });
+  });
+
+  describe('remove-repo and restore-repo mappings', () => {
+    const mappings = [
+      {
+        name: 'Remove and restore repos',
+        sources: ['src/repo-removal.ts', 'src/repo-remove.ts', 'src/repo-restore.ts', 'src/removal-common.ts', 'src/restore-points.ts', 'src/restore-materialize.ts'],
+        docs: [
+          'docs/cli-contract.md',
+          'docs/architecture.md',
+          'docs/json-schemas/remove-repo-result.schema.json',
+          'docs/json-schemas/restore-repo-result.schema.json',
+          'docs/json-schemas/restore-point.schema.json'
+        ]
+      },
+      {
+        name: 'Dirty-state classification shared by end and remove-repo',
+        sources: ['src/repo-reclaim.ts'],
+        docs: ['docs/cli-contract.md', 'docs/architecture.md', 'docs/json-schemas/end-result.schema.json', 'docs/json-schemas/remove-repo-result.schema.json']
+      }
+    ];
+    it.each(mappings.flatMap((rule) => rule.sources.map((source) => ({ ...rule, source }))))('requires $docs for $source', async ({ name, docs, source }) => {
+      const repo = await makeRepo();
+      await writeFile(repo, source);
+      const missing = runDocsCheck(repo, ['--json']);
+      expect(missing.status).toBe(1);
+      expect(JSON.parse(String(missing.stdout))).toMatchObject({
+        matchedRules: [{ name, changed: [source], expectedDocs: docs }],
+        errors: [{ type: 'missing-documentation', violations: [{ rule: name, changed: [source], missingDocs: docs }] }]
+      });
+      for (const documentation of docs) await writeFile(repo, documentation);
+      const complete = runDocsCheck(repo, ['--json']);
+      expect(complete.status, String(complete.stderr)).toBe(0);
+      expect(JSON.parse(String(complete.stdout))).toMatchObject({ ok: true, errors: [] });
+    });
+
+    it.each(['src/repo-removal.test.ts', 'src/repo-removal-clone.test.ts', 'src/restore-points.test.ts', 'src/remove-repo-cli.test.ts'])('does not map %s to those documents', async (file) => {
       const repo = await makeRepo();
       await writeFile(repo, file);
       const result = runDocsCheck(repo, ['--json']);

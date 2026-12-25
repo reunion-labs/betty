@@ -542,7 +542,7 @@
       "items": {
         "type": "string"
       },
-      "description": "Build and cache artifacts that were deleted with the checkout."
+      "description": "The plan's discarded entries, deleted with the checkout: ignored entries that match no protected pattern or sit under a dependency, cache or build-output name, and untracked entries under a dependency or cache name (an untracked file under a build-output name such as dist that Git does not ignore is kept in the snapshot instead). An ignored entry inside an untracked directory that the snapshot keeps whole is not listed."
     },
     "trashPath": {
       "type": [

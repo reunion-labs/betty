@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,6 +16,8 @@ import { readRegistry, requireRepo, scanRepos } from './registry.js';
 import { git, run } from './shell.js';
 import { doctorTask, endTask, startTask } from './task.js';
 import { lockedWorktrees } from './worktree.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDir } from './testing/index.js';
 
 // The steps of a claim and of a fill that pool-concurrency.test.ts does not kill:
 // after the move has been unlocked, and a fill that advances an entry in place.
@@ -32,12 +33,9 @@ let sources = '';
 let source = '';
 
 beforeEach(async () => {
-  base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-pool-steps-'));
+  base = await makeTempDir('chora-pool-steps-');
   root = path.join(base, 'root');
   sources = path.join(base, 'sources');
-  await fs.writeFile(path.join(base, 'user.gitconfig'), '');
-  vi.stubEnv('GIT_CONFIG_GLOBAL', path.join(base, 'user.gitconfig'));
-  vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
   vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
   vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
   await initRoot(root);
@@ -123,7 +121,7 @@ describe('a start killed after its claim unlocked the moved entry', () => {
     const resumed = await startTask(root, 'killed', ['alpha'], {}, { refreshLocal: false });
     expect(resumed).toMatchObject({ resumed: true, mainOperation: 'succeeded' });
     expect(resumed.worktreePool).toEqual([expect.objectContaining({ repo: 'alpha', outcome: 'claimed' })]);
-    expect(git(['branch', '--show-current'], checkout).stdout.trim()).toMatch(/^task\/killed\/alpha\//);
+    expect(git(['branch', '--show-current'], checkout).stdout.trim()).toMatch(/^task\/killed\/[0-9a-f]{8}$/);
     expect(await fs.readdir(path.join(taskRoot, 'quarantine'))).toHaveLength(1);
     expect((await doctorTask(taskRoot)).ok).toBe(true);
 
@@ -134,7 +132,7 @@ describe('a start killed after its claim unlocked the moved entry', () => {
     expect((await listPool(paths)).claimed).toEqual([]);
     expect(lockedWorktrees(mirror)).toEqual([]);
     expect(git(['--git-dir', mirror, 'worktree', 'list', '--porcelain']).stdout).not.toContain('prunable');
-  }, 90_000);
+  }, externalTimeout(90_000));
 
   it('after the task branch: the checkout is complete and a resume adopts it without claiming or quarantining', async () => {
     const sha = await pool(1);
@@ -162,7 +160,7 @@ describe('a start killed after its claim unlocked the moved entry', () => {
     await endTask(root, taskRoot, true, { reclaim: 'sync' });
     expect(git(['--git-dir', mirror, 'worktree', 'list', '--porcelain']).stdout.split('\n').filter((line) => line.startsWith('worktree '))).toHaveLength(1);
     expect(await fs.readdir(path.join(mirror, 'worktrees')).catch(() => [])).toEqual([]);
-  }, 90_000);
+  }, externalTimeout(90_000));
 });
 
 describe('a fill killed while it advances an entry in place', () => {
@@ -204,7 +202,7 @@ describe('a fill killed while it advances an entry in place', () => {
     expect(registered).toHaveLength(3);
     expect(lockedWorktrees(mirror)).toEqual([]);
     expect(await fs.readdir(path.join(mirror, 'worktrees'))).toHaveLength(2);
-  }, 90_000);
+  }, externalTimeout(90_000));
 });
 
 describe('a task path of several segments', () => {
@@ -234,5 +232,5 @@ describe('a task path of several segments', () => {
     expect(git(['--git-dir', mirror, 'worktree', 'list', '--porcelain']).stdout).toContain(`worktree ${await fs.realpath(repoPath)}\n`);
     expect(lockedWorktrees(mirror)).toEqual([]);
     expect((await listPool(poolPaths(root, 'alpha'))).claimed).toEqual([]);
-  }, 90_000);
+  }, externalTimeout(90_000));
 });

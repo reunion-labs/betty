@@ -1,19 +1,16 @@
 // remove-repo and restore-repo for a repository that is a standalone clone made by a checkout provider
 // (usesMirror: false, a `restore` block), driven by the fake provider of `@reunion-labs/chora/testing`.
 // The core does everything that is plain Git; the provider supplies only how its clone is created and a branch moved.
-import { readdirSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
+import { chmodSync, readdirSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { gitError, validationError } from './errors.js';
 import type { CheckoutRestore } from './plugin-api.js';
-import {
-  addBusinessRepo, fakeCheckoutProvider, git, initRoot, readManifest, removeReposFromTask, resetTestDistribution, restoreReposToTask, startTask,
-  useFakeCheckoutProvider, writeManifest, writeRegistry
-} from './testing/index.js';
+import { addBusinessRepo, fakeCheckoutProvider, git, initRoot, readManifest, removeReposFromTask, resetTestDistribution, restoreReposToTask, startTask, useFakeCheckoutProvider, writeManifest, writeRegistry, makeTempDir } from './testing/index.js';
+import { externalTimeout } from './testing/external-timeout.js';
 
 // Failure injection goes through the shell module: every Git call in the code under
 // test passes through `git`, so a test can fail or watch one chosen command.
@@ -77,13 +74,9 @@ async function makeSource(name: string): Promise<string> {
 
 beforeEach(async () => {
   useFakeCheckoutProvider();
-  base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-remove-clone-'));
+  base = await makeTempDir('chora-remove-clone-');
   root = path.join(base, 'root');
   sources = path.join(base, 'sources');
-  const gitconfig = path.join(base, 'user.gitconfig');
-  await fs.writeFile(gitconfig, '');
-  vi.stubEnv('GIT_CONFIG_GLOBAL', gitconfig);
-  vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
   vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
   vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
   await initRoot(root);
@@ -263,7 +256,7 @@ describe('removing and restoring a standalone clone', () => {
     expect(selection(fixture.repoPath)).toBe('pkg-a');
     expect(restored.doctor).toBeTruthy();
     expect(Object.keys((await readManifest(fixture.taskRoot)).repos)).toEqual(['gateway_app']);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('restores a detached HEAD of a clone', async () => {
     const fixture = await startClone('clone-detached');
@@ -275,7 +268,7 @@ describe('removing and restoring a standalone clone', () => {
     expect(branchOf(fixture.repoPath)).toBe('');
     // The task branch is a recorded local branch and comes back too.
     expect(git(['rev-parse', '--verify', fixture.taskBranch], fixture.repoPath).stdout.trim()).toBe(detached);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('keeps a pushed task branch in the bundle, so it comes back after the remote branch is deleted and its objects are gone', async () => {
     const fixture = await startClone('clone-pushed');
@@ -305,7 +298,7 @@ describe('removing and restoring a standalone clone', () => {
     await restoreReposToTask(root, fixture.taskRoot, ['gateway_app']);
     expect(head(fixture.repoPath)).toBe(pushed);
     expect(branchOf(fixture.repoPath)).toBe(fixture.taskBranch);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('writes no bundle when the clone has nothing beyond the base commit and the remote base branch', async () => {
     const fixture = await startClone('clone-no-bundle');
@@ -328,14 +321,14 @@ describe('removing and restoring a standalone clone', () => {
     await restoreReposToTask(root, fixture.taskRoot, ['gateway_app']);
     expect(branchOf(fixture.repoPath)).toBe(fixture.taskBranch);
     expect(porcelain(fixture.repoPath)).toBe('');
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('plans no bundle for a clone in which no revision can be resolved', async () => {
     const fixture = await startClone('clone-no-revisions');
     inject.fail = (args) => args[0] === 'rev-parse' && args.includes('--quiet');
     const dry = await removeReposFromTask(root, fixture.taskRoot, ['gateway_app'], { dryRun: true });
     expect((dry.plan as any).gateway_app).toMatchObject({ bundle: false, bundleCommits: 0, unpushed: [] });
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('bundles what the recorded base commit does not have when the manifest recorded none, and ignores a base commit the clone lacks', async () => {
     const fixture = await startClone('clone-base-sha');
@@ -353,7 +346,7 @@ describe('removing and restoring a standalone clone', () => {
     }
     await removeReposFromTask(root, fixture.taskRoot, ['gateway_app'], { force: true });
     expect((await pointOf(fixture.taskRoot, 'gateway_app')).bundle).toMatchObject({ commits: 1 });
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('fetches every remote branch when the fresh clone lacks recorded commits, and reports what stays missing', async () => {
     useNarrowClones();
@@ -378,7 +371,7 @@ describe('removing and restoring a standalone clone', () => {
     git(['--git-dir', remote, 'branch', 'keep', moved]);
     await restoreReposToTask(root, fixture.taskRoot, ['gateway_app']);
     expect(head(fixture.repoPath)).toBe(moved);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('reports a bundle whose prerequisite commits the remote no longer has, and applies it once they are fetchable', async () => {
     useNarrowClones();
@@ -402,7 +395,7 @@ describe('removing and restoring a standalone clone', () => {
     git(['--git-dir', remote, 'branch', 'keep', moved]);
     await restoreReposToTask(root, fixture.taskRoot, ['gateway_app']);
     expect(head(fixture.repoPath)).toBe(work);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('blocks stash entries without --force and carries them through the bundle with --force, in the same order', async () => {
     const fixture = await startClone('clone-stash');
@@ -447,7 +440,7 @@ describe('removing and restoring a standalone clone', () => {
     expect(git(['for-each-ref', 'refs/chora'], fixture.repoPath).stdout).toBe('');
     expect(git(['show', 'stash@{0}:README.md'], fixture.repoPath).stdout).toBe('# second stash\n');
     expect(git(['show', 'stash@{1}:README.md'], fixture.repoPath).stdout).toBe('# first stash\n');
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('records the sparse-checkout file and writes it back and reapplies it only when the fresh clone differs', async () => {
     const sparse = '/*\n!/ignored-dir/\n';
@@ -478,7 +471,7 @@ describe('removing and restoring a standalone clone', () => {
     scope.value = '/*\n';
     await restoreReposToTask(root, fixture.taskRoot, ['gateway_app']);
     expect(await fs.readFile(sparseFileOf(fixture.repoPath), 'utf8')).toBe(sparse);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('restores a clone that had no checkout when it was removed by provisioning it again, through the provider', async () => {
     const preflight = vi.fn();
@@ -499,7 +492,77 @@ describe('removing and restoring a standalone clone', () => {
     expect(preflight).toHaveBeenCalledWith({ command: 'restore-repo', repos: ['gateway_app'] });
     expect(branchOf(fixture.repoPath)).toBe(fixture.taskBranch);
     expect(selection(fixture.repoPath)).toBe('pkg-a');
-  }, 60_000);
+  }, externalTimeout(60_000));
+
+  it('reports the provider error of a failed provision while restoring a clone that had no checkout, after both cleanups, and restores on a retry', async () => {
+    let failing = false;
+    const provider = fakeCheckoutProvider();
+    // Clones, then fails at a later step. provisionRepos removes the clone, then restore-repo discards what it created
+    // again: the second removal finds nothing, and the provider's own error must come through unchanged.
+    useFakeCheckoutProvider({
+      provision(context) {
+        if (!failing) return provider.provision(context);
+        git(['clone', '--quiet', '--branch', context.repo.base_ref, context.repo.source.git_url as string, context.repoPath]);
+        throw validationError('Unknown fake selector.', 'Fix the selector.');
+      }
+    });
+    const fixture = await startClone('clone-never-there-fails');
+    await fs.rm(fixture.repoPath, { recursive: true });
+    await removeReposFromTask(root, fixture.taskRoot, ['gateway_app']);
+
+    failing = true;
+    const error = await caught(restoreReposToTask(root, fixture.taskRoot, ['gateway_app']));
+    expect(error).toMatchObject({ code: 'VALIDATION_ERROR', message: 'Unknown fake selector.', details: { failedRepo: 'gateway_app', restoredRepos: [] } });
+    expect(error.hint).toMatch(/^Fix the selector\. /);
+    expect(existsSync(fixture.repoPath)).toBe(false);
+    expect(await fs.readdir(path.join(fixture.taskRoot, 'quarantine'))).toEqual([]);
+    expect((await readManifest(fixture.taskRoot)).repos).not.toHaveProperty('gateway_app');
+    expect(await pointOf(fixture.taskRoot, 'gateway_app')).toMatchObject({ state: 'removed', checkout: { present: false } });
+
+    failing = false;
+    await restoreReposToTask(root, fixture.taskRoot, ['gateway_app']);
+    expect(branchOf(fixture.repoPath)).toBe(fixture.taskBranch);
+    expect(selection(fixture.repoPath)).toBe('pkg-a');
+  }, externalTimeout(60_000));
+
+  it('reports the provider error, rolls the manifest back and keeps the point restoring when neither removal of the failed clone can run, and a re-run finishes the restore', async () => {
+    let failing = false;
+    let reposDir = '';
+    const provider = fakeCheckoutProvider();
+    // The clone's parent loses write permission, so provisionRepos cannot remove the clone and neither can restore-repo's own discard.
+    useFakeCheckoutProvider({
+      provision(context) {
+        if (!failing) return provider.provision(context);
+        git(['clone', '--quiet', '--branch', context.repo.base_ref, context.repo.source.git_url as string, context.repoPath]);
+        reposDir = path.dirname(context.repoPath);
+        chmodSync(reposDir, 0o555);
+        throw validationError('Unknown fake selector.', 'Fix the selector.');
+      }
+    });
+    const fixture = await startClone('clone-never-there-stuck');
+    await fs.rm(fixture.repoPath, { recursive: true });
+    await removeReposFromTask(root, fixture.taskRoot, ['gateway_app']);
+
+    failing = true;
+    let error: any;
+    try {
+      error = await caught(restoreReposToTask(root, fixture.taskRoot, ['gateway_app']));
+    } finally {
+      chmodSync(reposDir, 0o755);
+    }
+    expect(error).toMatchObject({ code: 'VALIDATION_ERROR', message: 'Unknown fake selector.', details: { failedRepo: 'gateway_app', restoredRepos: [] } });
+    expect(error.details.cleanupErrors).toEqual([{ step: 'remove-checkout', error: expect.stringContaining('EACCES') }]);
+    // What neither removal could take stays, so the point stays `restoring` for a re-run; the manifest entry is rolled back.
+    expect(existsSync(fixture.repoPath)).toBe(true);
+    expect((await readManifest(fixture.taskRoot)).repos).not.toHaveProperty('gateway_app');
+    expect(await pointOf(fixture.taskRoot, 'gateway_app')).toMatchObject({ state: 'restoring', checkout: { present: false } });
+
+    // Re-running resumes once the cause is fixed: the leftover clone is quarantined, never deleted, and the repo is provisioned afresh.
+    failing = false;
+    await expect(restoreReposToTask(root, fixture.taskRoot, ['gateway_app'])).resolves.toMatchObject({ restoredRepos: ['gateway_app'] });
+    expect(await pointOf(fixture.taskRoot, 'gateway_app')).toMatchObject({ state: 'restored' });
+    expect((await readManifest(fixture.taskRoot)).repos).toHaveProperty('gateway_app');
+  }, externalTimeout(60_000));
 
   it('tells how to remove a leftover clone from an interrupted restore that differs from the point', async () => {
     const fixture = await startClone('clone-interrupted');
@@ -517,7 +580,7 @@ describe('removing and restoring a standalone clone', () => {
     expect(error.hint).toContain(`rm -rf ${fixture.repoPath}`);
     expect(error.hint).not.toContain('worktree remove');
     expect(existsSync(path.join(fixture.repoPath, 'manual.txt'))).toBe(true);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('keeps a leftover clone from an interrupted restore that matches the point, and never deletes it', async () => {
     const fixture = await startClone('clone-interrupted-match');
@@ -534,7 +597,7 @@ describe('removing and restoring a standalone clone', () => {
     expect((result.restorePoints as any).gateway_app).toMatchObject({ state: 'restored', recovered: true });
     expect(Object.keys((await readManifest(fixture.taskRoot)).repos)).toEqual(['gateway_app']);
     expect(branchOf(fixture.repoPath)).toBe(fixture.taskBranch);
-  }, 60_000);
+  }, externalTimeout(60_000));
 });
 
 const later = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 25));
@@ -566,7 +629,7 @@ describe('a provider whose restore steps are asynchronous', () => {
     expect(order).toEqual(['clone', 'checkoutBranch']);
     expect(head(fixture.repoPath)).toBe(onTask);
     expect(branchOf(fixture.repoPath)).toBe(fixture.taskBranch);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   const failures: [string, () => Promise<never> | never][] = [
     ['rejected', () => Promise.reject(new Error('boom'))],
@@ -586,7 +649,7 @@ describe('a provider whose restore steps are asynchronous', () => {
     expect(await pointOf(fixture.taskRoot, 'gateway_app')).toMatchObject({ state: 'removed' });
     useFakeCheckoutProvider();
     expect((await restoreReposToTask(root, fixture.taskRoot, ['gateway_app'])).restoredRepos).toEqual(['gateway_app']);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('rolls back the clone that already exists when checkoutBranch rejects after the directory arrived', async () => {
     const standard = fakeCheckoutProvider().restore as CheckoutRestore;
@@ -606,7 +669,7 @@ describe('a provider whose restore steps are asynchronous', () => {
     expect(existsSync(fixture.repoPath)).toBe(false);
     useFakeCheckoutProvider();
     expect((await restoreReposToTask(root, fixture.taskRoot, ['gateway_app'])).restoredRepos).toEqual(['gateway_app']);
-  }, 60_000);
+  }, externalTimeout(60_000));
 });
 
 describe('the provider is asked before a restore, and only for a real run', () => {
@@ -633,7 +696,7 @@ describe('the provider is asked before a restore, and only for a real run', () =
     preflight.mockClear();
     await restoreReposToTask(root, fixture.taskRoot, ['repo-a']);
     expect(preflight).not.toHaveBeenCalled();
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('stops a restore whose preflight fails before anything changes, and restores once the cause is gone', async () => {
     let failing = false;
@@ -659,7 +722,7 @@ describe('the provider is asked before a restore, and only for a real run', () =
 
     failing = false;
     expect((await restoreReposToTask(root, fixture.taskRoot, ['gateway_app'])).restoredRepos).toEqual(['gateway_app']);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('wraps what the provider throws while it clones, plans or checks out a branch into UNEXPECTED_ERROR naming the plugin', async () => {
     const standard = fakeCheckoutProvider().restore as CheckoutRestore;
@@ -697,5 +760,5 @@ describe('the provider is asked before a restore, and only for a real run', () =
     }
     broken = null;
     expect((await restoreReposToTask(root, fixture.taskRoot, ['gateway_app'])).restoredRepos).toEqual(['gateway_app']);
-  }, 60_000);
+  }, externalTimeout(60_000));
 });

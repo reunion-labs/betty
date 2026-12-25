@@ -1,9 +1,8 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { resetDistribution } from './distribution.js';
-import { fakeCheckoutProvider, fakePlugin, useDistribution } from './testing/index.js';
+import { fakeCheckoutProvider, fakePlugin, useDistribution, makeTempDir } from './testing/index.js';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { readHookConfig, readRepoHookConfigs, planHooks, type HookEvent } from './hooks-config.js';
 import { dispatchHookEvent, prepareHookEvent, retryHook, successfulHookResult } from './hooks.js';
@@ -12,12 +11,13 @@ import { runCli } from './index.js';
 import { selectedHookDirectories } from './hooks-selection.js';
 import { writeRegistry } from './registry.js';
 import type { Manifest } from './types.js';
+import { externalTimeout } from './testing/external-timeout.js';
 
 let base: string, root: string, taskRoot: string, repoRoot: string, configHome: string, log: string, manifest: Manifest;
 let projects: Array<{ packageName: string; projectFolder: string }>;
 beforeEach(async () => {
   useDistribution({ plugins: [fakePlugin('fake', { checkoutProviders: [fakeCheckoutProvider()] })] });
-  base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-monorepo-hooks-'));
+  base = await makeTempDir('chora-monorepo-hooks-');
   root = path.join(base, 'root'); taskRoot = path.join(root, 'tasks/fixture'); repoRoot = path.join(taskRoot, 'repos/one');
   configHome = path.join(base, 'config'); log = path.join(base, 'executions.jsonl');
   await fs.mkdir(repoRoot, { recursive: true }); await fs.mkdir(configHome);
@@ -200,7 +200,7 @@ it('does not wait for an async sibling before dispatching the next sibling', asy
   try {
     const summary = await dispatchHookEvent(root, event, successfulHookResult);
     expect(summary.runs[1].status).toBe('succeeded'); expect((await records()).map((row) => row.label)).toEqual(['second']);
-  } finally { await fs.writeFile(gate, 'finish'); await waitForHook(root, event.runIds[0], 5); }
+  } finally { await fs.writeFile(gate, 'finish'); await waitForHook(root, event.runIds[0], externalTimeout(5)); }
   expect((await records()).map((row) => row.label)).toEqual(['second', 'first']);
 });
 
@@ -238,7 +238,7 @@ it('dispatches selected descendants without waiting for an async parent project'
     expect(summary.runs[1].status).toBe('succeeded');
     expect((await records()).map((row) => row.label)).toEqual(['child']);
     for (const id of event.runIds) expect(await readRun(root, id)).not.toHaveProperty('ancestorRunIds');
-  } finally { await fs.writeFile(gate, 'release'); await waitForHook(root, event.runIds[0], 5); }
+  } finally { await fs.writeFile(gate, 'release'); await waitForHook(root, event.runIds[0], externalTimeout(5)); }
   expect((await records()).map((row) => row.label)).toEqual(['child', 'parent']);
 });
 

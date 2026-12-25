@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -92,11 +93,42 @@ export function rootPaths(root: string) {
   };
 }
 
+// What git refuses at the ends of a branch component (see taskBranch): a leading '.' or '-', a trailing '.' or '.lock'.
+// Removing a trailing one can expose another, and a '-' it exposes goes too. The first character left is never '.' or
+// '-', and nothing removed at the end can reach it, so a slug is empty here only when nothing but '.' and '-' was left.
+function trimBranchEnds(slug: string): string {
+  let trimmed = slug.replace(/^[.-]+/, '');
+  while (/\.(lock)?$/.test(trimmed)) trimmed = trimmed.replace(/\.(lock)?$/, '').replace(/-+$/, '');
+  return trimmed;
+}
+
+/**
+ * The slug of a task name: lower-case ASCII letters, digits, '.', '_' and '-', at most 80 characters, and always
+ * accepted by taskBranch's component check (two dots in a row, as in 'a..b', are kept so that a task without repos under such a
+ * name still resolves; taskBranch refuses them, because Git does). A name with
+ * nothing of that left is `task-` and the first 8 hex digits of the SHA-256 of the name (trimmed, lower-cased, NFC), so
+ * two such names do not share a task, the same name resumes the same one and case does not matter, as for an ASCII
+ * name; a name of ASCII punctuation alone stays the bare `task`.
+ */
 export function slugify(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 80) || 'task';
+  const name = value.trim().toLowerCase();
+  const slug = keptSlug(name);
+  if (slug) return slug;
+  const hashed = name.normalize('NFC');
+  return /[^\x00-\x7f]/.test(hashed) ? `task-${crypto.createHash('sha256').update(hashed).digest('hex').slice(0, 8)}` : 'task';
+}
+
+// What the slug keeps of a trimmed, lower-cased name; empty when nothing of it is left.
+function keptSlug(name: string): string {
+  return trimBranchEnds(name.replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80));
+}
+
+/**
+ * Whether the slug of this name is the hash of the whole name (see slugify): then no other name has the slug, apart
+ * from case, surrounding white space and Unicode composition (and a collision of the 32 bits of the hash that the slug
+ * keeps), so a task found under it was created under this name.
+ */
+export function slugIsNameHash(value: string): boolean {
+  const name = value.trim().toLowerCase();
+  return !keptSlug(name) && /[^\x00-\x7f]/.test(name.normalize('NFC'));
 }

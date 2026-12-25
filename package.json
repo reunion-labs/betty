@@ -22,6 +22,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./launch": {
+      "types": "./dist/launch-api.d.ts",
+      "default": "./dist/launch-api.js"
+    },
     "./plugin": {
       "types": "./dist/plugin-api.d.ts",
       "default": "./dist/plugin-api.js"
@@ -53,7 +57,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "validate": "pnpm typecheck && pnpm docs:check && pnpm skill:check && pnpm changelog:check && pnpm test && pnpm test:coverage && pnpm build",
+    "validate": "pnpm typecheck && pnpm docs:check && pnpm skill:check && pnpm changelog:check && pnpm test:coverage && pnpm build",
     "dev": "tsx src/index.ts"
   },
   "dependencies": {

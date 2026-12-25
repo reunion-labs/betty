@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { checkoutType, findCheckoutProvider, checkoutProviders } from './checkout-providers.js';
 import { ensureDir } from './fsutil.js';
@@ -20,6 +21,9 @@ function nonCodeAnd(): string {
   const names = nonCodeArtifacts();
   return names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
+
+const INFRASTRUCTURE_RULE =
+  '- Do not edit `cache`, `archive`, `quarantine`, or other infrastructure paths unless the task explicitly says so: other tasks share the mirrors under `cache`, and `archive` and `quarantine` hold what the CLI set aside, which can be the only copy of work.';
 
 // Default Constraints line of context/current-task.md. renderTaskFiles keeps it in
 // step with whether the manifest lists repositories (see syncDefaultConstraint).
@@ -70,6 +74,47 @@ async function writeIfMissing(filePath: string, content: string): Promise<void> 
   }
 }
 
+// Errors of the staged copy that writing the file in place does not have: the staging directory or the file's own
+// directory cannot be written, or the file is on another file system (a symlinked directory).
+const WRITE_IN_PLACE_CODES = new Set(['EACCES', 'EPERM', 'EXDEV']);
+
+// Replaces a task file in one step, so a reader never sees a truncated file and a failed write leaves the old one. The
+// copy is always staged under context/, so a crash can leave a temporary file only there, never as an unmanaged
+// task-root entry for `end`. Only the file itself is checked for a symlink: a task root under a symlinked directory (a
+// symlinked home directory, macOS /var) is common and changes nothing. A symlink is followed and its target replaced,
+// the file's mode is kept and a read-only file is refused. Where a replace would not do what writing in place did, the
+// file is written in place as before: a dangling symlink (writing creates the file it names), a file with another hard
+// link (both names keep seeing one file), and a copy that cannot be written or renamed onto it (WRITE_IN_PLACE_CODES).
+export async function replaceTaskFile(taskRoot: string, filePath: string, content: string): Promise<void> {
+  const link = await fs.lstat(filePath).then((stat) => stat.isSymbolicLink(), () => false);
+  const target = link ? await fs.realpath(filePath).catch(() => undefined) : filePath;
+  const stat = target === undefined ? undefined : await fs.stat(target).catch(() => undefined);
+  if (target === undefined || (stat !== undefined && stat.nlink > 1)) {
+    await fs.writeFile(filePath, content);
+    return;
+  }
+  if (stat !== undefined) {
+    // A read-only file stays unwritten, as it was when the file was written in place.
+    await fs.access(target, fs.constants.W_OK);
+  }
+  const stageDir = path.join(taskRoot, 'context');
+  const staged = path.join(stageDir, `.${path.basename(filePath)}.tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`);
+  try {
+    await ensureDir(stageDir);
+    await fs.writeFile(staged, content);
+    if (stat !== undefined) {
+      await fs.chmod(staged, stat.mode & 0o7777);
+    }
+    await fs.rename(staged, target);
+  } catch (error) {
+    await fs.rm(staged, { force: true }).catch(() => undefined);
+    if (!WRITE_IN_PLACE_CODES.has(String((error as NodeJS.ErrnoException).code))) {
+      throw error;
+    }
+    await fs.writeFile(target, content);
+  }
+}
+
 export function workspaceDisplayName(manifest: Manifest): string {
   return manifest.task.workspace_name || manifest.task.slug;
 }
@@ -96,7 +141,7 @@ export function workspaceFileName(manifest: Manifest): string {
   // and chat-history URIs, so it must stay ASCII. A display name that sanitizes to
   // non-ASCII (e.g. CJK) falls back to the schema-validated, already-ASCII slug.
   const base = fromName && isAsciiBase(fromName) ? fromName : sanitizeWorkspaceBase(manifest.task.slug);
-  /* c8 ignore next 5 -- task.slug is validated upstream (taskBranch [A-Za-z0-9._-], non-empty, no leading '-'/'.', no trailing '.'/'.lock'); sanitizeWorkspaceBase on such input is a no-op so this guard only fires if the slug schema drifts. */
+  // A slug that the manifest schema accepts (any non-empty string) can still sanitize to nothing, such as "..." or "-" in a hand-edited manifest; `ls` reports that as a CONFIG_ERROR of the manifest (task-query.ts).
   if (!base) {
     throw new Error(
       `workspaceFileName: empty base (slug=${JSON.stringify(manifest.task.slug)}, workspace_name=${JSON.stringify(manifest.task.workspace_name)})`
@@ -121,17 +166,28 @@ function buildTaskFileContents(taskRoot: string, manifest: Manifest, seed: Conte
   const noRepos = Object.keys(manifest.repos).length === 0;
   const hasSource = Object.values(manifest.repos).some((repo) => isSourceRepo(repo));
   const cursorOnlyLine = hasSource ? `\n${cursorOnlyNotice()}\n` : '';
-  const repoPathRule = hasSource
-    ? 'Business code lives in the repository paths listed in Active Repositories.'
-    : 'Business code lives only in the repository paths listed in Active Repositories.';
-  const repoCommandRule = hasSource
-    ? 'Run repo commands with explicit cwd inside the repository paths listed in Active Repositories.'
-    : 'Run repo commands with explicit cwd using the paths listed in Active Repositories.';
-  const repoOriginRule = hasSource
-    ? 'Task-local full checkout repos have Git `origin` pointed at the remote (`git_url`).'
-    : 'Each task-local repo has Git `origin` pointed at the remote (`git_url`) when available, so commands from its Active Repositories path target the configured source; a local source can also accelerate materialization.';
-  const fullCheckoutRule =
-    'Full checkout repos are materialized by `runtime.materialization.type`: worktree is the default, and dangerously-cursor-source uses the registered source path.';
+  const hasTaskLocal = Object.values(manifest.repos).some((repo) => !isSourceRepo(repo));
+  // One rule says where work happens; the origin rule applies only to task-local checkouts, and the materialization
+  // rule only explains a dangerously-cursor-source repo, whose Path is the source checkout itself. A task-local
+  // repo's Path is relative, and the only absolute paths under it are Source and Local Path, the user's own checkout
+  // outside the task, so the rule says which one is meant.
+  const taskLocalPath = !hasTaskLocal
+    ? ''
+    : hasSource
+      ? " A task-local repo's `Path` is relative to Task Root; its `Source` and `Local Path` name the registered source it was created from, which lies outside this task: do not edit, build, or commit there."
+      : ' `Path` is relative to Task Root; `Source` and `Local Path` name the registered source the checkout was created from, which lies outside this task: do not edit, build, or commit there.';
+  const repoPathRule = `- Edit business code and run repo commands, with an explicit cwd, only in each repository's \`Path\` under Active Repositories.${taskLocalPath}\n`;
+  const readOnlyRule = Object.values(manifest.repos).some((repo) => repo.read_only)
+    ? '- A repository marked `Read Only: true` was registered read-only: read it, but do not edit, commit, or push in it.\n'
+    : '';
+  const repoOriginRule = !hasTaskLocal
+    ? ''
+    : hasSource
+      ? '- Task-local full checkout repos have Git `origin` pointed at the remote (`git_url`).\n'
+      : '- Each task-local repo has Git `origin` pointed at the remote (`git_url`) when available, so commands from its `Path` target the configured source.\n';
+  const fullCheckoutRule = hasSource
+    ? '- Full checkout repos are materialized by `runtime.materialization.type`: worktree is the default, and dangerously-cursor-source uses the registered source path.\n'
+    : '';
 
   const parentId = manifest.task.parent_id;
   const repos = Object.entries(manifest.repos)
@@ -148,7 +204,7 @@ function buildTaskFileContents(taskRoot: string, manifest: Manifest, seed: Conte
     (repo) => checkoutType(repo) === 'full' && materializationType(repo) === 'worktree'
   );
   const worktreeRule = hasWorktree
-    ? '- Worktree materialized repos use the task mirror as their Git common-dir. Keep normal business work inside the paths listed in Active Repositories and do not prune or rebuild that mirror while the task is active.\n'
+    ? '- Worktree materialized repos use the task mirror as their Git common-dir: do not prune or rebuild that mirror while the task is active, because the checkout cannot work without it.\n'
     : '';
 
   const personalPrompt = normalizePersonalPrompt(manifest.task.personal_prompt ?? '');
@@ -178,9 +234,8 @@ function buildTaskFileContents(taskRoot: string, manifest: Manifest, seed: Conte
 2. Treat \`context/current-task.md\` as the current state of the task and keep it current as described in Record Keeping.
 3. If a missing fact can be discovered from the repos, explore first.
 4. Ask the user only for product intent, acceptance criteria, destructive actions, or other high-impact missing decisions.
-5. Keep business commands inside the repository paths listed in Active Repositories.
-6. Before changing a repository, read its own \`AGENTS.md\` or contributor guide and follow its workflow.
-7. Read files that an integration keeps under \`context/<integration>/\`, such as a dispatch handoff; \`context/current-task.md\` remains the source of current facts.`;
+5. Before changing a repository, read its own \`AGENTS.md\` or contributor guide and follow its workflow.
+6. Read files that an integration keeps under \`context/<integration>/\`, such as a dispatch handoff; \`context/current-task.md\` remains the source of current facts.`;
   const activeRepositories = noRepos
     ? `None.
 
@@ -191,14 +246,10 @@ This is a repository-free workspace for ${nonCodeWork()}. Keep drafts and resear
 - This workspace has no business repositories. Keep ${nonCodeAnd()} drafts, research notes, and configuration under the task root or \`context/\`.
 - Do not run install, build, test, lint, commit, or push commands against imagined repositories; there is no repository in this workspace to receive them.
 - If code changes become necessary, add the first repository with \`${cliName()} add-repo ${taskDirName} --repo <name>\` (or a business selection), then keep code work inside the paths it lists under Active Repositories.
-- Do not edit \`cache\`, \`archive\`, \`quarantine\`, or other infrastructure paths unless the task explicitly says so.`
+${INFRASTRUCTURE_RULE}`
     : `- Treat \`context/manifest.yaml\` as the source of truth for repo paths, sources, base refs, and branches.
-- ${repoPathRule}
-- Do not run install, build, test, lint, commit, or push from the task root.
-- ${repoCommandRule}
-- ${repoOriginRule}
-${providerRules}${worktreeRule}- ${fullCheckoutRule}
-- Do not edit \`cache\`, \`archive\`, \`quarantine\`, or other infrastructure paths unless the task explicitly says so.`;
+${repoPathRule}- Do not run install, build, test, lint, commit, or push from the task root: it is not a repository, so those commands reach no repository or an enclosing one.
+${repoOriginRule}${providerRules}${worktreeRule}${readOnlyRule}${fullCheckoutRule}${INFRASTRUCTURE_RULE}`;
 
   const agentsMd = `# ${displayName()} Guide
 
@@ -239,7 +290,7 @@ These rules fix where records go and what shape they take, not how you work.
 ## Tooling
 
 - Use \`${cliName()} status ${path.basename(taskRoot)} --json\` to inspect repo state.
-- Use \`${cliName()} doctor ${path.basename(taskRoot)} --json\` to verify workspace health.
+- Use \`${cliName()} doctor ${path.basename(taskRoot)} --json\` to verify workspace health. It exits 1 whenever \`ok\` is false, uncommitted changes included, with the result in \`error.details\`; \`operational: true\` there means the workspace is usable, and the error's hint says whether a repair applies.
 - Use \`${cliName()} hooks status --task-id ${manifest.task.id} --json\` to inspect lifecycle Hook runs (dependency readiness is unverified).
 - Use \`${cliName()} end ${path.basename(taskRoot)} --dry-run --json\` before teardown.
 - From the Cursor Remote-SSH integrated terminal on this host, open the full multi-repo workspace in the connected Cursor with \`${cliName()} open ${path.basename(taskRoot)} --ide cursor --json\`; the CLI verifies the session IPC channel and resolves the canonical workspace path, so do not hand-roll pgrep or rely on a PATH \`cursor\`.
@@ -351,14 +402,14 @@ export function taskSurfaceContents(taskRoot: string, manifest: Manifest): Recor
 // default Constraints line is swapped when repositories appear or disappear
 // (remove-repo of the last repository, restore-repo or add-repo into a
 // repository-free workspace). A line a user changed is never touched.
-async function syncDefaultConstraint(filePath: string, noRepos: boolean): Promise<void> {
+async function syncDefaultConstraint(taskRoot: string, filePath: string, noRepos: boolean): Promise<void> {
   const from = noRepos ? DEFAULT_CONSTRAINT_WITH_REPOS : defaultConstraintWithoutRepos();
   const to = noRepos ? defaultConstraintWithoutRepos() : DEFAULT_CONSTRAINT_WITH_REPOS;
   const lines = (await fs.readFile(filePath, 'utf8')).split('\n');
   if (lines.filter((line) => line === from).length !== 1) {
     return;
   }
-  await fs.writeFile(filePath, lines.map((line) => (line === from ? to : line)).join('\n'));
+  await replaceTaskFile(taskRoot, filePath, lines.map((line) => (line === from ? to : line)).join('\n'));
 }
 
 export async function renderTaskFiles(taskRoot: string, manifest: Manifest, seed: ContextSeed): Promise<void> {
@@ -367,11 +418,11 @@ export async function renderTaskFiles(taskRoot: string, manifest: Manifest, seed
   await ensureDir(path.join(taskRoot, '.cursor', 'rules'));
   const contents = buildTaskFileContents(taskRoot, manifest, seed);
   for (const [file, content] of Object.entries(contents.surfaces)) {
-    await fs.writeFile(path.join(taskRoot, file), content);
+    await replaceTaskFile(taskRoot, path.join(taskRoot, file), content);
   }
   const currentTaskPath = path.join(taskRoot, 'context', 'current-task.md');
   await writeIfMissing(currentTaskPath, contents.currentTask);
-  await syncDefaultConstraint(currentTaskPath, Object.keys(manifest.repos).length === 0);
+  await syncDefaultConstraint(taskRoot, currentTaskPath, Object.keys(manifest.repos).length === 0);
   await writeIfMissing(
     path.join(taskRoot, 'context', 'notes', 'validation.md'),
     '# Validation\n\n| Date | Check | How | Result | Evidence |\n| --- | --- | --- | --- | --- |\n'
@@ -417,7 +468,7 @@ export async function recordStartFailure(
       '',
       ''
     ].join('\n');
-    await fs.writeFile(filePath, `${content.slice(0, insertAt)}${note}${content.slice(insertAt)}`);
+    await replaceTaskFile(taskRoot, filePath, `${content.slice(0, insertAt)}${note}${content.slice(insertAt)}`);
     return true;
   } catch {
     return false;
@@ -432,7 +483,7 @@ export async function clearStartFailure(taskRoot: string): Promise<boolean> {
     if (!block.test(content)) {
       return false;
     }
-    await fs.writeFile(filePath, content.replace(startFailureBlock(), ''));
+    await replaceTaskFile(taskRoot, filePath, content.replace(startFailureBlock(), ''));
     return true;
   } catch {
     return false;

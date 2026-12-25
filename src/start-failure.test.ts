@@ -1,6 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +12,8 @@ import { rootPaths } from './paths.js';
 import { scanRepos } from './registry.js';
 import { git } from './shell.js';
 import { startTask } from './task.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDir } from './testing/index.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const schemaDir = path.join(repoRoot, 'docs', 'json-schemas');
@@ -47,8 +48,8 @@ async function makeSourceRepo(parent: string, name: string): Promise<string> {
 }
 
 async function makeRoot(): Promise<{ root: string; source: string }> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-start-failure-root-'));
-  const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-start-failure-src-'));
+  const root = await makeTempDir('chora-start-failure-root-');
+  const sources = await makeTempDir('chora-start-failure-src-');
   await initRoot(root);
   const source = await makeSourceRepo(sources, 'repo-a');
   await scanRepos(root, sources, true);
@@ -152,11 +153,11 @@ describe('failed start of a new task', () => {
     expect(cleared).toBe(failed.replace(/<!-- chora:start-failure -->[\s\S]*?<!-- \/chora:start-failure -->\n\n/, ''));
     expect(cleared).toContain('## Current State\n\n<!-- Rewrite in place as work moves');
     expect(await taskDirs(root)).toEqual([path.basename(taskRoot)]);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('reports the kept taskRoot from the CLI and logs the failed and resumed start into that task', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-start-failure-cli-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-start-failure-cli-src-'));
+    const root = await makeTempDir('chora-start-failure-cli-root-');
+    const sources = await makeTempDir('chora-start-failure-cli-src-');
     const source = await makeSourceRepo(sources, 'repo-a');
     expect((await runCli(['--root', root, '--json', 'init'])).exitCode).toBe(0);
     expect((await runCli(['--root', root, '--json', 'repo', 'scan', sources, '--write'])).exitCode).toBe(0);
@@ -193,14 +194,22 @@ describe('failed start of a new task', () => {
         command: 'start',
         ok: false,
         error: { code: 'GIT_CACHE_ERROR', message: envelope.error.message },
-        dir: expect.stringMatching(/^chora-start-\d+$/)
+        dir: expect.stringMatching(/^chora-start-\d+$/),
+        durationMs: expect.any(Number)
       }
     ]);
     expectSchemaValid('run-index-entry.schema.json', 'failed start run index line', failedLines[0]);
     const failedLog = JSON.parse(
       await fs.readFile(path.join(taskRoot, 'context', 'runs', failedLines[0].dir as string, 'command-result.json'), 'utf8')
     );
-    expect(failedLog).toEqual({ ...envelope, loggedAt: failedLines[0].loggedAt, logDir: path.join(taskRoot, 'context', 'runs', failedLines[0].dir as string) });
+    expect(failedLog).toEqual({
+      ...envelope,
+      loggedAt: failedLines[0].loggedAt,
+      logDir: path.join(taskRoot, 'context', 'runs', failedLines[0].dir as string),
+      startedAt: expect.any(String),
+      durationMs: failedLines[0].durationMs,
+      version: expect.any(String)
+    });
 
     git(['branch', 'feature/later'], source);
     const resumed = await runCli(startArgs);
@@ -215,7 +224,7 @@ describe('failed start of a new task', () => {
     for (const line of lines) {
       expectSchemaValid('run-index-entry.schema.json', `start run index line ${String(line.dir)}`, line);
     }
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('reports failures raised before the task files are rendered without keeping, annotating, or logging a task', async () => {
     const { root } = await makeRoot();
@@ -280,7 +289,7 @@ describe('failed start after rendering, with injected failures', () => {
     const { startTask: startWithThrowingDoctor } = await importTaskWithDoctorFailure(() => new Error('doctor crashed'));
     const second = await caught(startWithThrowingDoctor(root, 'error-failure', ['repo-a'], {}, startOptions));
     expect(second).toMatchObject({ code: 'UNEXPECTED_ERROR', message: 'doctor crashed', details: { taskRoot: expect.stringContaining('task-error-failure-') } });
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('adds taskRoot to an CliError without one while keeping its code, hint, exit code, and details', async () => {
     const { root } = await makeRoot();
@@ -294,7 +303,7 @@ describe('failed start after rendering, with injected failures', () => {
     expect(error.details).toEqual({ repo: 'repo-a', taskRoot, ...failureDetails });
     const note = (await fs.readFile(path.join(taskRoot, 'context', 'current-task.md'), 'utf8')).match(NOTE_PATTERN);
     expect(note?.slice(2)).toEqual(['GIT_CACHE_ERROR', 'mirror broke']);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('keeps the taskRoot that an CliError already names', async () => {
     const { root } = await makeRoot();
@@ -308,7 +317,7 @@ describe('failed start after rendering, with injected failures', () => {
     const [taskName] = await taskDirs(root);
     const note = (await fs.readFile(path.join(rootPaths(root).tasks, taskName, 'context', 'current-task.md'), 'utf8')).match(NOTE_PATTERN);
     expect(note?.slice(2)).toEqual(['VALIDATION_ERROR', 'doctor refused']);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('removes a new source-backed task and reports the failure without a taskRoot', async () => {
     const { root, source } = await makeRoot();
@@ -320,7 +329,7 @@ describe('failed start after rendering, with injected failures', () => {
     expect(error.details).toEqual(failureDetails);
     expect(await taskDirs(root)).toEqual([]);
     await expect(fs.access(path.join(source, 'README.md'))).resolves.toBeUndefined();
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('leaves no task directory or run log behind when a new source-backed start fails through the CLI --json', async () => {
     const sourceStart = ['--deps', 'off', '--no-refresh-local', '--repo-backend', 'dangerously-cursor-source'];
@@ -377,5 +386,5 @@ describe('failed start after rendering, with injected failures', () => {
     await expect(fs.access(taskRoot)).rejects.toMatchObject({ code: 'ENOENT' });
     expect(await taskDirs(refused.root)).toEqual([]);
     await expect(fs.access(path.join(refused.source, 'README.md'))).resolves.toBeUndefined();
-  }, 60_000);
+  }, externalTimeout(60_000));
 });

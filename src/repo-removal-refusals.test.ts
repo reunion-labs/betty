@@ -2,16 +2,12 @@
 // a provider without a `restore` block, a checkout type no loaded plugin provides and the deprecated source backend.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CheckoutProvider, CheckoutRestore } from './plugin-api.js';
-import {
-  addBusinessRepo, fakeCheckoutProvider, fakePlugin, git, initRoot, makeSourceRepo, readManifest, removeReposFromTask, resetTestDistribution,
-  restoreReposToTask, runCli, startTask, useDistribution, useFakeCheckoutProvider, writeRegistry
-} from './testing/index.js';
+import { addBusinessRepo, fakeCheckoutProvider, fakePlugin, git, initRoot, makeSourceRepo, readManifest, removeReposFromTask, resetTestDistribution, restoreReposToTask, runCli, startTask, useDistribution, useFakeCheckoutProvider, writeRegistry, makeTempDir } from './testing/index.js';
 
 const schemaDir = path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), 'docs', 'json-schemas');
 const ajv = new Ajv2020({ allErrors: true, strict: false });
@@ -38,12 +34,8 @@ let base = '';
 let root = '';
 
 beforeEach(async () => {
-  base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-remove-refusals-'));
+  base = await makeTempDir('chora-remove-refusals-');
   root = path.join(base, 'root');
-  const gitconfig = path.join(base, 'user.gitconfig');
-  await fs.writeFile(gitconfig, '');
-  vi.stubEnv('GIT_CONFIG_GLOBAL', gitconfig);
-  vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
   vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
   vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
   await initRoot(root);

@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { configError } from './errors.js';
 import { exists } from './fsutil.js';
-import { readManifest } from './manifest.js';
+import { readManifest, readManifestIf } from './manifest.js';
 import { rootPaths } from './paths.js';
 import { isTerminatingName } from './reclaim.js';
 
@@ -37,8 +37,11 @@ async function findActiveTaskRoot(root: string, selector: string): Promise<strin
   // Collect matches keyed by canonical task root so id and slug hits for the same
   // physical task collapse to one, while distinct tasks stay distinct.
   const matchesByCanonical = new Map<string, string>();
-  let exactDir: string | null = null;
-  for (const entry of await fs.readdir(tasksDir, { withFileTypes: true })) {
+  // An exact directory name is the most specific, filesystem-unique selector, so
+  // that entry is looked at first and wins before any manifest is read.
+  const entries = await fs.readdir(tasksDir, { withFileTypes: true });
+  const exactFirst = [...entries.filter((entry) => entry.name === trimmed), ...entries.filter((entry) => entry.name !== trimmed)];
+  for (const entry of exactFirst) {
     if (isTerminatingName(entry.name)) {
       continue;
     }
@@ -52,12 +55,13 @@ async function findActiveTaskRoot(root: string, selector: string): Promise<strin
     if (!(await exists(path.join(taskRoot, 'context', 'manifest.yaml')))) {
       continue;
     }
+    // Its own manifest is read (and fails when malformed) by the caller.
     if (entry.name === trimmed) {
-      exactDir = taskRoot;
+      return taskRoot;
     }
     let manifest;
     try {
-      manifest = await readManifest(taskRoot);
+      manifest = await readManifestIf(taskRoot, (task) => task.id === trimmed || task.slug === trimmed);
     } catch {
       // A malformed manifest cannot establish identity; only an exact directory
       // name can still target it, which is handled above.
@@ -65,13 +69,9 @@ async function findActiveTaskRoot(root: string, selector: string): Promise<strin
     }
     // Merge id and slug into one namespace: a selector that matches task A's id and
     // a different task B's slug must be ambiguous, not silently resolved to A.
-    if (manifest.task.id === trimmed || manifest.task.slug === trimmed) {
+    if (manifest) {
       matchesByCanonical.set(taskRoot, taskRoot);
     }
-  }
-  // An exact directory name is the most specific, filesystem-unique selector.
-  if (exactDir) {
-    return exactDir;
   }
   const merged = [...matchesByCanonical.values()];
   if (merged.length === 1) {

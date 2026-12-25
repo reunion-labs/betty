@@ -28,7 +28,7 @@ export { dispatchHookEvent, executeHookRun, failureHooks, prepareHookEvent, retr
 export { initRoot } from '../init.js';
 export { listLaunchOptions, openTask, type OpenResult } from '../open.js';
 export { OPEN_RESULT_CORE_KEYS } from '../terminals.js';
-export { readManifest, repoWorkingPath, taskBranch, writeManifest } from '../manifest.js';
+export { legacyTaskBranch, readManifest, repoWorkingPath, taskBranch, writeManifest } from '../manifest.js';
 export { materializationType, repoUsesMirror, sourceMaterializationPath } from '../materialization.js';
 export type { Manifest, ManifestRepo, RepoRegistryEntry } from '../types.js';
 export { rootPaths } from '../paths.js';
@@ -44,6 +44,9 @@ export function jsonSchemaDirectory(): string {
 
 export { fakeCheckoutProvider, fakePlugin, fakeTerminalLauncher, type FakeCheckoutPlan } from './fakes.js';
 
+/** Time budgets for tests that start a real external process, scaled by `TEST_EXTERNAL_TIMEOUT_SCALE` (default 1). */
+export { EXTERNAL_TIMEOUT_SCALE_VARIABLE, externalTimeout, externalTimeoutScale } from './external-timeout.js';
+
 export interface CliResult {
   stdout: string;
   stderr: string;
@@ -52,16 +55,41 @@ export interface CliResult {
 
 const temporaries: string[] = [];
 
-/** A new empty directory under the system temporary directory, removed by `removeTemporaries`. */
+/**
+ * A new empty directory under the system temporary directory, removed by `removeTemporaries` (which the shared setup
+ * file of the repository's packages calls in the `afterAll` of every test file, so a test needs no hook of its own).
+ */
 export async function makeTempDir(prefix = 'chora-test-'): Promise<string> {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
   temporaries.push(directory);
   return directory;
 }
 
-/** Removes every directory `makeTempDir` and `makeTestRoot` created. Call it from `afterEach`. */
+/** `makeTempDir` for synchronous set-up (a `describe` body, `beforeAll`, a helper that cannot await). */
+export function makeTempDirSync(prefix = 'chora-test-'): string {
+  const directory = fsSync.mkdtempSync(path.join(os.tmpdir(), prefix));
+  temporaries.push(directory);
+  return directory;
+}
+
+/** Gives the owner full access to a tree, so a test that took permissions away (`chmod 0`) cannot keep it from being removed. */
+async function makeWritable(directory: string): Promise<void> {
+  const stat = await fs.lstat(directory).catch(() => undefined);
+  if (stat === undefined || !stat.isDirectory()) return;
+  await fs.chmod(directory, 0o700);
+  for (const entry of await fs.readdir(directory)) await makeWritable(path.join(directory, entry));
+}
+
+/**
+ * Removes every directory `makeTempDir`, `makeTempDirSync` and `makeTestRoot` created. Best effort: a directory that
+ * Git or a leftover child process is still writing to is retried, one with its permissions taken away is made
+ * writable first, and one that still cannot be removed is left (cleaning up must not fail a test).
+ */
 export async function removeTemporaries(): Promise<void> {
-  for (const directory of temporaries.splice(0)) await fs.rm(directory, { recursive: true, force: true });
+  for (const directory of temporaries.splice(0)) {
+    const remove = () => fs.rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    await remove().catch(() => makeWritable(directory).then(remove).catch(() => undefined));
+  }
 }
 
 /** A Git repository on `main` with one commit; returns its path. */
@@ -102,7 +130,8 @@ export async function makeTestRoot(): Promise<{ root: string; sources: string }>
  * an environment prefix of the default identity, the primary one and the legacy ones, or one of `extraPrefixes`
  * (such as `OLD_TOOL_`, for a package whose own identity has another name), which would point the CLI at foreign roots,
  * config or update state. `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM` and `GIT_AUTHOR_*` /
- * `GIT_COMMITTER_*` stay, because CI and release workers use them for the fixture identity. Host session variables
+ * `GIT_COMMITTER_*` stay, because CI and release workers use them for the fixture identity (`isolateGitConfig` fills
+ * the first two in only when the caller set none). Host session variables
  * that change what the code detects are removed too: `SSH_CONNECTION`, `SSH_CLIENT`, `SSH_TTY`, every `ORCA_*`,
  * `CMUX_CLI_COMMAND` and the upper-case `NPM_CONFIG_REGISTRY`. A test sets the variables it needs itself.
  */
@@ -155,6 +184,30 @@ export function isolateUserConfig(extraPrefixes: readonly string[] = []): () => 
       if (previous[index] === undefined) delete process.env[name];
       else process.env[name] = previous[index];
     });
+    fsSync.rmSync(directory, { recursive: true, force: true });
+  };
+}
+
+/**
+ * Gives the process its own global Git configuration unless the caller chose one: when `GIT_CONFIG_GLOBAL` is not set,
+ * it points at a new temporary file with a fixture identity and `init.defaultBranch=main`, and `GIT_CONFIG_NOSYSTEM`
+ * is set to `1`, so no test reads the developer's `~/.gitconfig` or `/etc/gitconfig` (a `commit.gpgsign`,
+ * `core.hooksPath`, `init.templateDir`, `url.<base>.insteadOf` or `diff.noprefix` there would change what a test
+ * sees). A `GIT_CONFIG_GLOBAL` the caller set (CI and the release workers provide the fixture identity through it)
+ * is left alone, and so is everything else. Returns the function that puts the variables back and removes the file.
+ */
+export function isolateGitConfig(): () => void {
+  if (process.env.GIT_CONFIG_GLOBAL !== undefined) return () => undefined;
+  const directory = fsSync.mkdtempSync(path.join(os.tmpdir(), 'chora-git-config-'));
+  const file = path.join(directory, 'gitconfig');
+  fsSync.writeFileSync(file, '[user]\n\tname = Chora Test\n\temail = test@example.local\n[init]\n\tdefaultBranch = main\n');
+  const previousNoSystem = process.env.GIT_CONFIG_NOSYSTEM;
+  process.env.GIT_CONFIG_GLOBAL = file;
+  process.env.GIT_CONFIG_NOSYSTEM = '1';
+  return () => {
+    delete process.env.GIT_CONFIG_GLOBAL;
+    if (previousNoSystem === undefined) delete process.env.GIT_CONFIG_NOSYSTEM;
+    else process.env.GIT_CONFIG_NOSYSTEM = previousNoSystem;
     fsSync.rmSync(directory, { recursive: true, force: true });
   };
 }

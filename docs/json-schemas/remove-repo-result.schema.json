@@ -34,6 +34,10 @@
             "doctor"
           ],
           "properties": {
+            "brief": {
+              "const": true,
+              "description": "Present, and true, only under the global --brief: task gives personalPromptChars instead of personal_prompt, and doctor has no task block and only the checks that did not pass (its summary still counts every check). Every other field is the same as without --brief. The command log under context/runs keeps the full result."
+            },
             "taskRoot": {
               "type": "string",
               "minLength": 1
@@ -72,6 +76,11 @@
                     "null"
                   ],
                   "description": "Workspace personal prompt snapshotted at task creation (may be absent for older tasks)."
+                },
+                "personalPromptChars": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Only under --brief, in place of personal_prompt: the length of the snapshot in Unicode code points (0 when the snapshot is null)."
                 },
                 "parent_id": {
                   "type": "string",
@@ -249,6 +258,7 @@
                       },
                       "untracked": {
                         "type": "array",
+                        "description": "Untracked entries that Git does not ignore, which end would archive: every one except under a dependency or cache name (node_modules, .next, .turbo, .venv, site-packages, dist-packages, .gradle, .pnpm-store, .parcel-cache, common/temp, .rush/temp); build-output names such as dist or build do not exempt an entry.",
                         "items": {
                           "type": "string"
                         }
@@ -264,6 +274,7 @@
                   },
                   "discarded": {
                     "type": "array",
+                    "description": "Entries deleted with the checkout without blocking: ignored entries that match no protected pattern or sit under a dependency, cache or build-output name, and untracked entries under a dependency or cache name. An ignored entry inside an untracked directory that the snapshot keeps whole is not listed.",
                     "items": {
                       "type": "string"
                     }
@@ -303,7 +314,7 @@
                         "reason": {
                           "type": "string",
                           "minLength": 1,
-                          "description": "Not forceable: not-a-git-checkout, git-status-failed, unmerged-entries, submodules-initialized, ignored-directory-unreadable, git-log-failed, git-mid-state. Forceable: tracked-changes, untracked-files, protected-ignored-files, unpushed-commits, stash-entries (standalone clones only)."
+                          "description": "Not forceable: not-a-git-checkout, git-status-failed, unmerged-entries, submodules-initialized, ignored-directory-unreadable, git-log-failed, git-ls-files-failed, git-mid-state. Forceable: tracked-changes, untracked-files, protected-ignored-files, unpushed-commits, stash-entries (standalone clones only)."
                         },
                         "forceable": {
                           "type": "boolean"
@@ -347,13 +358,13 @@
               "const": false
             },
             "doctor": {
+              "description": "Under --brief (brief: true) the report has no task block and only the checks that did not pass; without it, every check and the task block.",
               "type": "object",
               "required": [
                 "ok",
                 "health",
                 "operational",
                 "summary",
-                "task",
                 "checks"
               ],
               "properties": {
@@ -429,7 +440,52 @@
                       },
                       "category": {
                         "type": "string",
+                        "minLength": 1,
+                        "description": "The area a check belongs to. The category `plugins` covers plugin findings: the `plugin:<name>` checks (a failed bundled plugin or any configured plugin) and the `checkout-provider` check of a repo whose checkout type has no loaded provider. The checks a checkout provider contributes use the category that provider declares."
+                      },
+                      "repo": {
+                        "type": "string",
                         "minLength": 1
+                      },
+                      "expected": {},
+                      "actual": {},
+                      "hint": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "What to do about a failing check that no repair action fixes: the command that recreates or replaces a checkout (add-repo, or a resumed start, rendered for this task), what to finish or undo in the checkout, or why the check needs nothing (drift such as uncommitted changes). Present only on such a check, and only for the core's own checks; a check a checkout provider adds carries whatever the provider put into it."
+                      },
+                      "repairAction": {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "check"
+                        ],
+                        "properties": {
+                          "type": {
+                            "enum": [
+                              "write-generated-file",
+                              "set-origin",
+                              "set-hooks-path"
+                            ]
+                          },
+                          "check": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "repo": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "file": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "value": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "additionalProperties": false
                       }
                     },
                     "additionalProperties": true
@@ -439,7 +495,23 @@
               "additionalProperties": true
             }
           },
-          "additionalProperties": true
+          "additionalProperties": true,
+          "if": {
+            "properties": {
+              "brief": {
+                "const": true
+              }
+            },
+            "required": [
+              "brief"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/briefResult"
+          },
+          "else": {
+            "$ref": "#/$defs/fullResult"
+          }
         },
         {
           "type": "object",
@@ -674,6 +746,7 @@
                       },
                       "untracked": {
                         "type": "array",
+                        "description": "Untracked entries that Git does not ignore, which end would archive: every one except under a dependency or cache name (node_modules, .next, .turbo, .venv, site-packages, dist-packages, .gradle, .pnpm-store, .parcel-cache, common/temp, .rush/temp); build-output names such as dist or build do not exempt an entry.",
                         "items": {
                           "type": "string"
                         }
@@ -689,6 +762,7 @@
                   },
                   "discarded": {
                     "type": "array",
+                    "description": "Entries deleted with the checkout without blocking: ignored entries that match no protected pattern or sit under a dependency, cache or build-output name, and untracked entries under a dependency or cache name. An ignored entry inside an untracked directory that the snapshot keeps whole is not listed.",
                     "items": {
                       "type": "string"
                     }
@@ -728,7 +802,7 @@
                         "reason": {
                           "type": "string",
                           "minLength": 1,
-                          "description": "Not forceable: not-a-git-checkout, git-status-failed, unmerged-entries, submodules-initialized, ignored-directory-unreadable, git-log-failed, git-mid-state. Forceable: tracked-changes, untracked-files, protected-ignored-files, unpushed-commits, stash-entries (standalone clones only)."
+                          "description": "Not forceable: not-a-git-checkout, git-status-failed, unmerged-entries, submodules-initialized, ignored-directory-unreadable, git-log-failed, git-ls-files-failed, git-mid-state. Forceable: tracked-changes, untracked-files, protected-ignored-files, unpushed-commits, stash-entries (standalone clones only)."
                         },
                         "forceable": {
                           "type": "boolean"
@@ -781,6 +855,60 @@
           "additionalProperties": true
         }
       ]
+    }
+  },
+  "$defs": {
+    "briefResult": {
+      "type": "object",
+      "description": "The success result under --brief (brief: true).",
+      "properties": {
+        "task": {
+          "type": "object",
+          "properties": {
+            "personal_prompt": false
+          }
+        },
+        "doctor": {
+          "type": "object",
+          "properties": {
+            "task": false,
+            "checks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "not": {
+                      "const": "pass"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "fullResult": {
+      "type": "object",
+      "description": "The success result without --brief.",
+      "properties": {
+        "task": {
+          "type": "object",
+          "properties": {
+            "personalPromptChars": false
+          }
+        },
+        "doctor": {
+          "type": "object",
+          "required": [
+            "task"
+          ],
+          "properties": {
+            "task": true
+          }
+        }
+      }
     }
   }
 }

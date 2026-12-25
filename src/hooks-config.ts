@@ -78,12 +78,12 @@ export interface HookPlanEntry {
   files: HookFile[];
 }
 
-export async function hookInterpreter(hook: HookDefinition): Promise<string | null> {
+export async function hookInterpreter(hook: HookDefinition, configPath: string): Promise<string | null> {
   if (hook.type === 'prompt' || !hook.interpreter) return null;
   // Relative interpreter paths depend on the invoking cwd and cannot describe a
   // durable tool. Bare names resolve through PATH; absolute names are explicit.
   if (/[\\/]/.test(hook.interpreter) && !path.isAbsolute(hook.interpreter)) {
-    throw configError('Hook interpreter must be a PATH name or absolute executable.');
+    throw configError('Hook interpreter must be a PATH name or absolute executable.', undefined, { configPath, hookId: hook.id, interpreter: hook.interpreter });
   }
   const resolved = resolveExecutable(hook.interpreter, makeExecutableProbe(defaultUserConfigEnv()));
   return resolved ? fs.realpath(resolved) : null;
@@ -91,22 +91,23 @@ export async function hookInterpreter(hook: HookDefinition): Promise<string | nu
 
 // Files are an explicit execution closure. Never follow symlinks, including
 // ancestor segments; no glob traversal and no implicit copy of a whole repo.
-async function readHookFile(base: string, relative: string): Promise<HookFile> {
+// `owner` names the configuration, and the Hook whose script or resource this is.
+async function readHookFile(base: string, relative: string, owner: { configPath: string; hookId?: string }): Promise<HookFile> {
   let current = base;
   const baseStat = await fs.lstat(base);
   if (baseStat.isSymbolicLink() || !baseStat.isDirectory()) {
-    throw configError('Hook base must be a real directory.', undefined, { base });
+    throw configError('Hook base must be a real directory.', undefined, { base, ...owner });
   }
   for (const segment of relative.split('/')) {
     current = path.join(current, segment);
     const stat = await fs.lstat(current);
     if (stat.isSymbolicLink()) {
-      throw configError('Hook paths must not contain symlinks.', undefined, { path: current });
+      throw configError('Hook paths must not contain symlinks.', undefined, { path: current, ...owner });
     }
   }
   const stat = await fs.stat(current);
   if (!stat.isFile()) {
-    throw configError('Hook resources must name individual regular files.', undefined, { path: current });
+    throw configError('Hook resources must name individual regular files.', undefined, { path: current, ...owner });
   }
   return { relativePath: relative, contents: await fs.readFile(current), mode: stat.mode & 0o777 };
 }
@@ -138,7 +139,7 @@ export async function readHookConfig(base: string, scope: 'global' | 'repo', sub
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw error;
   }
-  const configFile = await readHookFile(base, relative);
+  const configFile = await readHookFile(base, relative, { configPath });
   let raw: unknown;
   try { raw = JSON.parse(configFile.contents.toString('utf8')); }
   catch (error) { throw configError('Invalid lifecycle Hook JSON.', undefined, { configPath, error: (error as SyntaxError).message }); }
@@ -161,7 +162,7 @@ export async function readHookConfig(base: string, scope: 'global' | 'repo', sub
       throw configError('Destroy and failure Hooks require snapshot cwd; global Hooks always use snapshot cwd.', undefined, { configPath, hookId: hook.id });
     }
     for (const file of [hook.type === 'prompt' ? hook.prompt_file : hook.script, ...hook.resources]) {
-      if (!files.has(file)) files.set(file, await readHookFile(base, file));
+      if (!files.has(file)) files.set(file, await readHookFile(base, file, { configPath, hookId: hook.id }));
     }
     if (hook.type === 'prompt') continue;
     if (!hook.interpreter && !(files.get(hook.script)!.mode & 0o111)) {
@@ -171,7 +172,10 @@ export async function readHookConfig(base: string, scope: 'global' | 'repo', sub
     const header = contents.subarray(0, 4).toString('hex');
     if (!hook.interpreter && header.startsWith('2321')) {
       const shebang = /^#![ \t]*(\/[^\s\0]+)[ \t]*\r?\n/.exec(contents.subarray(0, 256).toString('utf8'));
-      if (!shebang) throw configError('Use a nonempty absolute shebang without arguments, or declare interpreter explicitly.');
+      if (!shebang) {
+        throw configError('Use a nonempty absolute shebang without arguments, or declare interpreter explicitly.',
+          'The first line must be #! and an absolute interpreter path with nothing after it; a shebang with an argument (such as #!/usr/bin/env node), a relative path or no path cannot start the script directly: set "interpreter" (for example "node") on the Hook.', { configPath, hookId: hook.id });
+      }
       hook.interpreter = shebang[1];
     }
     if (!hook.interpreter && !/^(2321|7f454c46|4d5a|feedface|feedfacf|cefaedfe|cffaedfe|cafebabe|bebafeca)/.test(header)) {
@@ -285,13 +289,13 @@ export async function planHooks(root: string, taskRoot: string, manifest: Manife
     assertHookListOrder(config.configPath, event, hooks);
     for (const hook of hooks) {
       if (hook.type === 'prompt' && hook.executor === 'runner' && !hook.runner) {
-        throw configError('A runner name is required; caller execution never silently falls back.');
+        throw configError('A runner name is required; caller execution never silently falls back.', undefined, { configPath: config.configPath, hookId: hook.id });
       }
       let runner: AgentRunner | undefined;
       if (hook.enabled && hook.type === 'prompt' && hook.executor === 'runner') {
-        runner = await resolveAgentRunner(hook.runner!);
+        runner = await resolveAgentRunner(hook.runner!, { configPath: config.configPath, hookId: hook.id });
       }
-      const interpreterPath = await hookInterpreter(hook);
+      const interpreterPath = await hookInterpreter(hook, config.configPath);
       if (hook.enabled && hook.type !== 'prompt' && hook.interpreter && !interpreterPath) {
         throw configError('Hook interpreter is unavailable.', undefined, { configPath: config.configPath, hookId: hook.id, interpreter: hook.interpreter });
       }

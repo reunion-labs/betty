@@ -16,6 +16,8 @@ import { scanRepos } from './registry.js';
 import { git } from './shell.js';
 import { endTask } from './task.js';
 import { clearStartFailure, recordStartFailure } from './templates.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDir } from './testing/index.js';
 
 // Legacy compatibility, covered with a fixture identity that has the same name as the default one and an earlier name,
 // `old-tool`: the conventions of the earlier name stay readable. The default identity itself has no legacy name.
@@ -23,7 +25,7 @@ const WITH_LEGACY: ProductIdentity = { name: 'chora', displayName: 'Chora', pack
 
 const temporaries: string[] = [];
 async function temp(prefix = 'identity-legacy-'): Promise<string> {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  const directory = await makeTempDir(prefix);
   temporaries.push(directory);
   return directory;
 }
@@ -63,7 +65,7 @@ describe('environment variables', () => {
 
   it('hands the hook contract variables to a hook process under every prefix', async () => {
     const base = await temp();
-    const options = { cwd: base, contextPath: '/ctx.json', stdoutPath: path.join(base, 'out'), stderrPath: path.join(base, 'err'), timeoutMs: 5000 };
+    const options = { cwd: base, contextPath: '/ctx.json', stdoutPath: path.join(base, 'out'), stderrPath: path.join(base, 'err'), timeoutMs: externalTimeout(5000) };
     const script = 'process.stdout.write(JSON.stringify(Object.fromEntries(Object.entries(process.env).filter(([name]) => /HOOK_CONTEXT|AGENT_REQUEST|AGENT_RESULT/.test(name)))))';
     await expect(runHookProcess(process.execPath, ['-e', script], options)).resolves.toMatchObject({ exitCode: 0 });
     expect(JSON.parse(await fs.readFile(options.stdoutPath, 'utf8'))).toEqual({

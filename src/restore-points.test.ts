@@ -1,6 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Ajv2020 } from 'ajv/dist/2020.js';
@@ -8,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   RESTORE_POINT_FILE,
   createRestorePoint,
+  isRestorePointId,
   latestRestorePoint,
   newRestorePointId,
   readRestorePoint,
@@ -21,11 +21,12 @@ import {
   type RestorePoint
 } from './restore-points.js';
 import type { ManifestRepo } from './types.js';
+import { makeTempDir } from './testing/index.js';
 
 let taskRoot = '';
 
 beforeEach(async () => {
-  taskRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-restore-points-'));
+  taskRoot = await makeTempDir('chora-restore-points-');
 });
 
 afterEach(async () => {
@@ -83,9 +84,38 @@ describe('restore point ids and paths', () => {
     expect(restorePointRelativePath('repo-a', id)).toBe(`context/restore-points/repo-a/${id}`);
     expect(restorePointDirectory(taskRoot, 'repo-a', id)).toBe(path.join(restorePointsRoot(taskRoot), 'repo-a', id));
   });
+
+  it('sorts a new id after the repository latest one when the clock is not past it', () => {
+    const latest = '20261114T020304123Z-ffffffff';
+    // Clock stepped back, or the same millisecond: the id takes the millisecond after the latest one.
+    expect(newRestorePointId(new Date('2026-11-14T01:00:00.000Z'), latest)).toMatch(/^20261114T020304124Z-[0-9a-f]{8}$/);
+    expect(newRestorePointId(new Date('2026-11-14T02:03:04.123Z'), latest)).toMatch(/^20261114T020304124Z-[0-9a-f]{8}$/);
+    expect(newRestorePointId(new Date('2026-11-14T02:03:04.999Z'), '20261114T020304999Z-00000000')).toMatch(/^20261114T020305000Z-/);
+    // A clock past the latest id, no latest id, or one that is not an id: the clock is used.
+    expect(newRestorePointId(new Date('2026-11-14T03:00:00.000Z'), latest)).toMatch(/^20261114T030000000Z-/);
+    expect(newRestorePointId(new Date('2026-11-14T03:00:00.000Z'), 'not-an-id')).toMatch(/^20261114T030000000Z-/);
+    expect(newRestorePointId(new Date('2026-11-14T03:00:00.000Z'), undefined)).toMatch(/^20261114T030000000Z-/);
+    // An id in the right shape whose date does not exist (a hand-renamed point directory, month 13): the clock is used.
+    expect(newRestorePointId(new Date('2026-11-14T03:00:00.000Z'), '20261314T000000000Z-00000000')).toMatch(/^20261114T030000000Z-/);
+    // The last millisecond of year 9999: the millisecond after it has no id (year 10000), so the clock is used.
+    const afterLast = newRestorePointId(new Date('2026-11-14T03:00:00.000Z'), '99991231T235959999Z-00000000');
+    expect(afterLast).toMatch(/^20261114T030000000Z-/);
+    expect(isRestorePointId(afterLast)).toBe(true);
+    // One millisecond earlier the bound still applies and gives the last id there is.
+    expect(newRestorePointId(new Date('2026-11-14T03:00:00.000Z'), '99991231T235959998Z-00000000')).toMatch(/^99991231T235959999Z-[0-9a-f]{8}$/);
+  });
 });
 
 describe('restore point storage', () => {
+  it('ignores entries that are not restore point ids when it picks the newest point', async () => {
+    await createRestorePoint(taskRoot, point(ID_1), async () => undefined);
+    const directory = path.join(restorePointsRoot(taskRoot), 'repo-a');
+    await fs.writeFile(path.join(directory, 'zzz-notes.txt'), 'stray');
+    await fs.mkdir(path.join(directory, '9-not-a-point'));
+    await fs.writeFile(path.join(directory, '.DS_Store'), '');
+    expect((await latestRestorePoint(taskRoot, 'repo-a'))?.id).toBe(ID_1);
+  });
+
   it('creates a point atomically, reads it back and returns the newest one while ignoring staging directories', async () => {
     expect(await latestRestorePoint(taskRoot, 'repo-a')).toBeNull();
     await createRestorePoint(taskRoot, point(ID_1), async (directory) => {
@@ -200,7 +230,7 @@ describe('restorePointHints', () => {
         restorePointId: ID_1,
         removedAt: '2026-11-14T00:00:01.000Z',
         path: `context/restore-points/repo-a/${ID_1}`,
-        hint: expect.stringContaining(`restore-repo --repo repo-a --restore-point ${ID_1}`)
+        hint: expect.stringContaining(`\`chora restore-repo ${path.basename(taskRoot)} --repo repo-a --restore-point ${ID_1}\``)
       }
     ]);
   });

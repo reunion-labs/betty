@@ -1,5 +1,4 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import YAML from 'yaml';
 import { describe, expect, it } from 'vitest';
@@ -10,6 +9,7 @@ import { REMOTE_OUTPUT_LIMIT, type RemoteLocation, type RemoteRunner } from './r
 import type { ExecutableProbe } from './terminals.js';
 import type { RunOptions, RunResult } from './shell.js';
 import { run } from './shell.js';
+import { makeTempDir } from './testing/index.js';
 
 const remoteTaskRoot = "/canonical/Task Spaces/任务 demo's-deadbeef";
 const location: RemoteLocation = { schemaVersion: 1, selector: 'demo', platform: 'linux', agentRoot: '/canonical', tasksRoot: '/canonical/tasks', taskRoot: '/canonical/tasks/task-demo-deadbeef', taskName: 'task-demo-deadbeef', task: { id: 'deadbeef', slug: 'demo', workspaceName: '任务' } };
@@ -32,7 +32,7 @@ function driverResponse(request: RemoteDriverRequest): RemoteDriverResponse {
 }
 
 async function fixture(config: unknown = { schema_version: 2, remote_targets: { dev: target }, remote_apps: { client: argvApp, driver: driverApp } }) {
-  const configDir = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-remote-open-'));
+  const configDir = await makeTempDir('chora-remote-open-');
   const configPath = path.join(configDir, 'launch.yaml');
   const rawConfig = YAML.stringify(config);
   await fs.writeFile(configPath, rawConfig);
@@ -49,19 +49,30 @@ async function fixture(config: unknown = { schema_version: 2, remote_targets: { 
 describe('remote App argument templates', () => {
   const values = { sshHost: 'dev-main', targetId: 'dev', taskId: 'deadbeef', taskSlug: 'demo', displayName: '任务 {{sshHost}}', remoteTaskRoot, sshHostUriComponent: 'dev-main', remoteTaskRootUriPath: remoteTaskRoot.split('/').map(encodeURIComponent).join('/') };
   it('uses only scalar argv replacement and does not recursively interpret substituted values', () => {
-    expect(renderRemoteArgs(['', '{{sshHost}}', '{{targetId}}', '{{taskId}}', '{{taskSlug}}', '{{displayName}}', '{{remoteTaskRoot}}', 'remote://{{sshHostUriComponent}}{{remoteTaskRootUriPath}}', 'literal $() `x`'], values)).toEqual([
+    expect(renderRemoteArgs(['', '{{sshHost}}', '{{targetId}}', '{{taskId}}', '{{taskSlug}}', '{{displayName}}', '{{remoteTaskRoot}}', 'remote://{{sshHostUriComponent}}{{remoteTaskRootUriPath}}', 'literal $() `x`'], values, 'client')).toEqual([
       '', 'dev-main', 'dev', 'deadbeef', 'demo', '任务 {{sshHost}}', remoteTaskRoot, `remote://dev-main${values.remoteTaskRootUriPath}`, 'literal $() `x`'
     ]);
   });
   it.each(['{{command}}', '{{cwd}}', '{{vscodeRemoteUri}}', '{{unknown}}', '{{}}'])('rejects undocumented placeholder %s', (template) => {
-    expect(() => renderRemoteArgs([template], values)).toThrowError('Unknown remote App placeholder.');
+    expect(() => renderRemoteArgs(['ok', template], values, 'client')).toThrowError(expect.objectContaining({
+      code: 'CONFIG_ERROR', message: 'Unknown remote App placeholder.',
+      hint: expect.stringContaining('remote_apps.client.open_args[1]: sshHost, targetId'),
+      details: { name: template.slice(2, -2), app: 'client', argIndex: 1 }
+    }));
   });
   it.each(['{{sshHost', 'sshHost}}', '{{{sshHost}}}', '{{{{sshHost}}'])('rejects malformed placeholder %s', (template) => {
-    expect(() => renderRemoteArgs([template], values)).toThrowError('Malformed remote App placeholder.');
+    expect(() => renderRemoteArgs([template], values, 'client')).toThrowError(expect.objectContaining({
+      code: 'CONFIG_ERROR', message: 'Malformed remote App placeholder.',
+      hint: expect.stringContaining('Fix remote_apps.client.open_args[0] in launch.yaml'), details: { app: 'client', argIndex: 0 }
+    }));
   });
   it('rejects unsafe substituted text', () => {
-    expect(() => renderRemoteArgs(['{{displayName}}'], { ...values, displayName: '\ud800' })).toThrowError('Remote App argument contains invalid text.');
-    expect(() => renderRemoteArgs(['bad\nvalue'], values)).toThrowError('Remote App argument contains invalid text.');
+    expect(() => renderRemoteArgs(['{{displayName}}'], { ...values, displayName: '\ud800' }, 'client')).toThrowError(expect.objectContaining({
+      message: 'Remote App argument contains invalid text.', hint: expect.stringContaining('remote_apps.client.open_args[0]'), details: { app: 'client', argIndex: 0 }
+    }));
+    expect(() => renderRemoteArgs(['ok', 'bad\nvalue'], values, 'client')).toThrowError(expect.objectContaining({
+      message: 'Remote App argument contains invalid text.', details: { app: 'client', argIndex: 1 }
+    }));
   });
 });
 
@@ -147,7 +158,16 @@ describe('remote open orchestration', () => {
 
   it('translates detached spawn failure without leaking process diagnostics', async () => {
     const { options } = await fixture();
-    await expect(openRemoteTask('demo', { ...options, spawnDetached: async () => { throw new Error('private diagnostic'); } })).rejects.toMatchObject({ code: 'VALIDATION_ERROR', message: 'Remote App process could not be started.' });
+    await expect(openRemoteTask('demo', { ...options, spawnDetached: async () => { throw new Error('private diagnostic'); } })).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR', message: 'Remote App process could not be started.',
+      hint: expect.stringContaining('remote_apps.client.executable'),
+      details: { app: 'client', executablePath: '/usr/bin/remote-client', errno: null }
+    });
+    // Only the errno code crosses over, never the error text or a non-Error value.
+    const denied = await openRemoteTask('demo', { ...options, spawnDetached: async () => { throw Object.assign(new Error('private diagnostic'), { code: 'EACCES' }); } }).catch((error: unknown) => error);
+    expect(denied).toMatchObject({ details: { errno: 'EACCES' } });
+    expect(JSON.stringify(denied)).not.toContain('private diagnostic');
+    await expect(openRemoteTask('demo', { ...options, spawnDetached: async () => { throw 'private diagnostic'; } })).rejects.toMatchObject({ details: { errno: null } });
   });
 
   it.each(['', '   ', '/task/path', '../task', 'host:task', 'ssh://host/path', 'C:\\task', 'task\nother', '\ud800'])('rejects selector %s before discovery', async (selector) => {
@@ -159,8 +179,20 @@ describe('remote open orchestration', () => {
   it.each(['SSH_CONNECTION', 'SSH_CLIENT', 'SSH_TTY'])('allows read-only SSH-session planning but refuses graphical opening with %s', async (key) => {
     const { options } = await fixture();
     const remoteEnv = { ...options.userConfigEnv, env: { ...options.userConfigEnv!.env, [key]: 'remote-session' } };
-    await expect(openRemoteTask('demo', { ...options, userConfigEnv: remoteEnv })).rejects.toMatchObject({ message: 'Run remote open on the local graphical client.' });
+    await expect(openRemoteTask('demo', { ...options, userConfigEnv: remoteEnv })).rejects.toMatchObject({
+      message: 'Run remote open on the local graphical client.',
+      hint: expect.stringContaining('--dry-run is allowed here'),
+      details: { remoteRuntimeSignal: key, ideChannel: false }
+    });
     expect((await openRemoteTask('demo', { ...options, userConfigEnv: remoteEnv, dryRun: true })).status).toBe('planned');
+  });
+
+  it('points an SSH session with an IDE IPC hook to open --ide for a task on that host', async () => {
+    const { options, calls } = await fixture();
+    const remoteEnv = { ...options.userConfigEnv, env: { ...options.userConfigEnv!.env, SSH_TTY: '/dev/pts/1', VSCODE_IPC_HOOK_CLI: '/run/user/1000/vscode-ipc-1.sock' } };
+    const error = await openRemoteTask('demo', { ...options, userConfigEnv: remoteEnv }).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ details: { remoteRuntimeSignal: 'SSH_TTY', ideChannel: true }, hint: expect.stringContaining('open <task> --ide cursor --json') });
+    expect(calls).toEqual([]);
   });
 
   it.each([
@@ -203,7 +235,11 @@ describe('remote open orchestration', () => {
 
   it('rejects unsupported client platform, missing executables, and bad unselected templates before SSH', async () => {
     const { options, calls } = await fixture();
-    await expect(openRemoteTask('demo', { ...options, dryRun: true, probe: probe(undefined, 'darwin') })).rejects.toMatchObject({ message: 'Remote App does not support this client platform.' });
+    await expect(openRemoteTask('demo', { ...options, dryRun: true, probe: probe(undefined, 'darwin') })).rejects.toMatchObject({
+      message: 'Remote App does not support this client platform.',
+      hint: expect.stringContaining('remote_apps.client.platforms'),
+      details: { app: 'client', appPlatforms: ['linux'], clientPlatform: 'darwin' }
+    });
     for (const [present, expected] of [
       [[], { sshFound: false, appFound: false }],
       [['ssh'], { sshFound: true, appFound: false }],
@@ -216,7 +252,7 @@ describe('remote open orchestration', () => {
     }
     expect(calls).toEqual([]);
     const bad = await fixture({ schema_version: 2, remote_targets: { dev: target }, remote_apps: { client: argvApp, other: { ...argvApp, open_args: ['{{command}}'] } } });
-    await expect(openRemoteTask('demo', { ...bad.options, dryRun: true })).rejects.toMatchObject({ code: 'CONFIG_ERROR', message: 'Unknown remote App placeholder.' });
+    await expect(openRemoteTask('demo', { ...bad.options, dryRun: true })).rejects.toMatchObject({ code: 'CONFIG_ERROR', message: 'Unknown remote App placeholder.', details: { app: 'other', argIndex: 0 } });
     expect(bad.calls).toEqual([]);
   });
 
@@ -291,12 +327,14 @@ describe('remote open orchestration', () => {
   });
 
   it.each([
-    [{ status: 124, stdout: 'private diagnostic', stderr: 'private diagnostic' }, 'Remote App driver failed.'],
-    [{ status: 0, stdout: 'x'.repeat(REMOTE_OUTPUT_LIMIT + 1), stderr: '' }, 'Remote App driver output exceeds the size limit.'],
-    [{ status: 0, stdout: '{}', stderr: '' }, 'Remote App driver response is incompatible.']
-  ])('fails closed on bounded driver execution and protocol errors %#', async (driverResult, message) => {
+    [{ status: 124, stdout: 'private diagnostic', stderr: 'private diagnostic' }, 'Remote App driver failed.', { status: 124, app: 'driver' }],
+    [{ status: 0, stdout: 'x'.repeat(REMOTE_OUTPUT_LIMIT + 1), stderr: '' }, 'Remote App driver output exceeds the size limit.', { limitBytes: REMOTE_OUTPUT_LIMIT }],
+    [{ status: 0, stdout: '{}', stderr: '' }, 'Remote App driver response is incompatible.', { issues: expect.arrayContaining([{ path: 'requestId', code: 'invalid_type', message: 'Wrong type or missing.' }]) }]
+  ])('fails closed on bounded driver execution and protocol errors %#', async (driverResult, message, details) => {
     const { options, runner } = await fixture();
     const failDriver: RemoteRunner = (executable, args, runOptions) => executable.endsWith('/ssh') ? runner(executable, args, runOptions) : driverResult as RunResult;
-    await expect(openRemoteTask('demo', { ...options, app: 'driver', runner: failDriver })).rejects.toMatchObject({ code: 'VALIDATION_ERROR', message });
+    const error = await openRemoteTask('demo', { ...options, app: 'driver', runner: failDriver }).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ code: 'VALIDATION_ERROR', message, details });
+    expect(JSON.stringify(error)).not.toContain('private diagnostic');
   });
 });

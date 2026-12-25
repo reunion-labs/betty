@@ -293,6 +293,34 @@
                   "null"
                 ]
               },
+              "interrupted": {
+                "description": "A build whose process ended without finishing it (killed or crashed); its tree, if it got one, is an orphan-worktree in cleanup, which the next fill removes. null when there is none or its process still runs (then it is entries.building). Absent in the output of earlier releases.",
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "id",
+                      "pid",
+                      "startedAt"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "pid": {
+                        "type": "integer"
+                      },
+                      "startedAt": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              },
               "last": {
                 "oneOf": [
                   {

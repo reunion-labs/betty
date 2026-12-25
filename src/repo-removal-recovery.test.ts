@@ -2,7 +2,6 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Ajv2020 } from 'ajv/dist/2020.js';
@@ -13,9 +12,12 @@ import { hookStore, saveRun, type HookRun } from './hooks-store.js';
 import { initRoot } from './init.js';
 import { readManifest, writeManifest } from './manifest.js';
 import { removeReposFromTask, restoreReposToTask } from './repo-removal.js';
+import { assertDoctorAllows } from './removal-common.js';
 import { scanRepos } from './registry.js';
 import { git } from './shell.js';
 import { addReposToTask, startTask } from './task.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDir } from './testing/index.js';
 
 // Failure injection goes through the shell module: every Git call in the code under
 // test passes through `git`, so a test can fail or react to one chosen command.
@@ -89,7 +91,7 @@ async function makeSource(name: string): Promise<string> {
 }
 
 beforeEach(async () => {
-  base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-remove-recovery-'));
+  base = await makeTempDir('chora-remove-recovery-');
   root = path.join(base, 'root');
   sources = path.join(base, 'sources');
   const gitconfig = path.join(base, 'user.gitconfig');
@@ -372,7 +374,7 @@ describe('remove-repo failure handling', () => {
     expect(Object.keys((await readManifest(fixture.taskRoot)).repos)).toEqual(['repo-b']);
     expect(await pointIds(fixture.taskRoot, 'repo-a')).toHaveLength(1);
     // The background reclaim removes the trash.
-    await vi.waitFor(() => expect(existsSync(trash)).toBe(false), { timeout: 15000 });
+    await vi.waitFor(() => expect(existsSync(trash)).toBe(false), { timeout: externalTimeout(15000) });
     expect(git(['--git-dir', fixture.mirror, 'worktree', 'list', '--porcelain']).stdout).not.toContain('repos/repo-a');
   });
 
@@ -469,7 +471,7 @@ describe('remove-repo failure handling', () => {
     });
     const error = await caught(removeReposFromTask(root, fixture.taskRoot, ['repo-a']));
     expect(error).toMatchObject({ code: 'BLOCKING_STATE', details: { repo: 'repo-a', restorePoint: { state: 'restoring' } } });
-    expect(error.hint).toContain('restore-repo --repo repo-a');
+    expect(error.hint).toContain(`\`chora restore-repo ${path.basename(fixture.taskRoot)} --repo repo-a\``);
     expect(existsSync(fixture.repoPath)).toBe(true);
   });
 
@@ -491,6 +493,18 @@ describe('remove-repo failure handling', () => {
     const error = await caught(removeReposFromTask(root, fixture.taskRoot, ['repo-a']));
     expect(error).toMatchObject({ code: 'VALIDATION_ERROR', message: 'Task doctor failed after remove-repo.', details: { taskRoot: fixture.taskRoot } });
     expect(error.details.doctor.operational).toBe(false);
+    // The error says what was done and which checks gate, so the caller does not retry one repo at a time.
+    expect(error.details).toMatchObject({
+      removedRepos: ['repo-a'],
+      alreadyRemovedRepos: [],
+      pendingRepos: [],
+      restorePoints: { 'repo-a': { state: 'removed', recovered: false } },
+      failingChecks: expect.arrayContaining([expect.objectContaining({ repo: 'repo-b', state: 'error' })])
+    });
+    expect(error.details.failingChecks.every((check: { repo?: string }) => check.repo === 'repo-b')).toBe(true);
+    expect(error.hint).toContain('The removal is done');
+    expect(error.hint).toContain(`\`chora doctor ${path.basename(fixture.taskRoot)} --json\``);
+    expect(error.hint).not.toContain('Fix the cause');
     // The removal stands, and a re-run reports it as already removed before failing the same gate.
     expect(existsSync(fixture.repoPath)).toBe(false);
     expect(await pointOf(fixture.taskRoot, 'repo-a')).toMatchObject({ state: 'removed' });
@@ -499,6 +513,58 @@ describe('remove-repo failure handling', () => {
       message: 'Task doctor failed after restore-repo.'
     });
     expect(existsSync(path.join(fixture.repoPath, 'README.md'))).toBe(true);
+  });
+
+  it('names every repo whose checkout directory is gone in one remove-repo command, which clears the gate', async () => {
+    const fixture = await startTaskWith('doctor-gate-paths', ['repo-a', 'repo-b', 'repo-c']);
+    await fs.rm(path.join(fixture.taskRoot, 'repos', 'repo-b'), { recursive: true });
+    await fs.rm(path.join(fixture.taskRoot, 'repos', 'repo-c'), { recursive: true });
+    const task = path.basename(fixture.taskRoot);
+    const error = await caught(removeReposFromTask(root, fixture.taskRoot, ['repo-a']));
+    expect(error.details.failingChecks).toEqual(
+      expect.arrayContaining([
+        { repo: 'repo-b', check: 'repo-path', state: 'error' },
+        { repo: 'repo-c', check: 'repo-path', state: 'error' }
+      ])
+    );
+    expect(error.hint).toContain(`These repos have no checkout directory: repo-b, repo-c. Take them all out in one call with \`chora remove-repo ${task} --repo repo-b --repo repo-c --json\`.`);
+    expect(error.hint).toMatch(/Run `chora doctor [^`]+ --json` for details before using this workspace\.$/);
+    // The command of the hint runs as printed and the task is healthy afterwards.
+    const result = await removeReposFromTask(root, fixture.taskRoot, ['repo-b', 'repo-c']);
+    expect(result.removedRepos).toEqual(['repo-b', 'repo-c']);
+    expect(result.repos).toEqual([]);
+  });
+
+  it('leaves the remove-repo command out of the hint when a broken repo cannot be removed, and names doctor --repair for a repairable check', async () => {
+    const fixture = await startTaskWith('doctor-gate-unremovable', ['repo-a', 'repo-b', 'repo-c']);
+    const manifest = await readManifest(fixture.taskRoot);
+    manifest.repos['repo-b'].runtime = { ...manifest.repos['repo-b'].runtime, checkout: { type: 'ghost-provider' } };
+    await writeManifest(fixture.taskRoot, manifest);
+    await fs.rm(path.join(fixture.taskRoot, 'repos', 'repo-b'), { recursive: true });
+    git(['remote', 'set-url', 'origin', 'git@example.com:other/repo-c.git'], path.join(fixture.taskRoot, 'repos', 'repo-c'));
+    const error = await caught(removeReposFromTask(root, fixture.taskRoot, ['repo-a']));
+    expect(error.details.failingChecks).toEqual(expect.arrayContaining([{ repo: 'repo-b', check: 'repo-path', state: 'error' }, { repo: 'repo-c', check: 'origin', state: 'repairable' }]));
+    expect(error.hint).not.toContain('chora remove-repo');
+    expect(error.hint).toContain(`Fix the repairable checks with \`chora doctor ${path.basename(fixture.taskRoot)} --repair --execute --json\`.`);
+  });
+
+  it('keeps the old details and the bare hint for a doctor gate without progress or repos', async () => {
+    const fixture = await startTaskWith('doctor-gate-plain', ['repo-a', 'repo-b']);
+    await fs.rm(path.join(fixture.taskRoot, 'repos', 'repo-b'), { recursive: true });
+    const error = await caught(assertDoctorAllows(fixture.taskRoot, 'restore-repo'));
+    expect(error).toMatchObject({ code: 'VALIDATION_ERROR', message: 'Task doctor failed after restore-repo.' });
+    expect(error.hint).toBe(`Run \`chora doctor ${path.basename(fixture.taskRoot)} --json\` for details before using this workspace.`);
+    expect(error.details).toMatchObject({ taskRoot: fixture.taskRoot, failingChecks: [{ repo: 'repo-b', check: 'repo-path', state: 'error' }] });
+    expect(error.details).not.toHaveProperty('removedRepos');
+  });
+
+  it('names a failing check that belongs to no repo, and the repair of a repairable one', async () => {
+    const fixture = await startTaskWith('doctor-gate-file', ['repo-a']);
+    await fs.writeFile(path.join(fixture.taskRoot, 'AGENTS.md'), 'edited\n');
+    const task = path.basename(fixture.taskRoot);
+    const error = await caught(assertDoctorAllows(fixture.taskRoot, 'remove-repo'));
+    expect(error.details.failingChecks).toEqual([{ check: 'file:AGENTS.md', state: 'repairable' }]);
+    expect(error.hint).toBe(`Fix the repairable checks with \`chora doctor ${task} --repair --execute --json\`. Run \`chora doctor ${task} --json\` for details before using this workspace.`);
   });
 
   it('blocks on a checkout whose status cannot be read or whose commit log fails, without allowing --force to override', async () => {
@@ -528,7 +594,8 @@ describe('remove-repo failure handling', () => {
     const plan = (dry.plan as any)['repo-a'];
     expect(plan.dirty.untracked).toEqual(['scratch/']);
     expect(plan.dirty.protectedIgnored).toEqual([]);
-    expect(plan.discarded).toEqual(['scratch/private/']);
+    // The snapshot of scratch/ keeps scratch/private/ with it, so it is not discarded either.
+    expect(plan.discarded).toEqual([]);
   });
 
   it.skipIf(process.getuid?.() === 0)('blocks without --force override when an ignored directory cannot be read', async () => {
@@ -632,6 +699,155 @@ describe('restore-repo failure handling and recovery', () => {
     expect((done.restorePoints as any)['repo-a']).toMatchObject({ state: 'restored', recovered: true });
     expect((await readManifest(fixture.taskRoot)).repos['repo-a']).toEqual(entry);
     expect(porcelain(fixture.repoPath)).toBe('?? todo.txt\n');
+  });
+
+  it('keeps the point restoring when a resumed restore that kept its checkout fails, so that re-running finishes it', async () => {
+    const fixture = await startTaskWith('restoring-kept-fails');
+    await write(path.join(fixture.repoPath, 'todo.txt'), 'todo\n');
+    await removeReposFromTask(root, fixture.taskRoot, ['repo-a'], { force: true });
+    await restoreReposToTask(root, fixture.taskRoot, ['repo-a']);
+    const manifest = await readManifest(fixture.taskRoot);
+    delete manifest.repos['repo-a'];
+    await writeManifest(fixture.taskRoot, manifest);
+    await editPoint(fixture.taskRoot, 'repo-a', (point) => {
+      point.state = 'restoring';
+    });
+
+    // The manifest write after the verification fails: the checkout is kept, so the point must not go back to removed.
+    const realRename = fs.rename.bind(fs);
+    let failed = false;
+    const failing = vi.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+      if (!failed && String(to).endsWith('manifest.yaml')) {
+        failed = true;
+        throw new Error('disk on fire');
+      }
+      return realRename(from, to);
+    });
+    const error = await caught(restoreReposToTask(root, fixture.taskRoot, ['repo-a']));
+    failing.mockRestore();
+    expect(failed).toBe(true);
+    expect(error).toMatchObject({ message: 'disk on fire' });
+    expect(error.details?.cleanupErrors).toBeUndefined();
+    expect(existsSync(fixture.repoPath)).toBe(true);
+    expect(await pointOf(fixture.taskRoot, 'repo-a')).toMatchObject({ state: 'restoring' });
+    expect(Object.keys((await readManifest(fixture.taskRoot)).repos)).toEqual([]);
+
+    const done = await restoreReposToTask(root, fixture.taskRoot, ['repo-a']);
+    expect(done).toMatchObject({ restoredRepos: ['repo-a'] });
+    expect(await pointOf(fixture.taskRoot, 'repo-a')).toMatchObject({ state: 'restored' });
+    expect(porcelain(fixture.repoPath)).toBe('?? todo.txt\n');
+  });
+
+  it('reports a failed cleanup next to the original error, and keeps the point restoring while the checkout is left', async () => {
+    const fixture = await startTaskWith('restore-cleanup-fails');
+    await write(path.join(fixture.repoPath, 'todo.txt'), 'todo\n');
+    await write(path.join(fixture.repoPath, 'README.md'), '# edited\n');
+    await removeReposFromTask(root, fixture.taskRoot, ['repo-a'], { force: true });
+    inject.fail = (args) => (args[0] === 'apply' ? true : args[2] === 'worktree' && args[3] === 'remove' ? new Error('cannot remove the worktree') : false);
+
+    const error = await caught(restoreReposToTask(root, fixture.taskRoot, ['repo-a']));
+    expect(error).toMatchObject({ code: 'GIT_CACHE_ERROR', details: { failedRepo: 'repo-a' } });
+    expect(error.details.cleanupErrors).toEqual([{ step: 'remove-checkout', error: 'cannot remove the worktree' }]);
+    expect(existsSync(fixture.repoPath)).toBe(true);
+    expect(await pointOf(fixture.taskRoot, 'repo-a')).toMatchObject({ state: 'restoring' });
+
+    // Re-running resumes: the leftover does not match the point, and the error says how to remove it.
+    inject.fail = null;
+    const again = await caught(restoreReposToTask(root, fixture.taskRoot, ['repo-a']));
+    expect(again).toMatchObject({ code: 'BLOCKING_STATE', details: { repo: 'repo-a' } });
+    expect(again.hint).toContain('worktree remove --force --force');
+  });
+
+  it('reports a restore point that cannot be saved during cleanup next to the original error, and re-running redoes the restore', async () => {
+    const fixture = await startTaskWith('restore-save-fails');
+    await write(path.join(fixture.repoPath, 'README.md'), '# edited\n');
+    await removeReposFromTask(root, fixture.taskRoot, ['repo-a'], { force: true });
+    let applyFailed = false;
+    inject.fail = (args) => {
+      if (args[0] === 'apply') {
+        applyFailed = true;
+      }
+      return args[0] === 'apply';
+    };
+    const realRename = fs.rename.bind(fs);
+    const writing = vi.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+      if (applyFailed && String(to).endsWith('restore-point.json')) {
+        throw new Error('cannot save the point');
+      }
+      return realRename(from, to);
+    });
+    const error = await caught(restoreReposToTask(root, fixture.taskRoot, ['repo-a']));
+    writing.mockRestore();
+    inject.fail = null;
+    expect(error).toMatchObject({ code: 'GIT_CACHE_ERROR', details: { failedRepo: 'repo-a' } });
+    expect(error.details.cleanupErrors).toEqual([{ step: 'save-restore-point', error: 'cannot save the point' }]);
+    // The checkout was removed, but the point could not go back to removed: it stays restoring on disk, and the
+    // re-run takes the resume path, finds no checkout and restores it again.
+    expect(existsSync(fixture.repoPath)).toBe(false);
+    expect(await pointOf(fixture.taskRoot, 'repo-a')).toMatchObject({ state: 'restoring' });
+    expect(Object.keys((await readManifest(fixture.taskRoot)).repos)).toEqual([]);
+
+    const done = await restoreReposToTask(root, fixture.taskRoot, ['repo-a']);
+    expect(done).toMatchObject({ restoredRepos: ['repo-a'] });
+    expect(await pointOf(fixture.taskRoot, 'repo-a')).toMatchObject({ state: 'restored' });
+    expect(await fs.readFile(path.join(fixture.repoPath, 'README.md'), 'utf8')).toBe('# edited\n');
+  });
+
+  it('keeps the point restoring when a resumed restore of a repo without a checkout fails after reusing the checkout it found', async () => {
+    const fixture = await startTaskWith('restoring-provisioned-fails');
+    await fs.rm(fixture.repoPath, { recursive: true });
+    await removeReposFromTask(root, fixture.taskRoot, ['repo-a']);
+    expect(await pointOf(fixture.taskRoot, 'repo-a')).toMatchObject({ checkout: { present: false } });
+    // An interrupted restore provisioned the checkout and stopped before the manifest kept the entry.
+    await restoreReposToTask(root, fixture.taskRoot, ['repo-a']);
+    const manifest = await readManifest(fixture.taskRoot);
+    delete manifest.repos['repo-a'];
+    await writeManifest(fixture.taskRoot, manifest);
+    await editPoint(fixture.taskRoot, 'repo-a', (point) => {
+      point.state = 'restoring';
+    });
+
+    // Rendering the task files after provisioning fails once: the checkout existed before this run, so it is kept and
+    // the point must not go back to removed, where the re-run would refuse the path as already existing.
+    const realRename = fs.rename.bind(fs);
+    let failed = false;
+    const failing = vi.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+      if (!failed && String(to).endsWith('AGENTS.md')) {
+        failed = true;
+        throw new Error('disk on fire');
+      }
+      return realRename(from, to);
+    });
+    const error = await caught(restoreReposToTask(root, fixture.taskRoot, ['repo-a']));
+    failing.mockRestore();
+    expect(failed).toBe(true);
+    expect(error).toMatchObject({ message: 'disk on fire' });
+    expect(error.details?.cleanupErrors).toBeUndefined();
+    expect(existsSync(path.join(fixture.repoPath, 'README.md'))).toBe(true);
+    expect(await pointOf(fixture.taskRoot, 'repo-a')).toMatchObject({ state: 'restoring' });
+    expect(Object.keys((await readManifest(fixture.taskRoot)).repos)).toEqual([]);
+
+    const done = await restoreReposToTask(root, fixture.taskRoot, ['repo-a']);
+    expect(done).toMatchObject({ restoredRepos: ['repo-a'] });
+    expect(await pointOf(fixture.taskRoot, 'repo-a')).toMatchObject({ state: 'restored' });
+    expect(Object.keys((await readManifest(fixture.taskRoot)).repos)).toEqual(['repo-a']);
+  });
+
+  it('gives a new restore point an id after the latest one when the clock stepped back', async () => {
+    const fixture = await startTaskWith('clock-behind');
+    await removeReposFromTask(root, fixture.taskRoot, ['repo-a']);
+    await restoreReposToTask(root, fixture.taskRoot, ['repo-a']);
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2000-01-01T00:00:00.000Z') });
+    try {
+      await removeReposFromTask(root, fixture.taskRoot, ['repo-a']);
+    } finally {
+      vi.useRealTimers();
+    }
+    const ids = await pointIds(fixture.taskRoot, 'repo-a');
+    expect(ids).toHaveLength(2);
+    expect((await pointOf(fixture.taskRoot, 'repo-a')).state).toBe('removed');
+    expect((await pointOf(fixture.taskRoot, 'repo-a', 'first')).state).toBe('restored');
+    expect((await pointOf(fixture.taskRoot, 'repo-a')).id).toBe(ids[1]);
   });
 
   it('blocks an interrupted restore whose checkout differs from the point and says how to remove it', async () => {
@@ -838,7 +1054,7 @@ describe('review round 1 behaviours', () => {
     expect(steps.some((step) => step.startsWith('git worktree move') || step.startsWith('git worktree remove'))).toBe(false);
     expect(git(['--git-dir', fixture.mirror, 'worktree', 'list', '--porcelain']).stdout).not.toContain('repos/repo-a');
     const point = await pointOf(fixture.taskRoot, 'repo-a');
-    await vi.waitFor(() => expect(existsSync(path.join(fixture.taskRoot, point.trashPath))).toBe(false), { timeout: 15000 });
+    await vi.waitFor(() => expect(existsSync(path.join(fixture.taskRoot, point.trashPath))).toBe(false), { timeout: externalTimeout(15000) });
   });
 
   it('blocks a worktree with an initialized submodule even with --force, and removes it once the submodule is deinitialized', async () => {
@@ -849,21 +1065,18 @@ describe('review round 1 behaviours', () => {
     git(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.local', 'commit', '-q', '-m', 'add submodule'], source);
     const fixture = await startTaskWith('submodule');
     git(['submodule', 'update', '--init', '--quiet'], fixture.repoPath);
+    // With every gitlink registered, the blocker is the status line as Git prints it.
+    const line = git(['submodule', 'status', '--recursive'], fixture.repoPath).stdout.replace(/\n$/, '');
+    expect(line).toMatch(/^ [0-9a-f]{40} libs\/sub( \(.*\))?$/);
+    const hint = 'Push the submodules\' work, then run `git submodule deinit --all` in the checkout.';
 
     for (const force of [false, true]) {
       const error = await caught(removeReposFromTask(root, fixture.taskRoot, ['repo-a'], { force }));
       expect(error).toMatchObject({ code: 'BLOCKING_STATE', details: { requiresForce: false } });
       expect(error.details.plan['repo-a'].blockers).toEqual([
-        {
-          reason: 'submodules-initialized',
-          forceable: false,
-          count: 1,
-          detail: [expect.stringContaining('libs/sub')],
-          hint: expect.stringContaining('git submodule deinit --all')
-        }
+        { reason: 'submodules-initialized', forceable: false, count: 1, detail: [line], hint }
       ]);
-      expect(error.hint).toContain('--force does not override');
-      expect(error.hint).toContain('git submodule deinit --all');
+      expect(error.hint).toBe(`Resolve the non-forceable blockers in details.plan; --force does not override them. ${hint}`);
     }
     const dry = await removeReposFromTask(root, fixture.taskRoot, ['repo-a'], { dryRun: true });
     expect(dry).toMatchObject({ hasBlock: true });
@@ -881,6 +1094,32 @@ describe('review round 1 behaviours', () => {
     // The commit made while building the conflict is unpushed work, which --force keeps.
     const done = await removeReposFromTask(root, fixture.taskRoot, ['repo-a'], { force: true });
     expect(done.removedRepos).toEqual(['repo-a']);
+  });
+
+  it('does not count a conflicted submodule that was never checked out as initialized; its unmerged entry still blocks', async () => {
+    setUserConfig('protocol.file.allow', 'always');
+    const sub = await makeSource('sub');
+    const source = path.join(sources, 'repo-a');
+    git(['submodule', 'add', '--quiet', sub, 'libs/sub'], source);
+    git(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.local', 'commit', '-q', '-m', 'add submodule'], source);
+    const fixture = await startTaskWith('submodule-conflict');
+    // Both sides move the gitlink to commits the submodule does not have; `git submodule status` marks it `U` although
+    // its path holds no repository.
+    const identity = ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.local'];
+    git(['checkout', '-q', '-b', 'side'], fixture.repoPath);
+    git(['update-index', '--cacheinfo', `160000,${'2'.repeat(40)},libs/sub`], fixture.repoPath);
+    git([...identity, 'commit', '-q', '-m', 'move the submodule on side'], fixture.repoPath);
+    git(['checkout', '-q', fixture.taskBranch], fixture.repoPath);
+    git(['update-index', '--cacheinfo', `160000,${'3'.repeat(40)},libs/sub`], fixture.repoPath);
+    git([...identity, 'commit', '-q', '-m', 'move the submodule on the task branch'], fixture.repoPath);
+    expect(git([...identity, 'merge', '-q', 'side'], fixture.repoPath, true).status).not.toBe(0);
+    expect(git(['submodule', 'status', '--recursive'], fixture.repoPath).stdout).toMatch(/^U0{40} libs\/sub$/m);
+
+    const error = await caught(removeReposFromTask(root, fixture.taskRoot, ['repo-a'], { force: true }));
+    expect(error).toMatchObject({ code: 'BLOCKING_STATE', message: 'Repository state blocks removal.' });
+    const blockers = error.details.plan['repo-a'].blockers as Array<{ reason: string; forceable: boolean }>;
+    expect(blockers.filter((blocker) => !blocker.forceable).map((blocker) => blocker.reason)).toEqual(['unmerged-entries', 'git-mid-state']);
+    expect(error.hint).not.toContain('git submodule deinit --all');
   });
 
   it('blocks unmerged entries even with --force, and names each hint once', async () => {
@@ -1007,7 +1246,7 @@ describe('review round 1 behaviours', () => {
     for (const dryRun of [true, false]) {
       const error = await caught(removeReposFromTask(root, fixture.taskRoot, ['repo-a'], { dryRun }));
       expect(error).toMatchObject({ code: 'BLOCKING_STATE', details: { repo: 'repo-a', restorePoint: { state: 'restoring' } } });
-      expect(error.hint).toContain('restore-repo --repo repo-a');
+      expect(error.hint).toContain(`\`chora restore-repo ${path.basename(fixture.taskRoot)} --repo repo-a\``);
     }
     expect(await pointOf(fixture.taskRoot, 'repo-a')).toMatchObject({ state: 'restoring' });
   });

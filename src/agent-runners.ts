@@ -18,20 +18,23 @@ export interface AgentRunner {
   name: string; configPath: string; executable: string; args: string[]; digest: string;
 }
 
-export async function resolveAgentRunner(name: string): Promise<AgentRunner> {
+// `hook` names the Hook whose plan resolves the runner: its errors then carry its
+// `hookId` and `hookConfigPath` next to the runner catalog's `configPath`.
+export async function resolveAgentRunner(name: string, hook?: { configPath: string; hookId: string }): Promise<AgentRunner> {
   const configPath = path.join(userConfigDir(), 'agent-runners.json');
+  const where = { configPath, ...(hook ? { hookId: hook.hookId, hookConfigPath: hook.configPath } : {}) };
   let raw: unknown;
   try { raw = JSON.parse(await fs.readFile(configPath, 'utf8')); }
-  catch (error) { throw configError('Cannot read Agent runner configuration.', undefined, { configPath, error: (error as Error).message }); }
+  catch (error) { throw configError('Cannot read Agent runner configuration.', undefined, { ...where, error: (error as Error).message }); }
   const parsed = agentRunnerConfigSchema.safeParse(raw);
-  if (!parsed.success) throw configError('Invalid Agent runner configuration.', undefined, { configPath, issues: parsed.error.issues });
+  if (!parsed.success) throw configError('Invalid Agent runner configuration.', undefined, { ...where, issues: parsed.error.issues });
   const runner = parsed.data.runners[name];
-  if (!runner) throw configError('Agent runner is not configured.', undefined, { configPath, runner: name });
+  if (!runner) throw configError('Agent runner is not configured.', undefined, { ...where, runner: name });
   if (/[\\/]/.test(runner.executable) && !path.isAbsolute(runner.executable)) {
-    throw configError('Agent runner executable must be a PATH name or absolute path.', undefined, { configPath, runner: name });
+    throw configError('Agent runner executable must be a PATH name or absolute path.', undefined, { ...where, runner: name });
   }
   const resolved = resolveExecutable(runner.executable, makeExecutableProbe(defaultUserConfigEnv()));
-  if (!resolved) throw configError('Agent runner executable is unavailable.', undefined, { configPath, runner: name });
+  if (!resolved) throw configError('Agent runner executable is unavailable.', undefined, { ...where, runner: name });
   const executable = await fs.realpath(resolved);
   const digest = crypto.createHash('sha256').update(JSON.stringify({ name, executable, args: runner.args })).digest('hex');
   return { name, configPath, executable, args: runner.args, digest };

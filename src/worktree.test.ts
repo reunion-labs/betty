@@ -1,23 +1,26 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { git, run } from './shell.js';
+import { makeTempDir } from './testing/index.js';
 import {
   addPoolWorktree,
   addWorktreeAtCommit,
   changedPathCount,
   commitTreeStats,
   configureWorktreeRepo,
+  gitfileAdminDirectory,
   lockedWorktrees,
   moveWorktree,
   prepareWorktreeMirror,
+  recordedWorktreePath,
   refreshWorktreeIndex,
   switchWorktreeDetached,
   switchWorktreeToBranch,
   unlockWorktree,
   worktreeCleanliness,
-  worktreeHead
+  worktreeHead,
+  worktreeRecords
 } from './worktree.js';
 
 let base = '';
@@ -35,7 +38,7 @@ function fetchSource(): void {
 }
 
 beforeEach(async () => {
-  base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-worktree-'));
+  base = await makeTempDir('chora-worktree-');
   vi.stubEnv('GIT_CONFIG_GLOBAL', path.join(base, 'user.gitconfig'));
   vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
   await fs.writeFile(path.join(base, 'user.gitconfig'), '');
@@ -413,5 +416,68 @@ describe('addWorktreeAtCommit when the checkout itself fails', () => {
     expect(tip).not.toBeNull();
     expect(git(['--git-dir', mirror, 'merge-base', '--is-ancestor', first, tip as string], undefined, true).status).toBe(0);
     await expect(fs.lstat(repoPath)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+});
+
+// Since Git 2.48 a worktree can be linked with relative paths (`git worktree add --relative-paths`, or
+// `worktree.useRelativePaths`). The Git of this machine cannot write them, so the records are written here the way
+// Git 2.48's write_worktree_linking_files does, from the real paths of both directories: `worktrees/<name>/gitdir`
+// holds the path of the worktree's `.git` file relative to `worktrees/<name>`, and the `gitdir:` line of the
+// worktree's `.git` file holds the path of `worktrees/<name>` relative to the worktree.
+describe('worktrees linked with relative paths', () => {
+  async function relink(mirrorDir: string, worktree: string): Promise<void> {
+    const realWorktree = await fs.realpath(worktree);
+    const dotGit = await fs.readFile(path.join(worktree, '.git'), 'utf8');
+    const admin = await fs.realpath(/^gitdir: (.*)$/m.exec(dotGit)![1]!);
+    expect(path.dirname(admin)).toBe(path.join(await fs.realpath(mirrorDir), 'worktrees'));
+    await fs.writeFile(path.join(admin, 'gitdir'), `${path.relative(admin, path.join(realWorktree, '.git'))}\n`);
+    await fs.writeFile(path.join(worktree, '.git'), `gitdir: ${path.relative(realWorktree, admin)}\n`);
+  }
+
+  async function addLinked(mirrorDir: string, name: string): Promise<string> {
+    const target = path.join(base, name);
+    addPoolWorktree({ mirror: mirrorDir, repoName: 'alpha', worktreePath: target, sha: git(['--git-dir', mirrorDir, 'rev-parse', 'main']).stdout.trim(), origin: source, checkoutWorkers: 1 });
+    return target;
+  }
+
+  it('reads the same records and locks as it does for absolute ones', async () => {
+    const first = await addLinked(mirror, 'first');
+    const second = await addLinked(mirror, 'second');
+    git(['--git-dir', mirror, 'worktree', 'lock', '--reason', 'held', second]);
+    const absolute = worktreeRecords(mirror);
+    expect(absolute).toHaveLength(2);
+    expect(lockedWorktrees(mirror)).toEqual([{ path: await fs.realpath(second), reason: 'held' }]);
+
+    await relink(mirror, first);
+    await relink(mirror, second);
+    expect(await fs.readFile(path.join(absolute[0]!.admin, 'gitdir'), 'utf8')).toMatch(/^\.\.\//);
+    expect(worktreeRecords(mirror)).toEqual(absolute);
+    expect(lockedWorktrees(mirror)).toEqual([{ path: await fs.realpath(second), reason: 'held' }]);
+  });
+
+  it('resolves the path against the real administrative directory, also when the mirror is reached through a link', async () => {
+    const deep = path.join(base, 'deep', 'er');
+    await fs.mkdir(deep, { recursive: true });
+    const real = path.join(deep, 'mirror.git');
+    git(['clone', '-q', '--mirror', source, real]);
+    const linked = await addLinked(real, 'linked');
+    await relink(real, linked);
+    await fs.symlink(deep, path.join(base, 'via'));
+    // The relative path counts the directories of the real tree, three levels from the mirror up to `deep`.
+    const viaMirror = path.join(base, 'via', 'mirror.git');
+    expect(worktreeRecords(viaMirror)).toEqual([{ admin: path.join(viaMirror, 'worktrees', path.basename(worktreeRecords(real)[0]!.admin)), path: await fs.realpath(linked), lock: null }]);
+  });
+
+  it('resolves a relative gitdir record against the administrative directory and leaves an absolute one as written', () => {
+    expect(recordedWorktreePath('/nonexistent/mirror.git/worktrees/w', '/abs/work/.git\n')).toBe('/abs/work');
+    expect(recordedWorktreePath('/nonexistent/mirror.git/worktrees/w', '../../../work/.git\n')).toBe('/nonexistent/work');
+    expect(recordedWorktreePath('/nonexistent/mirror.git/worktrees/w', '/abs//work/../work/.git')).toBe('/abs//work/../work');
+  });
+
+  it('resolves the gitdir line of a .git file against the worktree and leaves an absolute one as written', () => {
+    expect(gitfileAdminDirectory('/nonexistent/work', 'gitdir: /abs/mirror.git/worktrees/w\n')).toBe('/abs/mirror.git/worktrees/w');
+    expect(gitfileAdminDirectory('/nonexistent/work', 'gitdir: ../mirror.git/worktrees/w\n')).toBe('/nonexistent/mirror.git/worktrees/w');
+    expect(gitfileAdminDirectory('/nonexistent/work', 'not a gitfile\n')).toBeNull();
+    expect(gitfileAdminDirectory('/nonexistent/work', '')).toBeNull();
   });
 });

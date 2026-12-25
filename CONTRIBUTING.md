@@ -28,8 +28,8 @@ pnpm validate
 | `docs:check` | docs, JSON schemas, skill and package metadata agree with the code; also runs `name:check` |
 | `skill:check` | the bundled skill in `skills/chora/` is valid and its version matches `package.json` |
 | `changelog:check` | `CHANGELOG.md` has a section for the `package.json` version |
-| `test` | Vitest suite |
-| `test:coverage` | 100% statements, branches, functions and lines |
+| `test` | Vitest suite (a local loop; `validate` does not run it separately) |
+| `test:coverage` | the Vitest suite with 100% statements, branches, functions and lines; the one test run of `validate` |
 | `build` | production build into `dist/` |
 
 CI runs the same gate on Linux with Node 22, checks the packed file list, and scans the history for secrets with the pinned gitleaks CLI (no licence needed). You can run the same scan locally with `gitleaks detect --redact`.

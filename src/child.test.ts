@@ -1,7 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { constants as fsConstants } from 'node:fs';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,8 +14,11 @@ import { readManifest, writeManifest } from './manifest.js';
 import { personalPromptPath } from './personal-prompt.js';
 import { scanRepos } from './registry.js';
 import { git } from './shell.js';
+import { taskSurfaceContents } from './templates.js';
 import { addReposToTask, endTask, startTask } from './task.js';
 import type { Manifest } from './types.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDir } from './testing/index.js';
 
 let base = '';
 let root = '';
@@ -28,8 +30,8 @@ const lockedDirs: string[] = [];
 const IGNORED = '.env.local\nlocal/\nlocallink\nlinkdir\n*.ignored\n';
 const PROMPT = 'Confirm the child plan.';
 const SELECTION_INVALID = 'The child task selection is not valid.';
-const CHECKOUT_REASON =
-  'The parent checkout is missing, has no commit, or does not use the task mirror recorded in its manifest; run chora doctor on the parent task.';
+const checkoutReason = (parent: string) =>
+  `The parent checkout is missing, has no commit, or does not use the task mirror recorded in its manifest; check the parent task with \`chora doctor ${parent} --json\`.`;
 const COPY_CHANGED = 'A selected path changed into a symbolic link or special file while it was being copied.';
 const CHILD_NOTE =
   /## Current State\n\n<!-- chora:start-failure -->\n- Workspace creation failed at (\S+): ([A-Z_]+) — (.+)\n- Repos, inherited materials or local files may be missing\. A child task cannot be resumed: check `chora end <task> --dry-run --json`, end this task, then run `chora child create` again\.\n<!-- \/chora:start-failure -->\n\n/;
@@ -47,7 +49,7 @@ else execFileSync('mkfifo', [target]);
 `;
 
 beforeEach(async () => {
-  base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-child-'));
+  base = await makeTempDir('chora-child-');
   root = path.join(base, 'root');
   sources = path.join(base, 'sources');
   config = path.join(base, 'config');
@@ -318,8 +320,8 @@ describe('child create', () => {
       mainOperation: 'succeeded',
       parent: { id: parent.id, slug: 'parent', name: parent.name, root: parent.root },
       repos: [
-        { repo: 'alpha', path: 'repos/alpha', parentBranch: `task/parent/alpha/${parent.id}`, baseSha: alphaSha, taskBranch: `task/kid-task/alpha/${task.id}` },
-        { repo: 'beta', path: 'repos/beta', parentBranch: null, baseSha: betaSha, taskBranch: `task/kid-task/beta/${task.id}` }
+        { repo: 'alpha', path: 'repos/alpha', parentBranch: `task/parent/${parent.id}`, baseSha: alphaSha, taskBranch: `task/kid-task/${task.id}` },
+        { repo: 'beta', path: 'repos/beta', parentBranch: null, baseSha: betaSha, taskBranch: `task/kid-task/${task.id}` }
       ],
       inputs: [
         { from: 'context/notes/design.md', to: 'context/inherited/notes/design.md' },
@@ -340,13 +342,13 @@ describe('child create', () => {
     expect(childManifest.defaults).toEqual(parentManifest.defaults);
     const fetch = { last_at: null, last_status: 'parent-head' };
     expect(childManifest.repos).toEqual({
-      alpha: { ...parentManifest.repos.alpha, base_ref: `task/parent/alpha/${parent.id}`, base_ref_resolved_sha: alphaSha, task_branch: `task/kid-task/alpha/${task.id}`, fetch },
-      beta: { ...parentManifest.repos.beta, base_ref: betaSha, base_ref_resolved_sha: betaSha, task_branch: `task/kid-task/beta/${task.id}`, fetch }
+      alpha: { ...parentManifest.repos.alpha, base_ref: `task/parent/${parent.id}`, base_ref_resolved_sha: alphaSha, task_branch: `task/kid-task/${task.id}`, fetch },
+      beta: { ...parentManifest.repos.beta, base_ref: betaSha, base_ref_resolved_sha: betaSha, task_branch: `task/kid-task/${task.id}`, fetch }
     });
     for (const [repo, sha] of [['alpha', alphaSha], ['beta', betaSha]]) {
       const repoPath = checkout(childRoot, repo!);
       expect(headOf(repoPath)).toBe(sha);
-      expect(git(['symbolic-ref', '--short', 'HEAD'], repoPath).stdout.trim()).toBe(`task/kid-task/${repo}/${task.id}`);
+      expect(git(['symbolic-ref', '--short', 'HEAD'], repoPath).stdout.trim()).toBe(`task/kid-task/${task.id}`);
       const commonDir = path.resolve(repoPath, git(['rev-parse', '--git-common-dir'], repoPath).stdout.trim());
       expect(await fs.realpath(commonDir)).toBe(await fs.realpath(parentManifest.repos[repo!]!.cache));
       expect(git(['remote', 'get-url', 'origin'], repoPath).stdout).toBe(git(['remote', 'get-url', 'origin'], checkout(parent.root, repo!)).stdout);
@@ -373,8 +375,8 @@ describe('child create', () => {
 
     const agents = await fs.readFile(path.join(childRoot, 'AGENTS.md'), 'utf8');
     expect(agents).toContain(`## Parent Task\n\n- Parent Task ID: ${parent.id}\n`);
-    expect(agents).toContain(`  - Base Ref: task/parent/alpha/${parent.id}\n  - Base Commit: ${alphaSha}\n  - Task Branch: task/kid-task/alpha/${task.id}\n`);
-    expect(agents).toContain(`  - Base Ref: ${betaSha}\n  - Base Commit: ${betaSha}\n  - Task Branch: task/kid-task/beta/${task.id}\n`);
+    expect(agents).toContain(`  - Base Ref: task/parent/${parent.id}\n  - Base Commit: ${alphaSha}\n  - Task Branch: task/kid-task/${task.id}\n`);
+    expect(agents).toContain(`  - Base Ref: ${betaSha}\n  - Base Commit: ${betaSha}\n  - Task Branch: task/kid-task/${task.id}\n`);
     expect(agents).toContain(`chora child return ${path.basename(childRoot)} --path result.md --json`);
     expect(await fs.readFile(path.join(childRoot, 'context/current-task.md'), 'utf8')).toContain('Child goal');
 
@@ -387,7 +389,7 @@ describe('child create', () => {
     const second = await createChildTask(root, parent.root, 'kid-two', { repos: ['alpha'] });
     const secondTask = second.task as Manifest['task'];
     expect(second.repos).toEqual([
-      { repo: 'alpha', path: 'repos/alpha', parentBranch: `task/parent/alpha/${parent.id}`, baseSha: laterSha, taskBranch: `task/kid-two/alpha/${secondTask.id}` }
+      { repo: 'alpha', path: 'repos/alpha', parentBranch: `task/parent/${parent.id}`, baseSha: laterSha, taskBranch: `task/kid-two/${secondTask.id}` }
     ]);
     expect(headOf(checkout(second.taskRoot as string, 'alpha'))).toBe(laterSha);
     expect(headOf(childAlpha)).toBe(alphaSha);
@@ -398,7 +400,47 @@ describe('child create', () => {
       inputs: [],
       repo_local_files: []
     });
-  }, 120_000);
+  }, externalTimeout(120_000));
+
+  it('gives every child repo the child task/<slug>/<id> branch, also from a parent repo that keeps its legacy per-repo branch', async () => {
+    const parent = await startParent(['alpha', 'beta']);
+    const parentManifest = await readManifest(parent.root);
+    expect(parentManifest.repos.alpha!.task_branch).toBe(`task/parent/${parent.id}`);
+    expect(parentManifest.repos.beta!.task_branch).toBe(`task/parent/${parent.id}`);
+    // alpha is a repo of a task an earlier version created: checkout, mirror and manifest carry task/<slug>/<repo>/<id>.
+    const legacyAlpha = `task/parent/alpha/${parent.id}`;
+    git(['branch', '-m', parentManifest.repos.alpha!.task_branch, legacyAlpha], checkout(parent.root, 'alpha'));
+    parentManifest.repos.alpha!.task_branch = legacyAlpha;
+    await writeManifest(parent.root, parentManifest);
+    for (const [file, content] of Object.entries(taskSurfaceContents(parent.root, parentManifest))) {
+      await fs.writeFile(path.join(parent.root, file), content);
+    }
+    const alphaSha = await commitFile(checkout(parent.root, 'alpha'), 'legacy.txt', 'legacy\n', 'legacy parent work');
+    const betaSha = headOf(checkout(parent.root, 'beta'));
+
+    const created = await cli('child', 'create', parent.name, 'legacy-kid', '--repo', 'alpha', '--repo', 'beta');
+    expect(created.code).toBe(0);
+    await valid('child-create-result', created.output);
+    const data = created.output.data;
+    const branch = `task/legacy-kid/${data.task.id}`;
+    expect(data.repos).toEqual([
+      { repo: 'alpha', path: 'repos/alpha', parentBranch: legacyAlpha, baseSha: alphaSha, taskBranch: branch },
+      { repo: 'beta', path: 'repos/beta', parentBranch: `task/parent/${parent.id}`, baseSha: betaSha, taskBranch: branch }
+    ]);
+    const childManifest = await readManifest(data.taskRoot);
+    expect(childManifest.repos.alpha).toMatchObject({ base_ref: legacyAlpha, base_ref_resolved_sha: alphaSha, task_branch: branch });
+    expect(childManifest.repos.beta).toMatchObject({ base_ref: `task/parent/${parent.id}`, base_ref_resolved_sha: betaSha, task_branch: branch });
+    for (const [repo, sha] of [['alpha', alphaSha], ['beta', betaSha]] as const) {
+      expect(git(['symbolic-ref', '--short', 'HEAD'], checkout(data.taskRoot, repo)).stdout.trim()).toBe(branch);
+      expect(headOf(checkout(data.taskRoot, repo))).toBe(sha);
+    }
+    // The parent keeps its branches.
+    expect(git(['branch', '--show-current'], checkout(parent.root, 'alpha')).stdout.trim()).toBe(legacyAlpha);
+    expect(git(['branch', '--show-current'], checkout(parent.root, 'beta')).stdout.trim()).toBe(`task/parent/${parent.id}`);
+    expect((await readManifest(parent.root)).repos.alpha!.task_branch).toBe(legacyAlpha);
+    expect((await cli('doctor', path.basename(data.taskRoot))).code).toBe(0);
+    expect((await cli('doctor', parent.name)).code).toBe(0);
+  }, externalTimeout(60_000));
 
   it('plans read-only with --dry-run, like start, and creates the same plan from the CLI with a log only in the child', async () => {
     const parent = await startParent(['alpha']);
@@ -425,9 +467,9 @@ describe('child create', () => {
         {
           repo: 'alpha',
           path: 'repos/alpha',
-          parentBranch: `task/parent/alpha/${parent.id}`,
+          parentBranch: `task/parent/${parent.id}`,
           baseSha: headOf(checkout(parent.root, 'alpha')),
-          taskBranch: `task/kid/alpha/${plan.task.id}`
+          taskBranch: `task/kid/${plan.task.id}`
         }
       ],
       inputs: [{ from: 'context/notes/design.md', to: 'context/inherited/notes/design.md' }],
@@ -444,7 +486,7 @@ describe('child create', () => {
     await valid('child-create-result', created.output);
     const data = created.output.data;
     expect(data.task.id).not.toBe(plan.task.id);
-    expect(data.repos).toEqual([{ ...plan.repos[0], taskBranch: `task/kid/alpha/${data.task.id}` }]);
+    expect(data.repos).toEqual([{ ...plan.repos[0], taskBranch: `task/kid/${data.task.id}` }]);
     expect({ parent: data.parent, inputs: data.inputs, repoLocalFiles: data.repoLocalFiles }).toEqual({
       parent: plan.parent,
       inputs: plan.inputs,
@@ -452,12 +494,12 @@ describe('child create', () => {
     });
     const logged = await runIndex(data.taskRoot);
     expect(logged).toEqual([
-      { loggedAt: expect.any(String), command: 'child create', ok: true, error: null, dir: expect.stringMatching(/^chora-child-create-\d+$/) }
+      { loggedAt: expect.any(String), command: 'child create', ok: true, error: null, dir: expect.stringMatching(/^chora-child-create-\d+$/), durationMs: expect.any(Number) }
     ]);
     await valid('run-index-entry', logged[0]);
     await valid('child-create-result', JSON.parse(await fs.readFile(path.join(data.taskRoot, 'context/runs', logged[0]!.dir as string, 'command-result.json'), 'utf8')));
     expect(await runIndex(parent.root)).toEqual([]);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('collects every selection problem in one VALIDATION_ERROR and creates nothing', async () => {
     const parent = await startParent(['alpha', 'beta', 'gamma']);
@@ -517,7 +559,7 @@ describe('child create', () => {
     const input = (value: string, reason: string) => ({ kind: 'input', path: value, reason });
     const local = (repo: string, value: string, reason: string) => ({ kind: 'repo-local-file', repo, path: value, reason });
     const problems = [
-      { kind: 'repo', repo: 'gamma', path: 'repos/gamma', reason: CHECKOUT_REASON },
+      { kind: 'repo', repo: 'gamma', path: 'repos/gamma', reason: checkoutReason(parent.name) },
       ...['', '/', absolute, 'C:/context/notes', 'context\\notes', 'context/no\0tes', 'context//notes', './context/notes', 'context/../context/notes'].map((value) => input(value, form)),
       input('notes/design.md', outside), input('context', outside), input('context/', outside),
       input('context/.git/config', gitMetadata), input('context/notes/.git', gitMetadata),
@@ -563,7 +605,7 @@ describe('child create', () => {
       }
     });
     expect(await snapshot(root, (relative) => relative === 'cache')).toEqual(before);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('stops on a selected path that cannot be inspected, without listing it as a problem or creating anything', async () => {
     const parent = await startParent(['alpha']);
@@ -620,7 +662,7 @@ describe('child create', () => {
     expect(unresolved.code).toBe(3);
     expect(unresolved.error.error).toMatchObject({ code: 'CONFIG_ERROR', message: 'Task not found: no-such-task' });
     expect(await taskNames()).toEqual([parent.name, path.basename(childRoot)].sort());
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('refuses a parent from another agent root, a hand-copied parent with the same id and an ending parent, creating nothing in either root', async () => {
     const parent = await startParent(['alpha']);
@@ -657,7 +699,7 @@ describe('child create', () => {
     }
     expect(await snapshot(root, skipCache)).toEqual(rootBefore);
     expect(await snapshot(otherRoot, skipCache)).toEqual(otherBefore);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('accepts this root’s parent through a symlinked task directory, tasks directory or agent root', async () => {
     const parent = await startParent(['alpha']);
@@ -687,7 +729,7 @@ describe('child create', () => {
     }
     const children = (await endTask(root, parent.root, false)).children as Array<{ name: string }>;
     expect(children.map((child) => child.name)).toEqual(created.map((child) => path.basename(child.taskRoot as string)));
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('fails without leaving a child while another holder has the parent operation lock, and the parent can still end', async () => {
     const parent = await startParent(['alpha']);
@@ -706,7 +748,7 @@ describe('child create', () => {
     expect(blocked.error.error).toMatchObject({
       code: 'BLOCKING_STATE',
       message,
-      hint: 'Wait for the owner. After a crash, inspect the workspace and use hooks unlock with this exact lock ID.'
+      hint: 'Wait for the owner (`chora hooks locks --json` lists it). After a crash, inspect the workspace, then run `chora hooks unlock --task-id <id> --lock-id <id> --note <text> --execute --json` with the task ID and lock ID that hooks locks reports for this lock.'
     });
     const details = blocked.error.error.details;
     expect(details).toMatchObject({
@@ -727,7 +769,7 @@ describe('child create', () => {
     await fs.rm(path.join(config, 'hooks.json'));
     await endTask(root, parent.root, true, { reclaim: 'sync' });
     expect(await taskNames()).toEqual([]);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('fails without leaving a child when the parent stops being active before child create records it', async () => {
     const parent = await startParent(['alpha']);
@@ -750,7 +792,7 @@ describe('child create', () => {
 
     await fs.rename(terminating, parent.root);
     expect(await endTask(root, parent.root, false)).not.toHaveProperty('children');
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('reports parent checkouts that are missing, have no commit or use another mirror', async () => {
     const parent = await startParent(['alpha', 'beta', 'gamma']);
@@ -763,7 +805,7 @@ describe('child create', () => {
     const error = await caught(createChildTask(root, parent.id, 'kid', { repos: ['alpha', 'beta', 'gamma'] }));
     expect(error).toMatchObject({ code: 'VALIDATION_ERROR', message: SELECTION_INVALID });
     expect(error.details).toEqual({
-      problems: ['alpha', 'beta', 'gamma'].map((repo) => ({ kind: 'repo', repo, path: `repos/${repo}`, reason: CHECKOUT_REASON }))
+      problems: ['alpha', 'beta', 'gamma'].map((repo) => ({ kind: 'repo', repo, path: `repos/${repo}`, reason: checkoutReason(parent.name) }))
     });
     expect(await taskNames()).toEqual([parent.name]);
   });
@@ -813,7 +855,7 @@ describe('child create', () => {
     const created = await createChildTask(root, parent.id, 'kid', { repos: ['alpha', 'beta', 'gamma'] });
     expect(created.mainOperation).toBe('succeeded');
     expect(await entries(checkout(created.taskRoot as string, 'beta'))).not.toContain('kept.ignored');
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('refuses when the slug or the reserved child path appears while child create acquires its operation lock', async () => {
     const parent = await startParent(['alpha']);
@@ -849,7 +891,7 @@ describe('child create', () => {
     expect(occupied.error.error).toMatchObject({ code: 'BLOCKING_STATE', message, details: { slug: 'kid', operationId: expect.any(String) } });
     expect(reserved).toMatch(/\/task-kid-[0-9a-f]{8}$/);
     expect(await entries(reserved)).toEqual([]);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('removes the child directory when creation fails before the task files exist', async () => {
     const parent = await startParent(['alpha']);
@@ -871,7 +913,8 @@ describe('child create', () => {
     expect(await taskNames()).toEqual([parent.name]);
     await fs.rm(path.join(config, 'hooks.json'));
 
-    const childAgents = /\/tasks\/task-kid-[0-9a-f]{8}\/AGENTS\.md$/;
+    // Task files are staged under context/ and renamed into place, so the write that fails is the staged one.
+    const childAgents = /\/tasks\/task-kid-[0-9a-f]{8}\/context\/\.AGENTS\.md\.tmp-/;
     const writeFile = fs.writeFile.bind(fs);
     vi.spyOn(fs, 'writeFile').mockImplementation(async (...args) => {
       if (childAgents.test(String(args[0]))) throw new Error('fixture render denied');
@@ -893,7 +936,7 @@ describe('child create', () => {
     const leftovers = (await taskNames()).filter((name) => name !== parent.name);
     expect(leftovers).toEqual([expect.stringMatching(/^task-kid-[0-9a-f]{8}$/)]);
     expect(await entries(path.join(root, 'tasks', leftovers[0]!))).not.toContain('AGENTS.md');
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('keeps a child whose doctor fails after creation with a marked note and its log, and lets end and a new child create recover', async () => {
     const parent = await startParent(['alpha']);
@@ -909,8 +952,9 @@ describe('child create', () => {
     expect(failed.code).toBe(1);
     await valid('command-result', failed.error);
     const message = 'Task doctor failed after child create.';
-    expect(failed.error.error).toMatchObject({ code: 'VALIDATION_ERROR', message, hint: 'Run chora doctor for details before using this workspace.' });
+    expect(failed.error.error).toMatchObject({ code: 'VALIDATION_ERROR', message });
     const details = failed.error.error.details;
+    expect(failed.error.error.hint).toBe(`Run \`chora doctor ${path.basename(details.taskRoot)} --json\` for details before using this workspace.`);
     expect(details).toMatchObject({
       taskRoot: expect.stringMatching(/\/task-kid-[0-9a-f]{8}$/),
       doctor: { operational: false },
@@ -926,7 +970,7 @@ describe('child create', () => {
     expect(JSON.parse(await fs.readFile(path.join(childRoot, 'context/inherited/files.json'), 'utf8'))).toMatchObject({ version: 1 });
     const logged = await runIndex(childRoot);
     expect(logged).toEqual([
-      { loggedAt: expect.any(String), command: 'child create', ok: false, error: { code: 'VALIDATION_ERROR', message }, dir: expect.stringMatching(/^chora-child-create-\d+$/) }
+      { loggedAt: expect.any(String), command: 'child create', ok: false, error: { code: 'VALIDATION_ERROR', message }, dir: expect.stringMatching(/^chora-child-create-\d+$/), durationMs: expect.any(Number) }
     ]);
     await valid('run-index-entry', logged[0]);
     expect(await snapshot(path.join(parent.root, 'context/runs'))).toEqual(parentRuns);
@@ -956,7 +1000,7 @@ describe('child create', () => {
     const recreated = await createChildTask(root, parent.id, 'kid', { repos: ['alpha'] });
     expect(recreated.mainOperation).toBe('succeeded');
     expect(await fs.readFile(path.join(recreated.taskRoot as string, 'context/current-task.md'), 'utf8')).not.toContain('chora:start-failure');
-  }, 120_000);
+  }, externalTimeout(120_000));
 
   it('keeps the child and names the source when a selected path turns into a link or special file while it is copied', async () => {
     const parent = await startParent(['alpha']);
@@ -992,7 +1036,7 @@ describe('child create', () => {
       details: { source: nested, taskRoot: expect.stringMatching(/\/task-kid-two-[0-9a-f]{8}$/) }
     });
     expect(await snapshot(path.join(fifo.details.taskRoot, 'context/inherited'))).toEqual({ evidence: 'dir', 'evidence/run1': 'dir' });
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('keeps the child and names the source when a local repo file turns into a link or a FIFO after planning, without following or waiting on it', async () => {
     const parent = await startParent(['alpha']);
@@ -1033,7 +1077,7 @@ describe('child create', () => {
     });
     expect(await entries(checkout(fifo.details.taskRoot, 'alpha'))).not.toContain('.env.local');
     expect(await fs.readFile(path.join(fifo.details.taskRoot, 'context/current-task.md'), 'utf8')).toMatch(CHILD_NOTE);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('asks for caller prompts before anything exists, then runs the confirmed child create in the printed order', async () => {
     const parent = await startParent(['alpha']);
@@ -1127,7 +1171,7 @@ describe('child create', () => {
     expect(operation).toMatchObject({ kind: 'create', status: 'succeeded', failure: null, manifest: { task: { parent_id: parent.id } } });
     await valid('hook-operation', operation);
     expect(headOf(checkout(data.taskRoot, 'alpha'))).toBe(baseSha);
-  }, 120_000);
+  }, externalTimeout(120_000));
 
   it('rejects a caller prompt changed while child create acquires its lock without running any Hook, then accepts the new token', async () => {
     const parent = await startParent(['alpha']);
@@ -1156,7 +1200,7 @@ describe('child create', () => {
     const created = await cli(...args, '--confirm', details.token);
     expect(created.code).toBe(0);
     expect(created.output.data.task.parent_id).toBe(parent.id);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('reports exit 6 in the shape of hook-confirmation-error.schema.json', async () => {
     const parent = await startParent(['alpha']);
@@ -1278,7 +1322,7 @@ describe('child return', () => {
     });
     const logged = await runIndex(parent.root);
     expect(logged).toEqual([
-      { loggedAt: expect.any(String), command: 'child return', ok: true, error: null, dir: expect.stringMatching(/^chora-child-return-\d+$/) }
+      { loggedAt: expect.any(String), command: 'child return', ok: true, error: null, dir: expect.stringMatching(/^chora-child-return-\d+$/), durationMs: expect.any(Number) }
     ]);
     await valid('run-index-entry', logged[0]);
     await valid('child-return-result', JSON.parse(await fs.readFile(path.join(parent.root, 'context/runs', logged[0]!.dir as string, 'command-result.json'), 'utf8')));
@@ -1319,7 +1363,7 @@ describe('child return', () => {
       problems: [{ kind: 'path', path: 'linked/file.md', reason: `The parent destination cannot be used: ${destination}/linked is a symbolic link.` }]
     });
     expect(await entries(path.join(parent.root, 'context/notes'))).not.toContain('file.md');
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('hands back a child passed through a symbolic link under its task directory name, never under the link name', async () => {
     const { parent, childRoot, childName, childId } = await parentWithChild();
@@ -1458,7 +1502,7 @@ describe('child return', () => {
     expect(await runIndex(parent.root)).toEqual([]);
     expect(await runIndex(childRoot)).toEqual([]);
     expect(await listHookLocks(root)).toEqual([]);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('coordinates child return --replace with the child operation lock so concurrent end cannot erase existing parent results', async () => {
     const { parent, childRoot, childName, childId } = await parentWithChild();
@@ -1494,7 +1538,7 @@ describe('child return', () => {
     expect(blocked.error.error).toMatchObject({
       code: 'BLOCKING_STATE',
       message: lockMessage,
-      hint: 'Wait for the owner. After a crash, inspect the workspace and use hooks unlock with this exact lock ID.'
+      hint: 'Wait for the owner (`chora hooks locks --json` lists it). After a crash, inspect the workspace, then run `chora hooks unlock --task-id <id> --lock-id <id> --note <text> --execute --json` with the task ID and lock ID that hooks locks reports for this lock.'
     });
     expect(blocked.error.error.details).toMatchObject({
       taskId: 'operation:kid',
@@ -1552,7 +1596,7 @@ describe('child return', () => {
     expect(concurrentEnd!.error.error).toMatchObject({
       code: 'BLOCKING_STATE',
       message: lockMessage,
-      hint: 'Wait for the owner. After a crash, inspect the workspace and use hooks unlock with this exact lock ID.'
+      hint: 'Wait for the owner (`chora hooks locks --json` lists it). After a crash, inspect the workspace, then run `chora hooks unlock --task-id <id> --lock-id <id> --note <text> --execute --json` with the task ID and lock ID that hooks locks reports for this lock.'
     });
     expect(concurrentEnd!.error.error.details).toMatchObject({
       taskId: 'operation:kid',
@@ -1575,7 +1619,7 @@ describe('child return', () => {
     await valid('end-result', endedAfter.output);
     expect(await fs.readFile(resultDest, 'utf8')).toBe('result v2\n');
     expect(await taskNames()).toEqual([parent.name]);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('refuses a destination or source that goes through a file, in the plan and the dry-run alike, and copies none of the valid entries', async () => {
     const { parent, childRoot, childName } = await parentWithChild();
@@ -1669,7 +1713,7 @@ describe('child tasks in other commands', () => {
       expect(started.error.error).toEqual({
         code: 'VALIDATION_ERROR',
         message: 'The slug belongs to a child task, which start cannot resume.',
-        hint: 'Use a different slug for a new task. If creating the child task failed, end it with chora end <task> --execute --json and run chora child create again.',
+        hint: `Use a different slug for a new task. If creating the child task failed, end it with \`chora end ${childName} --execute --json\` and run chora child create again.`,
         details: { childRoot, parentId: parent.id }
       });
     }
@@ -1705,7 +1749,7 @@ describe('child tasks in other commands', () => {
     expect(doctor.code).toBe(0);
     await valid('doctor-result', doctor.output.data);
     expect(doctor.output.data.task).toMatchObject({ id: (created.task as Manifest['task']).id, parent_id: parent.id });
-  }, 60_000);
+  }, externalTimeout(60_000));
 });
 
 describe('end with child tasks', () => {
@@ -1763,7 +1807,7 @@ describe('end with child tasks', () => {
     expect(ended.code).toBe(0);
     await valid('end-result', ended.output);
     expect(await taskNames()).toEqual([]);
-  }, 180_000);
+  }, externalTimeout(180_000));
 
   it('refuses under its operation lock a parent whose child appeared after the first check, and keeps the parent intact', async () => {
     const parent = await startParent(['alpha']);
@@ -1796,5 +1840,5 @@ describe('end with child tasks', () => {
     await endTask(root, kid!.taskRoot as string, true, { reclaim: 'sync' });
     await endTask(root, parent.root, true, { reclaim: 'sync' });
     expect(await taskNames()).toEqual([]);
-  }, 60_000);
+  }, externalTimeout(60_000));
 });

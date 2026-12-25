@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { makeTempDir } from './testing/index.js';
 import {
   defaultLaunchConfig,
   defaultUserConfigEnv,
@@ -63,7 +64,7 @@ describe('user launch config location', () => {
   });
 
   it('returns defaults when the file is absent and parses a valid config', async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-launch-'));
+    const dir = await makeTempDir('chora-launch-');
     const env = envFor({ platform: 'linux', homedir: '/home/x', env: { CHORA_CONFIG_HOME: dir } });
 
     const empty = await readLaunchConfig(env);
@@ -97,7 +98,7 @@ describe('user launch config location', () => {
   });
 
   it('rejects unknown fields, wrong schema version, and raw shell strings via strict schema', async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-launch-bad-'));
+    const dir = await makeTempDir('chora-launch-bad-');
     const env = envFor({ platform: 'linux', homedir: '/home/x', env: { CHORA_CONFIG_HOME: dir } });
     const filePath = path.join(dir, 'launch.yaml');
 
@@ -120,7 +121,7 @@ describe('user launch config location', () => {
   });
 
   it('distinguishes a missing file, an empty file, unreadable files, and invalid YAML', async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-launch-read-'));
+    const dir = await makeTempDir('chora-launch-read-');
     const env = envFor({ platform: 'linux', homedir: '/home/x', env: { CHORA_CONFIG_HOME: dir } });
     const filePath = path.join(dir, 'launch.yaml');
 
@@ -141,7 +142,7 @@ describe('user launch config location', () => {
 
     // A directory at the config path (EISDIR) is unreadable, not "missing": it must
     // surface loudly with the path instead of falling back to defaults.
-    const dirAtPath = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-launch-dir-'));
+    const dirAtPath = await makeTempDir('chora-launch-dir-');
     const dirEnv = envFor({ platform: 'linux', homedir: '/home/x', env: { CHORA_CONFIG_HOME: dirAtPath } });
     await fs.mkdir(path.join(dirAtPath, 'launch.yaml'));
     await expect(readLaunchConfig(dirEnv)).rejects.toMatchObject({
@@ -153,7 +154,7 @@ describe('user launch config location', () => {
     // An unreadable file (mode 000) also surfaces loudly rather than falling back.
     // Skipped when running as root, where the permission bit is ignored.
     if (process.getuid && process.getuid() !== 0) {
-      const noReadDir = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-launch-noread-'));
+      const noReadDir = await makeTempDir('chora-launch-noread-');
       const noReadEnv = envFor({ platform: 'linux', homedir: '/home/x', env: { CHORA_CONFIG_HOME: noReadDir } });
       const noReadPath = path.join(noReadDir, 'launch.yaml');
       await fs.writeFile(noReadPath, 'schema_version: 1\n');

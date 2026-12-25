@@ -5,16 +5,19 @@ import { createHash } from 'node:crypto';
 import { createServer, type ServerResponse } from 'node:http';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { runBounded, type RunResult } from './shell.js';
+import { externalTimeout } from './testing/external-timeout.js';
 import { digestTree, readJson, updatePaths, type Installation } from './update-store.js';
 import type { UpdateState } from './update.js';
+import { makeTempDirSync } from './testing/index.js';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const npm = fs.realpathSync(path.join(path.dirname(process.execPath), 'npm'));
 // These groups pack and install the real package, which took 10-24s per case on
-// a slow release worker and 40s once on CI; the default 30s is too tight.
-const realPackageTestTimeoutMs = 90_000;
+// a slow release worker and 40s once on CI; the default 30s is too tight. Every budget below that waits for a real
+// npm or Node process goes through `externalTimeout`, so `TEST_EXTERNAL_TIMEOUT_SCALE` stretches all of them together.
+const realPackageTestTimeoutMs = externalTimeout(90_000);
 const fixtures: Array<{ close: () => Promise<void> }> = [];
 
 function write(file: string, content: string): void {
@@ -22,7 +25,7 @@ function write(file: string, content: string): void {
   fs.writeFileSync(file, content);
 }
 
-async function until<T>(read: () => T | undefined | false, message: string, timeout = 12000): Promise<T> {
+async function until<T>(read: () => T | undefined | false, message: string, timeout = externalTimeout(12000)): Promise<T> {
   const end = Date.now() + timeout;
   while (Date.now() < end) {
     const result = read();
@@ -80,13 +83,110 @@ export async function installSkill(name = 'chora') {
 
 interface PackageFixtureOptions {
   fullPackage?: boolean;
+  // Pack inside this fixture, with its own temporary npm cache, instead of reusing the file's packages.
+  ownPack?: boolean;
   beforeInstall?: (paths: { temporary: string; home: string; claudeHome: string }) => void;
   allowInstallFailure?: boolean;
   oneTimePrefix?: boolean;
 }
 
+interface BuiltPackage { payload: string; manifest: Record<string, unknown>; tarball: Buffer; integrity: string }
+
+/* Builds the payload of one fixture version in `payload` (production modules transpiled from src, the Skill with
+ * the version substituted, the dependencies copied) and packs it with npm in `env`. */
+async function buildPackage(payload: string, version: string, fullPackage: boolean, env: NodeJS.ProcessEnv): Promise<BuiltPackage> {
+  const sourcePackage = readJson<{ dependencies: Record<string, string> }>(path.join(repo, 'package.json'))!;
+  const dependencies = fullPackage ? sourcePackage.dependencies : { semver: '7.8.2' };
+  const manifest = { name: '@reunion-labs/chora', version, type: 'module', engines: { node: '>=20' },
+    bin: { 'chora': 'dist/launcher.js' }, scripts: { postinstall: 'node scripts/postinstall.mjs' },
+    dependencies, bundledDependencies: Object.keys(dependencies) };
+  // Every production module: neither the tests nor the test support, which the build leaves out too.
+  const modules = fullPackage
+    ? (fs.readdirSync(path.join(repo, 'src'), { recursive: true }) as string[]).filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts') && !file.startsWith(`test-support${path.sep}`)).map((file) => file.slice(0, -3))
+    : ['launcher', 'launch', 'compile-cache', 'postinstall', 'update', 'worker-command', 'update-store', 'shell', 'errors', 'node-version', 'distribution', 'identity'];
+  write(path.join(payload, 'package.json'), JSON.stringify(manifest));
+  for (const module of modules) {
+    const source = fs.readFileSync(path.join(repo, 'src', `${module}.ts`), 'utf8');
+    const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
+    write(path.join(payload, 'dist', `${module}.js`), compiled);
+  }
+  if (!fullPackage) {
+    // The worker entry, reduced to what the fixture observes: it records itself, then runs the update.
+    write(path.join(payload, 'dist/worker.js'), `import fs from 'node:fs';
+fs.appendFileSync(process.env.FIXTURE_WORKERS, JSON.stringify({ pid: process.pid, child: process.env.CHORA_UPDATE_CHILD }) + '\\n');
+import { executeUpdate } from './update.js';
+if (process.argv[2] === 'update') await executeUpdate({ automatic: true });
+`);
+  }
+  fs.chmodSync(path.join(payload, 'dist/launcher.js'), 0o755);
+  if (!fullPackage) {
+    write(path.join(payload, 'dist/index.js'), businessCli);
+    write(path.join(payload, 'dist/skill.js'), skillInstaller);
+    write(path.join(payload, 'dist/late-resource.js'), `export const resource = '${version}';\n`);
+  }
+  write(path.join(payload, 'scripts/postinstall.mjs'), fs.readFileSync(path.join(repo, 'scripts/postinstall.mjs'), 'utf8'));
+  for (const name of ['chora']) {
+    if (fullPackage) {
+      fs.cpSync(path.join(repo, 'skills', name), path.join(payload, 'skills', name), { recursive: true });
+      const skillPath = path.join(payload, 'skills', name, 'SKILL.md');
+      const content = fs.readFileSync(skillPath, 'utf8').replace(/^(\s*version:\s*)["']?[^\r\n"']+["']?$/m, `$1"${version}"`);
+      write(skillPath, content);
+    } else {
+      write(path.join(payload, 'skills', name, 'SKILL.md'), `---\nname: ${name}\nversion: ${version}\n---\n# ${name}\n`);
+      write(path.join(payload, 'skills', name, 'references/detail.md'), `${version} complete bundled payload\n`);
+    }
+  }
+  for (const dependency of Object.keys(dependencies)) {
+    fs.cpSync(path.join(repo, 'node_modules', dependency), path.join(payload, 'node_modules', dependency), { recursive: true, dereference: true });
+  }
+  const pack = await runBounded(process.execPath, [npm, 'pack', '--ignore-scripts', '--json'], { cwd: payload, env, timeoutMs: externalTimeout(10000) });
+  expect(pack.status, pack.stderr).toBe(0);
+  const [{ filename }] = JSON.parse(pack.stdout) as Array<{ filename: string }>;
+  const tarball = fs.readFileSync(path.join(payload, filename));
+  return { payload, manifest, tarball, integrity: `sha512-${createHash('sha512').update(tarball).digest('base64')}` };
+}
+
+/* The bytes of a fixture package depend only on whether it is the complete package and on its version: no path of
+ * a case gets into it. So each of the four is built once per file, inside the first case that needs it (within that
+ * case's budget), and every later case serves the same tarball and reads the same payload directory. After the file,
+ * each payload must still have the digest it had when it was packed (no case wrote to it), and is removed. */
+const sharedPackages = new Map<string, Promise<BuiltPackage & { digest: string }>>();
+let sharedPackageRoot: string | undefined;
+afterAll(async () => {
+  try {
+    for (const result of await Promise.allSettled(sharedPackages.values())) {
+      if (result.status === 'fulfilled') expect(digestTree(result.value.payload), result.value.payload).toBe(result.value.digest);
+    }
+  } finally {
+    if (sharedPackageRoot) fs.rmSync(sharedPackageRoot, { recursive: true, force: true });
+  }
+});
+
+function sharedPackage(version: string, fullPackage: boolean): Promise<BuiltPackage> {
+  const key = `${fullPackage ? 'complete' : 'reduced'}-${version}`;
+  let built = sharedPackages.get(key);
+  if (!built) {
+    sharedPackageRoot ??= fs.realpathSync(makeTempDirSync('agent-update-packages-'));
+    const home = path.join(sharedPackageRoot, 'home'), config = path.join(sharedPackageRoot, 'npmrc'), globalConfig = path.join(sharedPackageRoot, 'global-npmrc');
+    fs.mkdirSync(home, { recursive: true });
+    write(config, '');
+    write(globalConfig, '');
+    // npm pack alone, isolated like the fixtures' own npm: a temporary HOME, user and global config and cache.
+    const env: NodeJS.ProcessEnv = {
+      HOME: home, USERPROFILE: home, PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin`,
+      XDG_CACHE_HOME: path.join(sharedPackageRoot, 'xdg-cache'), XDG_CONFIG_HOME: path.join(sharedPackageRoot, 'xdg-config'),
+      npm_config_userconfig: config, npm_config_globalconfig: globalConfig, NPM_CONFIG_PREFIX: undefined,
+      npm_config_cache: path.join(sharedPackageRoot, 'pack-cache'), NPM_CONFIG_CACHE: undefined,
+      npm_config_audit: 'false', npm_config_fund: 'false', npm_config_update_notifier: 'false'
+    };
+    built = buildPackage(path.join(sharedPackageRoot, key), version, fullPackage, env).then((value) => ({ ...value, digest: digestTree(value.payload) }));
+    sharedPackages.set(key, built);
+  }
+  return built;
+}
+
 async function registryFixture(cliOnly = false, options: PackageFixtureOptions = {}) {
-  const temporary = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'agent-update-integration-')));
+  const temporary = fs.realpathSync(makeTempDirSync('agent-update-integration-'));
   const home = path.join(temporary, 'home'), prefix = path.join(temporary, 'prefix');
   const claudeHome = path.join(temporary, 'claude'), cache = path.join(temporary, 'npm-cache');
   const root = path.join(prefix, 'lib/node_modules/@reunion-labs/chora');
@@ -146,61 +246,20 @@ async function registryFixture(cliOnly = false, options: PackageFixtureOptions =
     FIXTURE_WORKERS: workerLog, FIXTURE_SKILL_INSTALLS: skillLog,
     FIXTURE_STARTED: path.join(temporary, 'started'), FIXTURE_RELEASE: path.join(temporary, 'release')
   };
-  const command = (executable: string, args: string[], overrides: NodeJS.ProcessEnv = {}) => runBounded(executable, args, { cwd: home, env: { ...env, ...overrides }, timeoutMs: 15000 });
+  const command = (executable: string, args: string[], overrides: NodeJS.ProcessEnv = {}) => runBounded(executable, args, { cwd: home, env: { ...env, ...overrides }, timeoutMs: externalTimeout(15000) });
+  const payloads = new Map<string, string>();
   for (const version of ['2.3.0', '2.3.1']) {
-    const payload = path.join(temporary, `package-${version}`);
-    const sourcePackage = readJson<{ dependencies: Record<string, string> }>(path.join(repo, 'package.json'))!;
-    const dependencies = options.fullPackage ? sourcePackage.dependencies : { semver: '7.8.2' };
-    const manifest = { name: '@reunion-labs/chora', version, type: 'module', engines: { node: '>=20' },
-      bin: { 'chora': 'dist/launcher.js' }, scripts: { postinstall: 'node scripts/postinstall.mjs' },
-      dependencies, bundledDependencies: Object.keys(dependencies) };
-    const modules = options.fullPackage
-      ? (fs.readdirSync(path.join(repo, 'src'), { recursive: true }) as string[]).filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts')).map((file) => file.slice(0, -3))
-      : ['launcher', 'launch', 'postinstall', 'update', 'worker-command', 'update-store', 'shell', 'errors', 'node-version', 'distribution', 'identity'];
-    write(path.join(payload, 'package.json'), JSON.stringify(manifest));
-    for (const module of modules) {
-      const source = fs.readFileSync(path.join(repo, 'src', `${module}.ts`), 'utf8');
-      const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
-      write(path.join(payload, 'dist', `${module}.js`), compiled);
-    }
-    if (!options.fullPackage) {
-      // The worker entry, reduced to what the fixture observes: it records itself, then runs the update.
-      write(path.join(payload, 'dist/worker.js'), `import fs from 'node:fs';
-fs.appendFileSync(process.env.FIXTURE_WORKERS, JSON.stringify({ pid: process.pid, child: process.env.CHORA_UPDATE_CHILD }) + '\\n');
-import { executeUpdate } from './update.js';
-if (process.argv[2] === 'update') await executeUpdate({ automatic: true });
-`);
-    }
-    fs.chmodSync(path.join(payload, 'dist/launcher.js'), 0o755);
-    if (!options.fullPackage) {
-      write(path.join(payload, 'dist/index.js'), businessCli);
-      write(path.join(payload, 'dist/skill.js'), skillInstaller);
-      write(path.join(payload, 'dist/late-resource.js'), `export const resource = '${version}';\n`);
-    }
-    write(path.join(payload, 'scripts/postinstall.mjs'), fs.readFileSync(path.join(repo, 'scripts/postinstall.mjs'), 'utf8'));
-    for (const name of ['chora']) {
-      if (options.fullPackage) {
-        fs.cpSync(path.join(repo, 'skills', name), path.join(payload, 'skills', name), { recursive: true });
-        const skillPath = path.join(payload, 'skills', name, 'SKILL.md');
-        const content = fs.readFileSync(skillPath, 'utf8').replace(/^(\s*version:\s*)["']?[^\r\n"']+["']?$/m, `$1"${version}"`);
-        write(skillPath, content);
-      } else {
-        write(path.join(payload, 'skills', name, 'SKILL.md'), `---\nname: ${name}\nversion: ${version}\n---\n# ${name}\n`);
-        write(path.join(payload, 'skills', name, 'references/detail.md'), `${version} complete bundled payload\n`);
-      }
-    }
-    for (const dependency of Object.keys(dependencies)) {
-      fs.cpSync(path.join(repo, 'node_modules', dependency), path.join(payload, 'node_modules', dependency), { recursive: true, dereference: true });
-    }
-    const pack = await runBounded(process.execPath, [npm, 'pack', '--ignore-scripts', '--json'], { cwd: payload, env: { ...env, npm_config_cache: path.join(temporary, 'pack-cache') }, timeoutMs: 10000 });
-    expect(pack.status, pack.stderr).toBe(0);
-    const [{ filename }] = JSON.parse(pack.stdout) as Array<{ filename: string }>;
-    const tarball = fs.readFileSync(path.join(payload, filename));
-    packages.set(version, { manifest, tarball, integrity: `sha512-${createHash('sha512').update(tarball).digest('base64')}` });
+    const built = options.ownPack
+      ? await buildPackage(path.join(temporary, `package-${version}`), version, Boolean(options.fullPackage), { ...env, npm_config_cache: path.join(temporary, 'pack-cache') })
+      : await sharedPackage(version, Boolean(options.fullPackage));
+    payloads.set(version, built.payload);
+    packages.set(version, built);
   }
   const paths = updatePaths(root);
   const fixture = { temporary, root, home, prefix, claudeHome, paths, requests, env, registry, workerLog, skillLog,
     installResult: undefined as RunResult | undefined,
+    /** The directory a version's tarball was packed from. */
+    payload: (version: string) => payloads.get(version)!,
     command,
     cli: (args: string[], overrides: NodeJS.ProcessEnv = {}) => command(path.join(prefix, 'bin/chora'), args, overrides),
     hold: () => { held = true; },
@@ -210,7 +269,7 @@ if (process.argv[2] === 'update') await executeUpdate({ automatic: true });
       fixture.release();
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
-      await until(() => !fs.existsSync(paths.lock), 'isolated update worker to exit', 5000);
+      await until(() => !fs.existsSync(paths.lock), 'isolated update worker to exit', externalTimeout(5000));
       fs.rmSync(temporary, { recursive: true, force: true });
     }
   };
@@ -347,7 +406,7 @@ describe('real npm global installation and detached update integration', { timeo
  * No business CLI or Skill installer implementation is replaced in this group. */
 describe('complete production package installation, update and recovery', { timeout: realPackageTestTimeoutMs }, () => {
   it('isolates real pack, bootstrap and update caches from inherited uppercase npm configuration', async () => {
-    const external = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-update-external-cache-'));
+    const external = makeTempDirSync('agent-update-external-cache-');
     const sentinel = path.join(external, 'sentinel'), original = 'external cache sentinel must stay unchanged\n';
     write(sentinel, original);
     try {
@@ -355,7 +414,8 @@ describe('complete production package installation, update and recovery', { time
       vi.stubEnv('NPM_CONFIG_CACHE', undefined);
       vi.stubEnv('npm_config_cache', path.join(external, 'lowercase-cache'));
       vi.stubEnv('NPM_CONFIG_CACHE', path.join(sentinel, 'npm')); // ENOTDIR even as root
-      const f = await registryFixture(false, { fullPackage: true });
+      // The pack is part of what this case proves, so it packs its own tarballs instead of reusing the file's.
+      const f = await registryFixture(false, { fullPackage: true, ownPack: true });
       for (const name of ['pack-cache', 'npm-cache']) {
         expect(fs.statSync(path.join(f.temporary, name, '_cacache')).isDirectory()).toBe(true);
       }
@@ -388,11 +448,16 @@ describe('complete production package installation, update and recovery', { time
     expect(installed.skills).toHaveLength(2);
     expect(readJson<{ version: string }>(path.join(f.root, 'node_modules/skills/package.json'))?.version).toBe('1.4.4');
     for (const skill of installed.skills) {
-      expect(digestTree(skill.target)).toBe(digestTree(path.join(f.temporary, 'package-2.3.0', 'skills', skill.name)));
+      expect(digestTree(skill.target)).toBe(digestTree(path.join(f.payload('2.3.0'), 'skills', skill.name)));
       expect(fs.realpathSync(skill.target)).toBe(path.join(f.root, 'skills', skill.name));
       expect(fs.readdirSync(path.dirname(skill.target))).toEqual(['chora']);
     }
     success(await f.cli(['--version', '--no-auto-update']), '2.3.0');
+    // The installed bin turns on the compile cache under the core's own name in the user cache directory, when no
+    // NODE_COMPILE_CACHE (which this fixture sets for every other call) has chosen one already.
+    expect(fs.existsSync(path.join(f.env.XDG_CACHE_HOME!, 'chora'))).toBe(false);
+    success(await f.cli(['--version', '--no-auto-update'], { NODE_COMPILE_CACHE: undefined }), '2.3.0');
+    expect(fs.readdirSync(path.join(f.env.XDG_CACHE_HOME!, 'chora', 'node-compile-cache'))).toEqual([expect.stringMatching(/^v\d+\./)]);
 
     // A real process pins the old Skill module before the updater commits. Its
     // later invocation must reject before it can launch any Skill installer.
@@ -669,7 +734,7 @@ describe('real npm reinstall over an existing managed installation', { timeout: 
     const receipt = readJson<Installation>(f.paths.receipt)!;
     expect(receipt).toMatchObject({ bootstrapVersion: version, cliOnly: false });
     expect(receipt.skills.map((skill) => skill.target)).toEqual(targets);
-    const payload = digestTree(path.join(f.temporary, `package-${version}`, 'skills/chora'));
+    const payload = digestTree(path.join(f.payload(version), 'skills/chora'));
     for (const skill of receipt.skills) {
       expect(fs.readlinkSync(skill.target)).toBe(desired);
       expect(fs.realpathSync(skill.target)).toBe(path.join(f.root, 'skills/chora'));
@@ -687,7 +752,7 @@ describe('real npm reinstall over an existing managed installation', { timeout: 
     expect(JSON.parse(apply.stdout)).toMatchObject({ ok: true, command: 'update apply', data: { phase: 'updated', activeVersion: '2.3.1' } });
     expect(fs.realpathSync(f.paths.current).startsWith(`${f.paths.generations}${path.sep}`)).toBe(true);
     const targets = [path.join(f.home, '.agents/skills/chora'), path.join(f.claudeHome, 'skills/chora')];
-    const desired = path.join(f.paths.current, 'skills/chora'), payload = digestTree(path.join(f.temporary, 'package-2.3.1/skills/chora'));
+    const desired = path.join(f.paths.current, 'skills/chora'), payload = digestTree(path.join(f.payload('2.3.1'), 'skills/chora'));
     const result = await reinstall(f, '2.3.1');
     expect(result.status, result.stderr || result.stdout).toBe(0);
     expect(fs.realpathSync(f.paths.current)).toBe(f.root);
@@ -708,7 +773,7 @@ describe('real npm reinstall over an existing managed installation', { timeout: 
     const f = await registryFixture(false, { fullPackage: true });
     const targets = [path.join(f.home, '.agents/skills/chora'), path.join(f.claudeHome, 'skills/chora')];
     const desired = path.join(f.paths.current, 'skills/chora');
-    const payload = digestTree(path.join(f.temporary, 'package-2.3.1/skills/chora'));
+    const payload = digestTree(path.join(f.payload('2.3.1'), 'skills/chora'));
     const cliOnly = await reinstall(f, '2.3.1', [], { CHORA_SKIP_AUTO_SKILL_INSTALL: '1' });
     expect(cliOnly.status, cliOnly.stderr || cliOnly.stdout).toBe(0);
     expect(readJson<Installation>(f.paths.receipt)).toMatchObject({ bootstrapVersion: '2.3.1', cliOnly: true, skills: [] });
@@ -735,13 +800,13 @@ describe('real npm reinstall over an existing managed installation', { timeout: 
     const universal = path.join(f.home, '.agents/skills/chora'), claude = path.join(f.claudeHome, 'skills/chora');
     const otherRoot = path.join(f.temporary, 'other-prefix/lib/node_modules/@reunion-labs/chora');
     fs.mkdirSync(path.join(otherRoot, '.updates'), { recursive: true });
-    fs.cpSync(path.join(f.temporary, 'package-2.3.1/skills'), path.join(otherRoot, 'skills'), { recursive: true });
+    fs.cpSync(path.join(f.payload('2.3.1'), 'skills'), path.join(otherRoot, 'skills'), { recursive: true });
     fs.symlinkSync(otherRoot, path.join(otherRoot, '.updates/current'), 'dir');
     const foreign = path.join(otherRoot, '.updates/current/skills/chora');
     fs.rmSync(universal);
     fs.symlinkSync(foreign, universal, 'dir');
     const receipt = fs.readFileSync(f.paths.receipt, 'utf8'), claudeLink = fs.readlinkSync(claude), foreignDigest = digestTree(foreign);
-    expect(foreignDigest).toBe(digestTree(path.join(f.temporary, 'package-2.3.1/skills/chora')));
+    expect(foreignDigest).toBe(digestTree(path.join(f.payload('2.3.1'), 'skills/chora')));
     const result = await reinstall(f, '2.3.1');
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain(`Unmanaged Skill link: ${universal}`);

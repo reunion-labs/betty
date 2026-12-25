@@ -104,7 +104,7 @@ const hasDecision = decisionFiles.length > 0;
 const rules = [
   {
     name: 'Automatic CLI and bundled Skill updates',
-    triggers: ['src/update.ts', 'src/update-store.ts', 'src/worker.ts', 'src/worker-command.ts', 'src/launcher.ts'],
+    triggers: ['src/update.ts', 'src/update-store.ts', 'src/worker.ts', 'src/worker-command.ts', 'src/launcher.ts', 'src/compile-cache.ts'],
     docs: [
       'README.md', 'docs/cli-contract.md', 'docs/auto-update.md', 'docs/acceptance.md',
       'docs/json-schemas/update-result.schema.json', 'docs/json-schemas/update-result.example.json',
@@ -113,7 +113,8 @@ const rules = [
   },
   {
     name: 'CLI contract and command surface',
-    triggers: ['src/index.ts', 'src/config.ts', 'src/repo-pull.ts', 'src/business.ts'],
+    triggers: ['src/index.ts', 'src/cli/', 'src/config.ts', 'src/repo-pull.ts', 'src/business.ts'],
+    except: /\.test\.ts$/,
     docs: [
       'docs/cli-contract.md',
       'README.md',
@@ -130,7 +131,7 @@ const rules = [
   },
   {
     name: 'Plugin API, registry and loading',
-    triggers: ['src/plugin-api.ts', 'src/plugins.ts', 'src/checkout-providers.ts', 'src/distribution.ts', 'src/testing/'],
+    triggers: ['src/plugin-api.ts', 'src/plugins.ts', 'src/checkout-providers.ts', 'src/distribution.ts', 'src/launch-api.ts', 'src/launch.ts', 'src/testing/'],
     docs: [
       'docs/plugins.md',
       'docs/cli-contract.md',
@@ -223,6 +224,17 @@ const rules = [
     name: 'Task lifecycle, registry, resolver, and cache behavior',
     triggers: [
       'src/task.ts',
+      'src/task-common.ts',
+      'src/source-backend.ts',
+      'src/task-validation.ts',
+      'src/task-manifest-build.ts',
+      'src/task-provision.ts',
+      'src/task-query.ts',
+      'src/task-start.ts',
+      'src/task-add-repo.ts',
+      'src/task-end-plan.ts',
+      'src/task-end-archive.ts',
+      'src/task-end.ts',
       'src/child.ts',
       'src/task-relations.ts',
       'src/doctor.ts',
@@ -245,6 +257,29 @@ const rules = [
       'docs/json-schemas/status-result.schema.json',
       'docs/json-schemas/doctor-result.schema.json',
       'docs/json-schemas/add-repo-result.schema.json'
+    ]
+  },
+  {
+    name: 'Remove and restore repos',
+    triggers: ['src/repo-remov*.ts', 'src/repo-restore*.ts', 'src/removal-*.ts', 'src/restore-*.ts'],
+    except: /\.test\.ts$/,
+    docs: [
+      'docs/cli-contract.md',
+      'docs/architecture.md',
+      'docs/json-schemas/remove-repo-result.schema.json',
+      'docs/json-schemas/restore-repo-result.schema.json',
+      'docs/json-schemas/restore-point.schema.json'
+    ]
+  },
+  {
+    // The dirty-state classification and unpushed-commit rule decide what end archives and what remove-repo keeps.
+    name: 'Dirty-state classification shared by end and remove-repo',
+    triggers: ['src/repo-reclaim.ts'],
+    docs: [
+      'docs/cli-contract.md',
+      'docs/architecture.md',
+      'docs/json-schemas/end-result.schema.json',
+      'docs/json-schemas/remove-repo-result.schema.json'
     ]
   },
   {

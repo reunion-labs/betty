@@ -19,7 +19,10 @@
       ]
     },
     "loggedAt": { "type": "string" },
-    "logDir": { "type": "string" }
+    "logDir": { "type": "string" },
+    "startedAt": { "type": "string" },
+    "durationMs": { "type": "integer", "minimum": 0 },
+    "version": { "type": "string" }
   },
   "additionalProperties": false,
   "$defs": {
@@ -197,6 +200,7 @@
                 "no-ipc-hook",
                 "ipc-hook-not-a-socket",
                 "ipc-hook-wrong-owner",
+                "ipc-hook-unreachable",
                 "no-running-server",
                 "multiple-running-servers",
                 "session-version-not-running",
@@ -211,7 +215,7 @@
             },
             "ipcHook": { "type": ["string", "null"] },
             "authority": { "type": ["string", "null"] },
-            "termProgramVersion": { "type": ["string", "null"] },
+            "termProgramVersion": { "type": ["string", "null"], "description": "Raw TERM_PROGRAM_VERSION of the session. It pins the install only when TERM_PROGRAM is unset or vscode; a terminal multiplexer pane (tmux) sets its own version, which pins nothing." },
             "matched": { "$ref": "#/$defs/ideServer" },
             "servers": {
               "type": "array",

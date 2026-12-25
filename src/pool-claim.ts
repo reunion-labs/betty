@@ -11,7 +11,9 @@ import {
   listPool,
   poolLockReason,
   poolPaths,
+  readClaimedMeta,
   readPoolState,
+  releaseClaim,
   type ClaimedEntry,
   type PoolEntryMeta,
   type PoolPaths
@@ -159,9 +161,15 @@ async function claimAndMove(options: PoolClaimOptions, settings: PoolRepoConfig)
     return fallback(repoName, 'pool-different-volume');
   }
   let firstFailure: PoolFallback | null = null;
-  for (const candidate of eligible) {
-    const claim = await claimReady(paths, candidate.entry.id);
+  for (const listed of eligible) {
+    const claim = await claimReady(paths, listed.entry.id);
     if (!claim) {
+      continue;
+    }
+    const candidate = await claimedCandidate(options, settings, claim, listed);
+    if (candidate.changed > candidate.limit) {
+      // A fill moved it out of this base's reach after the listing; it stays in the pool for others.
+      await releaseClaim(paths, claim, candidate.entry.meta);
       continue;
     }
     const attempt = await moveClaimed(options, paths, claim, candidate, started);
@@ -169,8 +177,27 @@ async function claimAndMove(options: PoolClaimOptions, settings: PoolRepoConfig)
       return attempt;
     }
     firstFailure ??= attempt;
+    // What makes a move fail (its lock, the destination, the rename into the
+    // task directory) is the same for every entry: trying the next one would
+    // only discard it as well. A switch can fail for one entry alone.
+    if (attempt.detail?.step === 'move') {
+      return firstFailure;
+    }
   }
   return firstFailure ?? fallback(repoName, 'lost-race');
+}
+
+// The listing is older than the claim: a fill may have advanced the entry in
+// between, and then the claimed file holds the commit its tree is at now. A file
+// that cannot be read was not written by a fill, which writes whole files; the
+// listed commit stands, and the tree check decides.
+async function claimedCandidate(options: PoolClaimOptions, settings: PoolRepoConfig, claim: ClaimedEntry, listed: Candidate): Promise<Candidate> {
+  const meta = (await readClaimedMeta(claim)) ?? listed.entry.meta;
+  if (meta.commit === listed.entry.meta.commit) {
+    return { ...listed, entry: { id: claim.id, meta } };
+  }
+  const limit = poolDriftLimit(meta.trackedFiles, settings.max_drift_percent);
+  return { entry: { id: claim.id, meta }, limit, changed: changedPathCount(options.mirror, meta.commit, options.sha, limit) };
 }
 
 // Checks the claimed entry, switches it to the task's base and moves it into the

@@ -1,5 +1,4 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +10,8 @@ import { readBusinessRegistry, writeBusinessRegistry } from './business.js';
 import { readManifest, writeManifest } from './manifest.js';
 import { readRegistry } from './registry.js';
 import { git } from './shell.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDir } from './testing/index.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -63,7 +64,7 @@ afterEach(() => {
 
 describe('chora CLI entrypoint', () => {
   it('exposes only 2.0 backends and rejects clone inputs and retired commands', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cli-root-'));
+    const root = await makeTempDir('chora-cli-root-');
 
     const defaultShow = await runCli(['--root', root, '--json', 'config', 'show']);
     expect(JSON.parse(defaultShow.stdout)).toMatchObject({
@@ -85,15 +86,15 @@ describe('chora CLI entrypoint', () => {
       error: { code: 'VALIDATION_ERROR', details: { repo_backend: 'clone' } }
     });
 
-    const initialized = await runCli(['--root', await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cli-root-')), '--json', 'init', '--repo-backend', 'clone']);
+    const initialized = await runCli(['--root', await makeTempDir('chora-cli-root-'), '--json', 'init', '--repo-backend', 'clone']);
     expect(initialized.exitCode).toBe(1);
     expect(JSON.parse(initialized.stderr)).toMatchObject({
       ok: false,
       error: { code: 'VALIDATION_ERROR', details: { repo_backend: 'clone' } }
     });
 
-    const startRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cli-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cli-src-'));
+    const startRoot = await makeTempDir('chora-cli-root-');
+    const sources = await makeTempDir('chora-cli-src-');
     await makeSourceRepo(sources, 'repo-a');
     await expect(runCli(['--root', startRoot, '--json', 'init'])).resolves.toMatchObject({ exitCode: 0 });
     await expect(runCli(['--root', startRoot, '--json', 'repo', 'scan', sources, '--write'])).resolves.toMatchObject({ exitCode: 0 });
@@ -146,11 +147,11 @@ describe('chora CLI entrypoint', () => {
     const listCommand = commandSurface.commands.find((command) => command.name() === 'ls');
     expect(listCommand).toBeDefined();
     expect(listCommand?.options.map((option) => option.long)).not.toContain('--legacy-clone');
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('runs the primary task and cache commands with JSON output and logs', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cli-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cli-src-'));
+    const root = await makeTempDir('chora-cli-root-');
+    const sources = await makeTempDir('chora-cli-src-');
     const logDir = path.join(root, 'command-log');
     const contextFile = path.join(root, 'context.txt');
     await fs.writeFile(contextFile, 'file context\n');
@@ -260,14 +261,14 @@ describe('chora CLI entrypoint', () => {
   });
 
   it('initializes repo registrations from a repo dir and supports explicit repo add modes', async () => {
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cli-src-'));
+    const sources = await makeTempDir('chora-cli-src-');
     const repoA = await makeSourceRepo(sources, 'repo-a');
     const repoB = await makeSourceRepo(sources, 'repo-b');
     const repoC = await makeSourceRepo(sources, 'repo-c');
     await fs.mkdir(path.join(sources, 'not-a-repo'));
     await makeSourceRepo(path.join(sources, 'not-a-repo'), 'nested-repo');
 
-    const allRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cli-root-'));
+    const allRoot = await makeTempDir('chora-cli-root-');
     const scanned = await runCli(['--root', allRoot, '--json', 'repo', 'scan', sources]);
     expect(JSON.parse(scanned.stdout)).toMatchObject({
       ok: true,
@@ -338,7 +339,7 @@ describe('chora CLI entrypoint', () => {
     });
     expect((await readRegistry(allRoot)).repos).not.toHaveProperty('nested-repo');
 
-    const subsetRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cli-root-'));
+    const subsetRoot = await makeTempDir('chora-cli-root-');
     const subsetInit = await runCli([
       '--root',
       subsetRoot,
@@ -368,7 +369,7 @@ describe('chora CLI entrypoint', () => {
     });
     expect((await readRegistry(subsetRoot)).repos).not.toHaveProperty('repo-b');
 
-    const sourceBackendRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cli-root-'));
+    const sourceBackendRoot = await makeTempDir('chora-cli-root-');
     const sourceBackendInit = await runCli([
       '--root',
       sourceBackendRoot,
@@ -385,10 +386,10 @@ describe('chora CLI entrypoint', () => {
       }
     });
 
-    const explicitBackendSources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cli-source-backend-src-'));
+    const explicitBackendSources = await makeTempDir('chora-cli-source-backend-src-');
     const explicitSourceA = await makeSourceRepo(explicitBackendSources, 'repo-a');
     const explicitSourceB = await makeSourceRepo(explicitBackendSources, 'repo-b');
-    const explicitBackendRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cli-root-'));
+    const explicitBackendRoot = await makeTempDir('chora-cli-root-');
     await runCli(['--root', explicitBackendRoot, '--json', 'init', '--repo-dir', explicitBackendSources]);
     const explicitStart = await runCli([
       '--root',
@@ -414,7 +415,7 @@ describe('chora CLI entrypoint', () => {
     });
     await expect(fs.access(path.join(explicitTaskRoot, 'repos', 'repo-a'))).rejects.toMatchObject({ code: 'ENOENT' });
 
-    const explicitAddRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cli-root-'));
+    const explicitAddRoot = await makeTempDir('chora-cli-root-');
     await runCli(['--root', explicitAddRoot, '--json', 'init', '--repo-dir', explicitBackendSources]);
     const worktreeStart = await runCli([
       '--root',
@@ -470,7 +471,7 @@ describe('chora CLI entrypoint', () => {
       }
     });
 
-    const addRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cli-root-'));
+    const addRoot = await makeTempDir('chora-cli-root-');
     await runCli(['--root', addRoot, '--json', 'init']);
     const autoLocal = await makeSourceRepo(sources, 'auto-local');
     git(['remote', 'add', 'origin', 'https://example.test/auto-local.git'], autoLocal);
@@ -584,8 +585,8 @@ describe('chora CLI entrypoint', () => {
   });
 
   it('starts from explicit business repo CLI selections', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cli-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cli-src-'));
+    const root = await makeTempDir('chora-cli-root-');
+    const sources = await makeTempDir('chora-cli-src-');
     await makeSourceRepo(sources, 'gateway_app');
     await makeSourceRepo(sources, 'service_api');
     await expect(runCli(['--root', root, '--json', 'init'])).resolves.toMatchObject({ exitCode: 0 });
@@ -735,8 +736,8 @@ describe('chora CLI entrypoint', () => {
   });
 
   it('honors --no-refresh-local on start and refreshes by default otherwise', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cli-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cli-src-'));
+    const root = await makeTempDir('chora-cli-root-');
+    const sources = await makeTempDir('chora-cli-src-');
     await makeSourceRepo(sources, 'repo-a');
     await runCli(['--root', root, '--json', 'init', '--repo-dir', sources]);
 
@@ -756,9 +757,9 @@ describe('chora CLI entrypoint', () => {
   });
 
   it('batches local pull and mirror refresh through repo pull', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cli-root-'));
-    const upstreams = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cli-upstream-'));
-    const workdirs = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cli-local-'));
+    const root = await makeTempDir('chora-cli-root-');
+    const upstreams = await makeTempDir('chora-cli-upstream-');
+    const workdirs = await makeTempDir('chora-cli-local-');
     const alphaUpstream = path.join(upstreams, 'alpha.git');
     await fs.mkdir(alphaUpstream, { recursive: true });
     git(['init', '--bare', '-b', 'main', alphaUpstream]);
@@ -797,8 +798,8 @@ describe('chora CLI entrypoint', () => {
   });
 
   it('prints plain output and formats expected CLI validation failures', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cli-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cli-src-'));
+    const root = await makeTempDir('chora-cli-root-');
+    const sources = await makeTempDir('chora-cli-src-');
     await makeSourceRepo(sources, 'repo-a');
     await runCli(['--root', root, 'init']);
 
@@ -885,8 +886,8 @@ describe('chora CLI entrypoint', () => {
   });
 
   it('uses the default runtime and reports unhealthy doctor results', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cli-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cli-src-'));
+    const root = await makeTempDir('chora-cli-root-');
+    const sources = await makeTempDir('chora-cli-src-');
     await makeSourceRepo(sources, 'repo-a');
     await runCli(['--root', root, '--json', 'init']);
     await runCli(['--root', root, '--json', 'repo', 'scan', sources, '--write']);
@@ -916,7 +917,7 @@ describe('chora CLI entrypoint', () => {
   });
 
   it('wraps unexpected command logging failures', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cli-root-'));
+    const root = await makeTempDir('chora-cli-root-');
 
     const result = await runCli(['--root', root, '--json', 'start', 'missing-context', '--repo', 'repo-a', '--context-file', path.join(root, 'missing.txt')]);
 
@@ -925,7 +926,7 @@ describe('chora CLI entrypoint', () => {
   });
 
   it('rejects empty and unsafe task arguments and warns when command-log writes fail', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cli-root-'));
+    const root = await makeTempDir('chora-cli-root-');
     await runCli(['--root', root, '--json', 'init']);
 
     const emptyTask = await runCli(['--root', root, '--json', 'status', '']);
@@ -967,7 +968,7 @@ describe('chora CLI entrypoint', () => {
   });
 
   it('creates and evaluates the acceptance fixture without real external agents', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cli-root-'));
+    const root = await makeTempDir('chora-cli-root-');
     const bin = path.join(root, 'bin');
     await runCli(['--root', root, '--json', 'init']);
     await makeFakeBin(
@@ -1152,10 +1153,10 @@ describe('chora CLI entrypoint', () => {
   });
 
   it('opens a task workspace in a terminal and validates the mode option', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-open-cli-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-open-cli-src-'));
-    const configDir = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-open-cli-cfg-'));
-    const binDir = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-open-cli-bin-'));
+    const root = await makeTempDir('chora-open-cli-');
+    const sources = await makeTempDir('chora-open-cli-src-');
+    const configDir = await makeTempDir('chora-open-cli-cfg-');
+    const binDir = await makeTempDir('chora-open-cli-bin-');
     await makeSourceRepo(sources, 'repo-a');
     // A fake terminal that records its invocation instead of opening a GUI.
     const marker = path.join(binDir, 'invoked.txt');
@@ -1198,7 +1199,7 @@ describe('chora CLI entrypoint', () => {
     expect(runDirsBefore.some((entry) => entry.startsWith('chora-open-'))).toBe(false);
 
     // An explicit --log-dir still captures the envelope on request.
-    const explicitLogDir = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'chora-open-log-')), 'log');
+    const explicitLogDir = path.join(await makeTempDir('chora-open-log-'), 'log');
     const logged = await runCli(
       ['--root', root, '--json', '--log-dir', explicitLogDir, 'open', 'demo', '--dry-run', '--terminal', 'gnome-terminal'],
       { env: openEnv }
@@ -1234,10 +1235,10 @@ describe('chora CLI entrypoint', () => {
   });
 
   it('opens a task in cmux through the built-in imperative launcher', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cmux-cli-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cmux-cli-src-'));
-    const configDir = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cmux-cli-cfg-'));
-    const binDir = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cmux-cli-bin-'));
+    const root = await makeTempDir('chora-cmux-cli-');
+    const sources = await makeTempDir('chora-cmux-cli-src-');
+    const configDir = await makeTempDir('chora-cmux-cli-cfg-');
+    const binDir = await makeTempDir('chora-cmux-cli-bin-');
     await makeSourceRepo(sources, 'repo-a');
     await makeFakeBin(binDir, 'claude', 'exit 0');
 
@@ -1338,7 +1339,7 @@ describe('deprecated dangerously-cursor-source backend CLI surface', () => {
   const invalidBackendHint = 'Use worktree, or the deprecated dangerously-cursor-source.';
 
   async function makeRoot(): Promise<string> {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cli-deprecation-'));
+    const root = await makeTempDir('chora-cli-deprecation-');
     tempRoots.push(root);
     return root;
   }
@@ -1441,7 +1442,7 @@ describe('checkout-workers config CLI surface', () => {
   const invalidHint = 'Use a whole number from 1 to 64 (1 turns parallel checkout off), or auto for min(8, CPU cores).';
 
   async function makeRoot(): Promise<string> {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cli-workers-'));
+    const root = await makeTempDir('chora-cli-workers-');
     tempRoots.push(root);
     return root;
   }

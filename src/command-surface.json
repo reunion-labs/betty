@@ -1,0 +1,2473 @@
+[
+  {
+    "command": "",
+    "help": [
+      "Usage: chora [options] [command]",
+      "",
+      "Manage isolated multi-repo Agent task workspaces",
+      "",
+      "Options:",
+      "  -V, --version                  output the version number",
+      "  --root <path>                  agent workspace root",
+      "  --json                         emit JSON output",
+      "  --brief                        shorten doctor reports: failing checks only,",
+      "                                 the personal prompt as its length",
+      "  --no-auto-update               do not schedule a background update for this",
+      "                                 invocation",
+      "  --log-dir <path>               write command logs to a directory",
+      "  -h, --help                     display help for command",
+      "",
+      "Commands:",
+      "  init [options]                 Initialize the agent workspace root",
+      "  config                         Manage chora root config",
+      "  prompt                         Manage the workspace personal prompt added to",
+      "                                 new task AGENTS.md files",
+      "  repo                           Manage repo registry",
+      "  business                       Manage business registry",
+      "  start [options] <slug>         Create the task workspace for a slug, or",
+      "                                 resume the active task with that slug;",
+      "                                 --dry-run previews it",
+      "  add-repo [options] <task>      Add registered repos to an existing task",
+      "                                 workspace",
+      "  remove-repo [options] <task>   Remove repos from an existing task workspace,",
+      "                                 keeping a restore point (no lifecycle Hooks",
+      "                                 run)",
+      "  restore-repo [options] <task>  Restore repos removed with remove-repo from",
+      "                                 their restore points (no lifecycle Hooks run)",
+      "  ls                             List tasks",
+      "  status <task>                  Show the paths, branch, HEAD, dirty files and",
+      "                                 origin of each repo of a task",
+      "  child                          Create one-level child tasks from a parent",
+      "                                 task and hand their results back",
+      "  locate <task>                  Read-only exact active task resolution with",
+      "                                 canonical paths",
+      "  open [options] <task>          Open a local task terminal, a remote task in",
+      "                                 an explicitly selected App, or the task IDE",
+      "                                 from inside a connected IDE Remote-SSH session",
+      "  doctor [options] <task>        Check a task workspace and report its health;",
+      "                                 --repair previews or applies the safe repairs",
+      "  end [options] <task>           Tear down a task workspace: without --execute",
+      "                                 it only previews (same as --dry-run);",
+      "                                 --execute removes the task",
+      "  gc [options]                   Reclaim leftover *.terminating-* task and",
+      "                                 archive sentinels",
+      "  cache                          Manage mirror cache",
+      "  pool                           Manage the pre-warmed worktree pool of large",
+      "                                 repos",
+      "  deps                           Removed dependency installer; use explicit",
+      "                                 lifecycle Hooks",
+      "  hooks                          Inspect and manage durable local lifecycle",
+      "                                 Hook runs",
+      "  acceptance                     Create, run and evaluate the log-chain",
+      "                                 acceptance scenario",
+      "  update                         Check, update, or recover this npm global",
+      "                                 installation",
+      "  plugins                        Inspect the plugins this installation loads",
+      "  skill                          Manage the chora bundled skill",
+      "  help [command]                 display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "-V, --version",
+        "description": "output the version number",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--root <path>",
+        "description": "agent workspace root",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--json",
+        "description": "emit JSON output",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--brief",
+        "description": "shorten doctor reports: failing checks only, the personal prompt as its length",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--no-auto-update",
+        "description": "do not schedule a background update for this invocation",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--log-dir <path>",
+        "description": "write command logs to a directory",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "init",
+    "help": [
+      "Usage: chora init [options]",
+      "",
+      "Initialize the agent workspace root",
+      "",
+      "Options:",
+      "  --repo-dir <dir>          scan and register immediate child Git repos during",
+      "                            init",
+      "  --repo <name>             repo name to select from --repo-dir scan (default:",
+      "                            [])",
+      "  --replace                 with --repo-dir, overwrite a registered repo",
+      "                            entirely with what the scan detects instead of",
+      "                            keeping its settings",
+      "  --repo-backend <backend>  default repo backend: worktree, or",
+      "                            dangerously-cursor-source (deprecated)",
+      "  -h, --help                display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--repo-dir <dir>",
+        "description": "scan and register immediate child Git repos during init",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--repo <name>",
+        "description": "repo name to select from --repo-dir scan",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--replace",
+        "description": "with --repo-dir, overwrite a registered repo entirely with what the scan detects instead of keeping its settings",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--repo-backend <backend>",
+        "description": "default repo backend: worktree, or dangerously-cursor-source (deprecated)",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "config",
+    "help": [
+      "Usage: chora config [options] [command]",
+      "",
+      "Manage chora root config",
+      "",
+      "Options:",
+      "  -h, --help         display help for command",
+      "",
+      "Commands:",
+      "  show               Show the root config, read-only",
+      "  set <key> <value>  Set a root config value: repo-backend <backend>, or",
+      "                     checkout-workers <1-64|auto>",
+      "  help [command]     display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "config show",
+    "help": [
+      "Usage: chora config show [options]",
+      "",
+      "Show the root config, read-only",
+      "",
+      "Options:",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "config set",
+    "help": [
+      "Usage: chora config set [options] <key> <value>",
+      "",
+      "Set a root config value: repo-backend <backend>, or checkout-workers",
+      "<1-64|auto>",
+      "",
+      "Options:",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "prompt",
+    "help": [
+      "Usage: chora prompt [options] [command]",
+      "",
+      "Manage the workspace personal prompt added to new task AGENTS.md files",
+      "",
+      "Options:",
+      "  -h, --help      display help for command",
+      "",
+      "Commands:",
+      "  show            Show the stored personal prompt",
+      "  set [options]   Set the personal prompt from --text, --file, or --stdin",
+      "  clear           Remove the workspace personal prompt file",
+      "  help [command]  display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "prompt show",
+    "help": [
+      "Usage: chora prompt show [options]",
+      "",
+      "Show the stored personal prompt",
+      "",
+      "Options:",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "prompt set",
+    "help": [
+      "Usage: chora prompt set [options]",
+      "",
+      "Set the personal prompt from --text, --file, or --stdin",
+      "",
+      "Options:",
+      "  --text <text>  prompt text (shell-quoted; supports embedded newlines)",
+      "  --file <path>  read the prompt from a UTF-8 Markdown file",
+      "  --stdin        read the prompt from stdin",
+      "  -h, --help     display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--text <text>",
+        "description": "prompt text (shell-quoted; supports embedded newlines)",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--file <path>",
+        "description": "read the prompt from a UTF-8 Markdown file",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--stdin",
+        "description": "read the prompt from stdin",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "prompt clear",
+    "help": [
+      "Usage: chora prompt clear [options]",
+      "",
+      "Remove the workspace personal prompt file",
+      "",
+      "Options:",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "repo",
+    "help": [
+      "Usage: chora repo [options] [command]",
+      "",
+      "Manage repo registry",
+      "",
+      "Options:",
+      "  -h, --help            display help for command",
+      "",
+      "Commands:",
+      "  scan [options] <dir>  Scan a directory for Git repos; with --write, register",
+      "                        them",
+      "  ls                    List the registered repos with their source, flags,",
+      "                        mirror and pool",
+      "  show <name>           Show one registered repo, its mirror path and its pool",
+      "                        configuration",
+      "  pull [names...]       Batch pull every registered local worktree and refresh",
+      "                        each mirror cache",
+      "  add [options] <name>  Register a repo by name from a Git URL or a local",
+      "                        worktree, replacing an entry of that name",
+      "  help [command]        display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "repo scan",
+    "help": [
+      "Usage: chora repo scan [options] <dir>",
+      "",
+      "Scan a directory for Git repos; with --write, register them",
+      "",
+      "Options:",
+      "  --write     write scanned repos into registry (a registered repo keeps its",
+      "              settings; see --replace)",
+      "  --replace   with --write, overwrite a registered repo entirely with what the",
+      "              scan detects",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--write",
+        "description": "write scanned repos into registry (a registered repo keeps its settings; see --replace)",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--replace",
+        "description": "with --write, overwrite a registered repo entirely with what the scan detects",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "repo ls",
+    "help": [
+      "Usage: chora repo ls [options]",
+      "",
+      "List the registered repos with their source, flags, mirror and pool",
+      "",
+      "Options:",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "repo show",
+    "help": [
+      "Usage: chora repo show [options] <name>",
+      "",
+      "Show one registered repo, its mirror path and its pool configuration",
+      "",
+      "Options:",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "repo pull",
+    "help": [
+      "Usage: chora repo pull [options] [names...]",
+      "",
+      "Batch pull every registered local worktree and refresh each mirror cache",
+      "",
+      "Arguments:",
+      "  names       repo names to refresh (default: all registered repos)",
+      "",
+      "Options:",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "repo add",
+    "help": [
+      "Usage: chora repo add [options] <name>",
+      "",
+      "Register a repo by name from a Git URL or a local worktree, replacing an entry",
+      "of that name",
+      "",
+      "Options:",
+      "  --local-path <path>               local Git worktree path",
+      "  --git-url <url>                   authoritative Git remote URL",
+      "  --base-ref <ref>                  default base ref for this repo",
+      "  --source-preference <preference>  local-first or git-url-first",
+      "  --read-only                       mark repo read-only: the AGENTS.md of a",
+      "                                    task with it tells agents not to edit,",
+      "                                    commit or push in it",
+      "  --no-hooks                        never run this repo's lifecycle Hooks",
+      "                                    (writes hooks: false)",
+      "  --if-absent                       register the name only when it is not",
+      "                                    registered yet: the same registration again",
+      "                                    changes nothing, another git_url is an",
+      "                                    error",
+      "  -h, --help                        display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--local-path <path>",
+        "description": "local Git worktree path",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--git-url <url>",
+        "description": "authoritative Git remote URL",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--base-ref <ref>",
+        "description": "default base ref for this repo",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--source-preference <preference>",
+        "description": "local-first or git-url-first",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--read-only",
+        "description": "mark repo read-only: the AGENTS.md of a task with it tells agents not to edit, commit or push in it",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--no-hooks",
+        "description": "never run this repo's lifecycle Hooks (writes hooks: false)",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--if-absent",
+        "description": "register the name only when it is not registered yet: the same registration again changes nothing, another git_url is an error",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "business",
+    "help": [
+      "Usage: chora business [options] [command]",
+      "",
+      "Manage business registry",
+      "",
+      "Options:",
+      "  -h, --help                display help for command",
+      "",
+      "Commands:",
+      "  add [options] <business>  Register a repo under a business with a checkout",
+      "                            type (an upsert for that pair)",
+      "  ls                        List the registered businesses",
+      "  show <business>           Show the repos and checkout types of one business",
+      "  help [command]            display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "business add",
+    "help": [
+      "Usage: chora business add [options] <business>",
+      "",
+      "Register a repo under a business with a checkout type (an upsert for that pair)",
+      "",
+      "Options:",
+      "  --repo <repo>      repo name from repo registry",
+      "  --checkout <type>  full",
+      "  -h, --help         display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--repo <repo>",
+        "description": "repo name from repo registry",
+        "defaultValue": null,
+        "mandatory": true
+      },
+      {
+        "flags": "--checkout <type>",
+        "description": "full",
+        "defaultValue": null,
+        "mandatory": true
+      }
+    ]
+  },
+  {
+    "command": "business ls",
+    "help": [
+      "Usage: chora business ls [options]",
+      "",
+      "List the registered businesses",
+      "",
+      "Options:",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "business show",
+    "help": [
+      "Usage: chora business show [options] <business>",
+      "",
+      "Show the repos and checkout types of one business",
+      "",
+      "Options:",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "start",
+    "help": [
+      "Usage: chora start [options] <slug>",
+      "",
+      "Create the task workspace for a slug, or resume the active task with that slug;",
+      "--dry-run previews it",
+      "",
+      "Options:",
+      "  --repo <name>                    repo name from registry (default: [])",
+      "  --business-repo <business/repo>  business repo selection in exact",
+      "                                   <business>/<repo> format (default: [])",
+      "  --business-all <business>        select every repo registered under one",
+      "                                   business (default: [])",
+      "  --no-repos                       compatibility alias: a start without --repo,",
+      "                                   --business-repo or --business-all already",
+      "                                   creates a workspace without repositories",
+      "                                   (Prompt/configuration-only work)",
+      "  --goal <text>                    goal of the task, written into",
+      "                                   context/current-task.md",
+      "  --background <text>              why the task exists, written into",
+      "                                   context/current-task.md",
+      "  --success-criteria <text>        success criterion (default: [])",
+      "  --known-fact <text>              known fact (default: [])",
+      "  --constraint <text>              constraint (default: [])",
+      "  --expected-output <text>         what the task should deliver, written into",
+      "                                   context/current-task.md",
+      "  --open-question <text>           open question (default: [])",
+      "  --context-file <path>            UTF-8 file whose text is added to",
+      "                                   context/current-task.md under Additional",
+      "                                   Context",
+      "  --context-stdin                  read text from stdin and add it to",
+      "                                   context/current-task.md under Additional",
+      "                                   Context",
+      "  --task-type <type>               free-form task type shown in",
+      "                                   context/current-task.md (default: custom)",
+      "  --workspace-name <name>          display name of the workspace, kept in the",
+      "                                   manifest; without it the slug is shown",
+      "  --base-ref <repo=ref>            override the base ref for one repo in this",
+      "                                   task (default: [])",
+      "  --seed-path <repo=directory>     seed the mirror of one repo from a local",
+      "                                   clone, only when the mirror does not exist",
+      "                                   yet (default: [])",
+      "  --repo-backend <backend>         repo backend for new full-checkout task",
+      "                                   repos: worktree, or",
+      "                                   dangerously-cursor-source (deprecated)",
+      "  --deps <mode>                    deprecated: only off is accepted; use",
+      "                                   explicit lifecycle Hooks",
+      "  --hook-executor <executor>       explicit caller or runner execution for",
+      "                                   synchronous prompt Hooks",
+      "  --confirm <token>                confirm that the caller prompts returned",
+      "                                   with this token were performed",
+      "  --dry-run                        show the creation plan without mutation or",
+      "                                   Hook execution",
+      "  --no-refresh-local               skip the pre-start git fetch + ff-only merge",
+      "                                   on selected full checkout local_path",
+      "                                   worktrees (default: refresh enabled)",
+      "  -h, --help                       display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--repo <name>",
+        "description": "repo name from registry",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--business-repo <business/repo>",
+        "description": "business repo selection in exact <business>/<repo> format",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--business-all <business>",
+        "description": "select every repo registered under one business",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--no-repos",
+        "description": "compatibility alias: a start without --repo, --business-repo or --business-all already creates a workspace without repositories (Prompt/configuration-only work)",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--goal <text>",
+        "description": "goal of the task, written into context/current-task.md",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--background <text>",
+        "description": "why the task exists, written into context/current-task.md",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--success-criteria <text>",
+        "description": "success criterion",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--known-fact <text>",
+        "description": "known fact",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--constraint <text>",
+        "description": "constraint",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--expected-output <text>",
+        "description": "what the task should deliver, written into context/current-task.md",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--open-question <text>",
+        "description": "open question",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--context-file <path>",
+        "description": "UTF-8 file whose text is added to context/current-task.md under Additional Context",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--context-stdin",
+        "description": "read text from stdin and add it to context/current-task.md under Additional Context",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--task-type <type>",
+        "description": "free-form task type shown in context/current-task.md (default: custom)",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--workspace-name <name>",
+        "description": "display name of the workspace, kept in the manifest; without it the slug is shown",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--base-ref <repo=ref>",
+        "description": "override the base ref for one repo in this task",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--seed-path <repo=directory>",
+        "description": "seed the mirror of one repo from a local clone, only when the mirror does not exist yet",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--repo-backend <backend>",
+        "description": "repo backend for new full-checkout task repos: worktree, or dangerously-cursor-source (deprecated)",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--deps <mode>",
+        "description": "deprecated: only off is accepted; use explicit lifecycle Hooks",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--hook-executor <executor>",
+        "description": "explicit caller or runner execution for synchronous prompt Hooks",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--confirm <token>",
+        "description": "confirm that the caller prompts returned with this token were performed",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--dry-run",
+        "description": "show the creation plan without mutation or Hook execution",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--no-refresh-local",
+        "description": "skip the pre-start git fetch + ff-only merge on selected full checkout local_path worktrees (default: refresh enabled)",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "add-repo",
+    "help": [
+      "Usage: chora add-repo [options] <task>",
+      "",
+      "Add registered repos to an existing task workspace",
+      "",
+      "Options:",
+      "  --repo <name>                    repo name from registry (default: [])",
+      "  --business-repo <business/repo>  business repo selection in exact",
+      "                                   <business>/<repo> format (default: [])",
+      "  --business-all <business>        select every repo registered under one",
+      "                                   business (default: [])",
+      "  --base-ref <repo=ref>            override the base ref for one newly added",
+      "                                   repo (default: [])",
+      "  --seed-path <repo=directory>     seed the mirror of one repo from a local",
+      "                                   clone, only when the mirror does not exist",
+      "                                   yet (default: [])",
+      "  --repo-backend <backend>         repo backend for newly added full-checkout",
+      "                                   task repos: worktree, or",
+      "                                   dangerously-cursor-source (deprecated)",
+      "  --deps <mode>                    deprecated: only off is accepted; use",
+      "                                   explicit lifecycle Hooks",
+      "  --hook-executor <executor>       explicit caller or runner execution for",
+      "                                   synchronous prompt Hooks",
+      "  --dry-run                        show the creation plan without mutation or",
+      "                                   Hook execution",
+      "  --no-refresh-local               skip the pre-add git fetch + ff-only merge",
+      "                                   on newly selected full checkout local_path",
+      "                                   worktrees (default: refresh enabled)",
+      "  -h, --help                       display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--repo <name>",
+        "description": "repo name from registry",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--business-repo <business/repo>",
+        "description": "business repo selection in exact <business>/<repo> format",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--business-all <business>",
+        "description": "select every repo registered under one business",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--base-ref <repo=ref>",
+        "description": "override the base ref for one newly added repo",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--seed-path <repo=directory>",
+        "description": "seed the mirror of one repo from a local clone, only when the mirror does not exist yet",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--repo-backend <backend>",
+        "description": "repo backend for newly added full-checkout task repos: worktree, or dangerously-cursor-source (deprecated)",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--deps <mode>",
+        "description": "deprecated: only off is accepted; use explicit lifecycle Hooks",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--hook-executor <executor>",
+        "description": "explicit caller or runner execution for synchronous prompt Hooks",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--dry-run",
+        "description": "show the creation plan without mutation or Hook execution",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--no-refresh-local",
+        "description": "skip the pre-add git fetch + ff-only merge on newly selected full checkout local_path worktrees (default: refresh enabled)",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "remove-repo",
+    "help": [
+      "Usage: chora remove-repo [options] <task>",
+      "",
+      "Remove repos from an existing task workspace, keeping a restore point (no",
+      "lifecycle Hooks run)",
+      "",
+      "Options:",
+      "  --repo <name>  repo name in the task manifest (default: [])",
+      "  --force        remove a repo that has uncommitted, untracked or unpushed",
+      "                 work, keeping that work in the restore point",
+      "  --dry-run      show the removal plan and blockers without changing anything",
+      "  -h, --help     display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--repo <name>",
+        "description": "repo name in the task manifest",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--force",
+        "description": "remove a repo that has uncommitted, untracked or unpushed work, keeping that work in the restore point",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--dry-run",
+        "description": "show the removal plan and blockers without changing anything",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "restore-repo",
+    "help": [
+      "Usage: chora restore-repo [options] <task>",
+      "",
+      "Restore repos removed with remove-repo from their restore points (no lifecycle",
+      "Hooks run)",
+      "",
+      "Options:",
+      "  --repo <name>         repo name that has a restore point (default: [])",
+      "  --restore-point <id>  restore this point instead of the latest one (needs",
+      "                        exactly one --repo)",
+      "  --dry-run             show the restore steps without changing anything",
+      "  -h, --help            display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--repo <name>",
+        "description": "repo name that has a restore point",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--restore-point <id>",
+        "description": "restore this point instead of the latest one (needs exactly one --repo)",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--dry-run",
+        "description": "show the restore steps without changing anything",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "ls",
+    "help": [
+      "Usage: chora ls [options]",
+      "",
+      "List tasks",
+      "",
+      "Options:",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "status",
+    "help": [
+      "Usage: chora status [options] <task>",
+      "",
+      "Show the paths, branch, HEAD, dirty files and origin of each repo of a task",
+      "",
+      "Options:",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "child",
+    "help": [
+      "Usage: chora child [options] [command]",
+      "",
+      "Create one-level child tasks from a parent task and hand their results back",
+      "",
+      "Options:",
+      "  -h, --help                        display help for command",
+      "",
+      "Commands:",
+      "  create [options] <parent> <slug>  Create a child task whose repos start at",
+      "                                    the exact commits of the parent checkouts",
+      "  return [options] <child>          Copy selected files from a child task's",
+      "                                    context/ into its parent's",
+      "                                    context/child-results/<child>/",
+      "  help [command]                    display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "child create",
+    "help": [
+      "Usage: chora child create [options] <parent> <slug>",
+      "",
+      "Create a child task whose repos start at the exact commits of the parent",
+      "checkouts",
+      "",
+      "Options:",
+      "  --repo <name>                  parent repo to include in the child task",
+      "                                 (default: [])",
+      "  --input <path>                 file or directory inside the parent task",
+      "                                 context/ to copy into context/inherited/",
+      "                                 (default: [])",
+      "  --repo-local-file <repo=path>  Git-ignored file of a selected parent checkout",
+      "                                 to copy to the same path (default: [])",
+      "  --goal <text>                  goal of the task, written into",
+      "                                 context/current-task.md",
+      "  --background <text>            why the task exists, written into",
+      "                                 context/current-task.md",
+      "  --success-criteria <text>      success criterion (default: [])",
+      "  --known-fact <text>            known fact (default: [])",
+      "  --constraint <text>            constraint (default: [])",
+      "  --expected-output <text>       what the task should deliver, written into",
+      "                                 context/current-task.md",
+      "  --open-question <text>         open question (default: [])",
+      "  --context-file <path>          UTF-8 file whose text is added to",
+      "                                 context/current-task.md under Additional",
+      "                                 Context",
+      "  --context-stdin                read text from stdin and add it to",
+      "                                 context/current-task.md under Additional",
+      "                                 Context",
+      "  --task-type <type>             free-form task type shown in",
+      "                                 context/current-task.md (default: custom)",
+      "  --workspace-name <name>        display name of the workspace, kept in the",
+      "                                 manifest; without it the slug is shown",
+      "  --hook-executor <executor>     explicit caller or runner execution for",
+      "                                 synchronous prompt Hooks",
+      "  --confirm <token>              confirm that the caller prompts returned with",
+      "                                 this token were performed",
+      "  --dry-run                      show the child creation plan without mutation",
+      "                                 or Hook execution",
+      "  -h, --help                     display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--repo <name>",
+        "description": "parent repo to include in the child task",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--input <path>",
+        "description": "file or directory inside the parent task context/ to copy into context/inherited/",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--repo-local-file <repo=path>",
+        "description": "Git-ignored file of a selected parent checkout to copy to the same path",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--goal <text>",
+        "description": "goal of the task, written into context/current-task.md",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--background <text>",
+        "description": "why the task exists, written into context/current-task.md",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--success-criteria <text>",
+        "description": "success criterion",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--known-fact <text>",
+        "description": "known fact",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--constraint <text>",
+        "description": "constraint",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--expected-output <text>",
+        "description": "what the task should deliver, written into context/current-task.md",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--open-question <text>",
+        "description": "open question",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--context-file <path>",
+        "description": "UTF-8 file whose text is added to context/current-task.md under Additional Context",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--context-stdin",
+        "description": "read text from stdin and add it to context/current-task.md under Additional Context",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--task-type <type>",
+        "description": "free-form task type shown in context/current-task.md (default: custom)",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--workspace-name <name>",
+        "description": "display name of the workspace, kept in the manifest; without it the slug is shown",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--hook-executor <executor>",
+        "description": "explicit caller or runner execution for synchronous prompt Hooks",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--confirm <token>",
+        "description": "confirm that the caller prompts returned with this token were performed",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--dry-run",
+        "description": "show the child creation plan without mutation or Hook execution",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "child return",
+    "help": [
+      "Usage: chora child return [options] <child>",
+      "",
+      "Copy selected files from a child task's context/ into its parent's",
+      "context/child-results/<child>/",
+      "",
+      "Options:",
+      "  --path <path>  file or directory relative to the child task context/",
+      "                 (default: [])",
+      "  --replace      replace destinations that an earlier return already created",
+      "  --dry-run      show the copy plan without copying",
+      "  -h, --help     display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--path <path>",
+        "description": "file or directory relative to the child task context/",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--replace",
+        "description": "replace destinations that an earlier return already created",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--dry-run",
+        "description": "show the copy plan without copying",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "locate",
+    "help": [
+      "Usage: chora locate [options] <task>",
+      "",
+      "Read-only exact active task resolution with canonical paths",
+      "",
+      "Options:",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "open",
+    "help": [
+      "Usage: chora open [options] <task>",
+      "",
+      "Open a local task terminal, a remote task in an explicitly selected App, or the",
+      "task IDE from inside a connected IDE Remote-SSH session",
+      "",
+      "Options:",
+      "  --target <id>      configured SSH target (requires --app)",
+      "  --app <id>         configured remote App (requires --target)",
+      "  --ide <name>       open the full task workspace in the connected IDE from its",
+      "                     Remote-SSH integrated terminal (supported: cursor)",
+      "  --agent <profile>  launch a coding agent profile (omit to only open a",
+      "                     terminal)",
+      "  --terminal <name>  terminal adapter name (default: user config or platform",
+      "                     default)",
+      "  --mode <mode>      tab or window (default: user config or tab)",
+      "  --dry-run          compute and return the launch plan without opening a",
+      "                     terminal",
+      "  -h, --help         display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--target <id>",
+        "description": "configured SSH target (requires --app)",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--app <id>",
+        "description": "configured remote App (requires --target)",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--ide <name>",
+        "description": "open the full task workspace in the connected IDE from its Remote-SSH integrated terminal (supported: cursor)",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--agent <profile>",
+        "description": "launch a coding agent profile (omit to only open a terminal)",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--terminal <name>",
+        "description": "terminal adapter name (default: user config or platform default)",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--mode <mode>",
+        "description": "tab or window (default: user config or tab)",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--dry-run",
+        "description": "compute and return the launch plan without opening a terminal",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "doctor",
+    "help": [
+      "Usage: chora doctor [options] <task>",
+      "",
+      "Check a task workspace and report its health; --repair previews or applies the",
+      "safe repairs",
+      "",
+      "Options:",
+      "  --repair    plan or execute repairs for repairable checks",
+      "  --dry-run   show the repair plan without changing files",
+      "  --execute   apply the repair plan and run doctor again",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--repair",
+        "description": "plan or execute repairs for repairable checks",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--dry-run",
+        "description": "show the repair plan without changing files",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--execute",
+        "description": "apply the repair plan and run doctor again",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "end",
+    "help": [
+      "Usage: chora end [options] <task>",
+      "",
+      "Tear down a task workspace: without --execute it only previews (same as",
+      "--dry-run); --execute removes the task",
+      "",
+      "Options:",
+      "  --dry-run                   preview the teardown plan without changing",
+      "                              anything (the default without --execute)",
+      "  --execute                   run the teardown: archive protected files, then",
+      "                              remove the task worktrees, branches and directory",
+      "  --archive-untracked         archive protected untracked files that would",
+      "                              otherwise block --execute",
+      "  --archive-unpushed          save commits that no remote-tracking branch",
+      "                              contains as Git bundles in the archive",
+      "  --hook-executor <executor>  explicit caller or runner execution for",
+      "                              synchronous prompt Hooks",
+      "  --confirm <token>           confirm that the caller prompts returned with",
+      "                              this token were performed",
+      "  --reclaim-sync              wait for disk reclamation before returning",
+      "                              (default: reclaim in the background)",
+      "  -h, --help                  display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--dry-run",
+        "description": "preview the teardown plan without changing anything (the default without --execute)",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--execute",
+        "description": "run the teardown: archive protected files, then remove the task worktrees, branches and directory",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--archive-untracked",
+        "description": "archive protected untracked files that would otherwise block --execute",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--archive-unpushed",
+        "description": "save commits that no remote-tracking branch contains as Git bundles in the archive",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--hook-executor <executor>",
+        "description": "explicit caller or runner execution for synchronous prompt Hooks",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--confirm <token>",
+        "description": "confirm that the caller prompts returned with this token were performed",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--reclaim-sync",
+        "description": "wait for disk reclamation before returning (default: reclaim in the background)",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "gc",
+    "help": [
+      "Usage: chora gc [options]",
+      "",
+      "Reclaim leftover *.terminating-* task and archive sentinels",
+      "",
+      "Options:",
+      "  --dry-run           list the sentinels gc would remove or skip and whether",
+      "                      each staging directory still holds protected files,",
+      "                      without removing anything",
+      "  --delete-protected  also remove the staging directories that hold protected",
+      "                      files, which gc skips by default (never one whose task is",
+      "                      locked by a live process)",
+      "  -h, --help          display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--dry-run",
+        "description": "list the sentinels gc would remove or skip and whether each staging directory still holds protected files, without removing anything",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--delete-protected",
+        "description": "also remove the staging directories that hold protected files, which gc skips by default (never one whose task is locked by a live process)",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "cache",
+    "help": [
+      "Usage: chora cache [options] [command]",
+      "",
+      "Manage mirror cache",
+      "",
+      "Options:",
+      "  -h, --help                display help for command",
+      "",
+      "Commands:",
+      "  gc [options] [repos...]   Report each mirror's loose objects and packs;",
+      "                            --execute packs and repacks them without pruning",
+      "                            any Git object",
+      "  inspect                   List the cached mirrors with their size, last fetch",
+      "                            and the active tasks that use them",
+      "  fetch <repo>              Create or refresh the mirror of a registered repo",
+      "  rebuild [options] <repo>  Rebuild the mirror of a registered repo; a preview",
+      "                            unless --execute, refused while active worktrees",
+      "                            use it",
+      "  unlock [options] <repo>   Remove the stale lock of a repo mirror left by a",
+      "                            dead process",
+      "  help [command]            display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "cache gc",
+    "help": [
+      "Usage: chora cache gc [options] [repos...]",
+      "",
+      "Report each mirror's loose objects and packs; --execute packs and repacks them",
+      "without pruning any Git object",
+      "",
+      "Arguments:",
+      "  repos       mirror names (default: every mirror in the cache)",
+      "",
+      "Options:",
+      "  --execute   run git maintenance (loose-objects, incremental-repack) on each",
+      "              mirror under its lock (default: report only)",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--execute",
+        "description": "run git maintenance (loose-objects, incremental-repack) on each mirror under its lock (default: report only)",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "cache inspect",
+    "help": [
+      "Usage: chora cache inspect [options]",
+      "",
+      "List the cached mirrors with their size, last fetch and the active tasks that",
+      "use them",
+      "",
+      "Options:",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "cache fetch",
+    "help": [
+      "Usage: chora cache fetch [options] <repo>",
+      "",
+      "Create or refresh the mirror of a registered repo",
+      "",
+      "Options:",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "cache rebuild",
+    "help": [
+      "Usage: chora cache rebuild [options] <repo>",
+      "",
+      "Rebuild the mirror of a registered repo; a preview unless --execute, refused",
+      "while active worktrees use it",
+      "",
+      "Options:",
+      "  --execute   rebuild the mirror (default: preview only)",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--execute",
+        "description": "rebuild the mirror (default: preview only)",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "cache unlock",
+    "help": [
+      "Usage: chora cache unlock [options] <repo>",
+      "",
+      "Remove the stale lock of a repo mirror left by a dead process",
+      "",
+      "Options:",
+      "  --force     remove the lock even if the recorded owner pid is still alive",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--force",
+        "description": "remove the lock even if the recorded owner pid is still alive",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "pool",
+    "help": [
+      "Usage: chora pool [options] [command]",
+      "",
+      "Manage the pre-warmed worktree pool of large repos",
+      "",
+      "Options:",
+      "  -h, --help                  display help for command",
+      "",
+      "Commands:",
+      "  status [repos...]           Show the pool of each repo: configuration,",
+      "                              entries, disk use and the last fill",
+      "  set [options] <repo>        Configure the pool of a repo and start filling it",
+      "  fill [options] [repos...]   Build, advance and trim the pool of each repo to",
+      "                              its configuration",
+      "  prune [options] [repos...]  List, or with --execute remove, leftover and",
+      "                              unusable pool entries",
+      "  help [command]              display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "pool status",
+    "help": [
+      "Usage: chora pool status [options] [repos...]",
+      "",
+      "Show the pool of each repo: configuration, entries, disk use and the last fill",
+      "",
+      "Arguments:",
+      "  repos       repo names (default: every repo with a pool)",
+      "",
+      "Options:",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "pool set",
+    "help": [
+      "Usage: chora pool set [options] <repo>",
+      "",
+      "Configure the pool of a repo and start filling it",
+      "",
+      "Options:",
+      "  --depth <n>            ready entries to keep; 0 turns the pool off",
+      "  --base-ref <ref>       ref the pool follows (default: the repo base ref;",
+      "                         \"default\" resets it)",
+      "  --max-size <size>      disk cap of the pool, such as 80g; required with a",
+      "                         depth above 0",
+      "  --max-drift <percent>  largest share of tracked files an entry may differ",
+      "                         from a task base, 1-100 (default 10; \"default\" resets",
+      "                         it)",
+      "  --no-fill              do not start a background fill",
+      "  -h, --help             display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--depth <n>",
+        "description": "ready entries to keep; 0 turns the pool off",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--base-ref <ref>",
+        "description": "ref the pool follows (default: the repo base ref; \"default\" resets it)",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--max-size <size>",
+        "description": "disk cap of the pool, such as 80g; required with a depth above 0",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--max-drift <percent>",
+        "description": "largest share of tracked files an entry may differ from a task base, 1-100 (default 10; \"default\" resets it)",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--no-fill",
+        "description": "do not start a background fill",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "pool fill",
+    "help": [
+      "Usage: chora pool fill [options] [repos...]",
+      "",
+      "Build, advance and trim the pool of each repo to its configuration",
+      "",
+      "Arguments:",
+      "  repos         repo names (default: every repo with a pool)",
+      "",
+      "Options:",
+      "  --background  start a detached worker per repo and return immediately",
+      "  -h, --help    display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--background",
+        "description": "start a detached worker per repo and return immediately",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "pool prune",
+    "help": [
+      "Usage: chora pool prune [options] [repos...]",
+      "",
+      "List, or with --execute remove, leftover and unusable pool entries",
+      "",
+      "Arguments:",
+      "  repos           repo names (default: every repo with a pool)",
+      "",
+      "Options:",
+      "  --all           remove the ready entries of a configured pool too",
+      "  --execute       remove (default: only list what would be removed)",
+      "  --reclaim-sync  wait for the disk to be freed before returning",
+      "  -h, --help      display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--all",
+        "description": "remove the ready entries of a configured pool too",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--execute",
+        "description": "remove (default: only list what would be removed)",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--reclaim-sync",
+        "description": "wait for the disk to be freed before returning",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "deps",
+    "help": [
+      "Usage: chora deps [options] [command]",
+      "",
+      "Removed dependency installer; use explicit lifecycle Hooks",
+      "",
+      "Options:",
+      "  -h, --help               display help for command",
+      "",
+      "Commands:",
+      "  status [options] <task>  Removed: reports that the dependency installer is",
+      "                           gone",
+      "  wait [options] <task>    Removed: reports that the dependency installer is",
+      "                           gone",
+      "  retry [options] <task>   Removed: reports that the dependency installer is",
+      "                           gone",
+      "  run [options] <task>     Removed: reports that the dependency installer is",
+      "                           gone",
+      "  help [command]           display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "deps status",
+    "help": [
+      "Usage: chora deps status [options] <task>",
+      "",
+      "Removed: reports that the dependency installer is gone",
+      "",
+      "Options:",
+      "  --timeout <seconds>  legacy option, ignored",
+      "  --repo <name>        legacy option (default: [])",
+      "  --force              legacy option, ignored",
+      "  -h, --help           display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--timeout <seconds>",
+        "description": "legacy option, ignored",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--repo <name>",
+        "description": "legacy option",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--force",
+        "description": "legacy option, ignored",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "deps wait",
+    "help": [
+      "Usage: chora deps wait [options] <task>",
+      "",
+      "Removed: reports that the dependency installer is gone",
+      "",
+      "Options:",
+      "  --timeout <seconds>  legacy option, ignored",
+      "  --repo <name>        legacy option (default: [])",
+      "  --force              legacy option, ignored",
+      "  -h, --help           display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--timeout <seconds>",
+        "description": "legacy option, ignored",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--repo <name>",
+        "description": "legacy option",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--force",
+        "description": "legacy option, ignored",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "deps retry",
+    "help": [
+      "Usage: chora deps retry [options] <task>",
+      "",
+      "Removed: reports that the dependency installer is gone",
+      "",
+      "Options:",
+      "  --timeout <seconds>  legacy option, ignored",
+      "  --repo <name>        legacy option (default: [])",
+      "  --force              legacy option, ignored",
+      "  -h, --help           display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--timeout <seconds>",
+        "description": "legacy option, ignored",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--repo <name>",
+        "description": "legacy option",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--force",
+        "description": "legacy option, ignored",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "deps run",
+    "help": [
+      "Usage: chora deps run [options] <task>",
+      "",
+      "Removed: reports that the dependency installer is gone",
+      "",
+      "Options:",
+      "  --timeout <seconds>  legacy option, ignored",
+      "  --repo <name>        legacy option (default: [])",
+      "  --force              legacy option, ignored",
+      "  -h, --help           display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--timeout <seconds>",
+        "description": "legacy option, ignored",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--repo <name>",
+        "description": "legacy option",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--force",
+        "description": "legacy option, ignored",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "hooks",
+    "help": [
+      "Usage: chora hooks [options] [command]",
+      "",
+      "Inspect and manage durable local lifecycle Hook runs",
+      "",
+      "Options:",
+      "  -h, --help                        display help for command",
+      "",
+      "Commands:",
+      "  inspect <repo-dir>                Read and validate the lifecycle Hook",
+      "                                    configuration of a repo directory",
+      "  plan [options] <task>             Show the Hooks that a lifecycle event would",
+      "                                    run for a task, read-only",
+      "  status [options] [run-id]         Show one Hook run, or list the runs of a",
+      "                                    task (readiness is unverified)",
+      "  wait [options] <run-id>           Wait for a Hook run to finish and return",
+      "                                    it; a timeout does not cancel the Hook",
+      "  retry [options] <run-id>          Retry a failed Hook run explicitly, under",
+      "                                    an idempotency key",
+      "  resolve [options] <run-id>        Mark an interrupted Hook run resolved by",
+      "                                    hand; a read-only plan unless --execute",
+      "  operation <operation-id>          Show a durable Hook operation: its phase,",
+      "                                    frozen input and saved result",
+      "  abandon [options] <operation-id>  Release an interrupted operation after",
+      "                                    inspecting it; a read-only plan unless",
+      "                                    --execute",
+      "  locks                             List the Hook workspace locks with their",
+      "                                    owner, task, run and pid",
+      "  unlock [options]                  Remove a stale Hook workspace lock whose",
+      "                                    owner is dead; a read-only plan unless",
+      "                                    --execute",
+      "  prune [options]                   Delete the Hook records of ended tasks past",
+      "                                    the retention; a read-only preview unless",
+      "                                    --execute",
+      "  help [command]                    display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "hooks inspect",
+    "help": [
+      "Usage: chora hooks inspect [options] <repo-dir>",
+      "",
+      "Read and validate the lifecycle Hook configuration of a repo directory",
+      "",
+      "Options:",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "hooks plan",
+    "help": [
+      "Usage: chora hooks plan [options] <task>",
+      "",
+      "Show the Hooks that a lifecycle event would run for a task, read-only",
+      "",
+      "Options:",
+      "  --event <event>  lifecycle event: workspace.create.before,",
+      "                   workspace.create.after, workspace.repos.added,",
+      "                   workspace.destroy.before, workspace.destroy.after,",
+      "                   workspace.operation.failed",
+      "  -h, --help       display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--event <event>",
+        "description": "lifecycle event: workspace.create.before, workspace.create.after, workspace.repos.added, workspace.destroy.before, workspace.destroy.after, workspace.operation.failed",
+        "defaultValue": null,
+        "mandatory": true
+      }
+    ]
+  },
+  {
+    "command": "hooks status",
+    "help": [
+      "Usage: chora hooks status [options] [run-id]",
+      "",
+      "Show one Hook run, or list the runs of a task (readiness is unverified)",
+      "",
+      "Options:",
+      "  --task-id <id>  list the runs of this exact manifest task id, also of an",
+      "                  ended task",
+      "  --task <task>   the runs of an active task, named as other task commands name",
+      "                  it (directory name, slug or id)",
+      "  -h, --help      display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--task-id <id>",
+        "description": "list the runs of this exact manifest task id, also of an ended task",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--task <task>",
+        "description": "the runs of an active task, named as other task commands name it (directory name, slug or id)",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "hooks wait",
+    "help": [
+      "Usage: chora hooks wait [options] <run-id>",
+      "",
+      "Wait for a Hook run to finish and return it; a timeout does not cancel the Hook",
+      "",
+      "Options:",
+      "  --timeout <seconds>  observation timeout; does not cancel the Hook (default:",
+      "                       \"600\")",
+      "  -h, --help           display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--timeout <seconds>",
+        "description": "observation timeout; does not cancel the Hook",
+        "defaultValue": "600",
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "hooks retry",
+    "help": [
+      "Usage: chora hooks retry [options] <run-id>",
+      "",
+      "Retry a failed Hook run explicitly, under an idempotency key",
+      "",
+      "Options:",
+      "  --key <key>    idempotency key for this explicit retry",
+      "  --ack-unknown  accept possible duplicate effects of an interrupted run",
+      "  -h, --help     display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--key <key>",
+        "description": "idempotency key for this explicit retry",
+        "defaultValue": null,
+        "mandatory": true
+      },
+      {
+        "flags": "--ack-unknown",
+        "description": "accept possible duplicate effects of an interrupted run",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "hooks resolve",
+    "help": [
+      "Usage: chora hooks resolve [options] <run-id>",
+      "",
+      "Mark an interrupted Hook run resolved by hand; a read-only plan unless",
+      "--execute",
+      "",
+      "Options:",
+      "  --note <text>  evidence that no process still uses the workspace",
+      "  --execute      record manual resolution; this does not kill a process or undo",
+      "                 effects",
+      "  -h, --help     display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--note <text>",
+        "description": "evidence that no process still uses the workspace",
+        "defaultValue": null,
+        "mandatory": true
+      },
+      {
+        "flags": "--execute",
+        "description": "record manual resolution; this does not kill a process or undo effects",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "hooks operation",
+    "help": [
+      "Usage: chora hooks operation [options] <operation-id>",
+      "",
+      "Show a durable Hook operation: its phase, frozen input and saved result",
+      "",
+      "Options:",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "hooks abandon",
+    "help": [
+      "Usage: chora hooks abandon [options] <operation-id>",
+      "",
+      "Release an interrupted operation after inspecting it; a read-only plan unless",
+      "--execute",
+      "",
+      "Options:",
+      "  --note <text>  evidence that the interrupted operation and its effects have",
+      "                 been inspected",
+      "  --execute      release the logical reservation without replay, cancellation,",
+      "                 or rollback",
+      "  -h, --help     display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--note <text>",
+        "description": "evidence that the interrupted operation and its effects have been inspected",
+        "defaultValue": null,
+        "mandatory": true
+      },
+      {
+        "flags": "--execute",
+        "description": "release the logical reservation without replay, cancellation, or rollback",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "hooks locks",
+    "help": [
+      "Usage: chora hooks locks [options]",
+      "",
+      "List the Hook workspace locks with their owner, task, run and pid",
+      "",
+      "Options:",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "hooks unlock",
+    "help": [
+      "Usage: chora hooks unlock [options]",
+      "",
+      "Remove a stale Hook workspace lock whose owner is dead; a read-only plan unless",
+      "--execute",
+      "",
+      "Options:",
+      "  --task-id <id>  manifest task id of the lock, as hooks locks reports it",
+      "  --lock-id <id>  exact lock id, as hooks locks reports it",
+      "  --note <text>   evidence that the interrupted operation and processes were",
+      "                  inspected",
+      "  --execute       remove an exact stale lock; never kills or replays a process",
+      "  -h, --help      display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--task-id <id>",
+        "description": "manifest task id of the lock, as hooks locks reports it",
+        "defaultValue": null,
+        "mandatory": true
+      },
+      {
+        "flags": "--lock-id <id>",
+        "description": "exact lock id, as hooks locks reports it",
+        "defaultValue": null,
+        "mandatory": true
+      },
+      {
+        "flags": "--note <text>",
+        "description": "evidence that the interrupted operation and processes were inspected",
+        "defaultValue": null,
+        "mandatory": true
+      },
+      {
+        "flags": "--execute",
+        "description": "remove an exact stale lock; never kills or replays a process",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "hooks prune",
+    "help": [
+      "Usage: chora hooks prune [options]",
+      "",
+      "Delete the Hook records of ended tasks past the retention; a read-only preview",
+      "unless --execute",
+      "",
+      "Options:",
+      "  --older-than <days>  retain ended tasks with Hook activity within this many",
+      "                       days (default: \"30\")",
+      "  --execute            delete the listed records; default is a read-only",
+      "                       preview",
+      "  -h, --help           display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--older-than <days>",
+        "description": "retain ended tasks with Hook activity within this many days",
+        "defaultValue": "30",
+        "mandatory": false
+      },
+      {
+        "flags": "--execute",
+        "description": "delete the listed records; default is a read-only preview",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "acceptance",
+    "help": [
+      "Usage: chora acceptance [options] [command]",
+      "",
+      "Create, run and evaluate the log-chain acceptance scenario",
+      "",
+      "Options:",
+      "  -h, --help            display help for command",
+      "",
+      "Commands:",
+      "  create <scenario>     Create the isolated fixture repos and task of an",
+      "                        acceptance scenario (only log-chain exists)",
+      "  run [options] <task>  Have a coding agent surface diagnose the acceptance",
+      "                        task and save its output",
+      "  evaluate <run-dir>    Evaluate the output of an acceptance run directory",
+      "  help [command]        display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "acceptance create",
+    "help": [
+      "Usage: chora acceptance create [options] <scenario>",
+      "",
+      "Create the isolated fixture repos and task of an acceptance scenario (only",
+      "log-chain exists)",
+      "",
+      "Options:",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "acceptance run",
+    "help": [
+      "Usage: chora acceptance run [options] <task>",
+      "",
+      "Have a coding agent surface diagnose the acceptance task and save its output",
+      "",
+      "Options:",
+      "  --surface <surface>  surface to run on: codex or cursor-cli",
+      "  --output-dir <path>  directory for the run output (default: a new directory",
+      "                       under the task context/runs/)",
+      "  -h, --help           display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--surface <surface>",
+        "description": "surface to run on: codex or cursor-cli",
+        "defaultValue": null,
+        "mandatory": true
+      },
+      {
+        "flags": "--output-dir <path>",
+        "description": "directory for the run output (default: a new directory under the task context/runs/)",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "acceptance evaluate",
+    "help": [
+      "Usage: chora acceptance evaluate [options] <run-dir>",
+      "",
+      "Evaluate the output of an acceptance run directory",
+      "",
+      "Options:",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "update",
+    "help": [
+      "Usage: chora update [options] [command]",
+      "",
+      "Check, update, or recover this npm global installation",
+      "",
+      "Options:",
+      "  -h, --help               display help for command",
+      "",
+      "Commands:",
+      "  status                   Show the local installation state: versions, enable",
+      "                           state and locks; no network or writes",
+      "  check [options]          Check the registry for a compatible newer version",
+      "                           and record the result, without installing",
+      "  apply [options]          Install a newer version in an isolated generation,",
+      "                           verify it, then switch the CLI and its bundled",
+      "                           skills",
+      "  recover [options]        Finish an interrupted update, or reclaim dead update",
+      "                           locks, and retry",
+      "  config [options] <mode>  Enable or disable automatic updates for this",
+      "                           installation",
+      "  help [command]           display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "update status",
+    "help": [
+      "Usage: chora update status [options]",
+      "",
+      "Show the local installation state: versions, enable state and locks; no network",
+      "or writes",
+      "",
+      "Options:",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "update check",
+    "help": [
+      "Usage: chora update check [options]",
+      "",
+      "Check the registry for a compatible newer version and record the result,",
+      "without installing",
+      "",
+      "Options:",
+      "  --target <version>  explicit exact version, including major changes or",
+      "                      prereleases",
+      "  --dry-run           read-only local plan, without network, locks, or",
+      "                      installation",
+      "  -h, --help          display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--target <version>",
+        "description": "explicit exact version, including major changes or prereleases",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--dry-run",
+        "description": "read-only local plan, without network, locks, or installation",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "update apply",
+    "help": [
+      "Usage: chora update apply [options]",
+      "",
+      "Install a newer version in an isolated generation, verify it, then switch the",
+      "CLI and its bundled skills",
+      "",
+      "Options:",
+      "  --target <version>  explicit exact version, including major changes or",
+      "                      prereleases",
+      "  --dry-run           read-only local plan, without network, locks, or",
+      "                      installation",
+      "  -h, --help          display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--target <version>",
+        "description": "explicit exact version, including major changes or prereleases",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--dry-run",
+        "description": "read-only local plan, without network, locks, or installation",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "update recover",
+    "help": [
+      "Usage: chora update recover [options]",
+      "",
+      "Finish an interrupted update, or reclaim dead update locks, and retry",
+      "",
+      "Options:",
+      "  --target <version>  explicit exact version, including major changes or",
+      "                      prereleases",
+      "  --dry-run           read-only local plan, without network, locks, or",
+      "                      installation",
+      "  -h, --help          display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--target <version>",
+        "description": "explicit exact version, including major changes or prereleases",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--dry-run",
+        "description": "read-only local plan, without network, locks, or installation",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "update config",
+    "help": [
+      "Usage: chora update config [options] <mode>",
+      "",
+      "Enable or disable automatic updates for this installation",
+      "",
+      "Arguments:",
+      "  mode        enable or disable automatic updates",
+      "",
+      "Options:",
+      "  --dry-run   print the config change without writing",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--dry-run",
+        "description": "print the config change without writing",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "plugins",
+    "help": [
+      "Usage: chora plugins [options] [command]",
+      "",
+      "Inspect the plugins this installation loads",
+      "",
+      "Options:",
+      "  -h, --help      display help for command",
+      "",
+      "Commands:",
+      "  list            List bundled and configured plugins with their load status",
+      "  help [command]  display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "plugins list",
+    "help": [
+      "Usage: chora plugins list [options]",
+      "",
+      "List bundled and configured plugins with their load status",
+      "",
+      "Options:",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "skill",
+    "help": [
+      "Usage: chora skill [options] [command]",
+      "",
+      "Manage the chora bundled skill",
+      "",
+      "Options:",
+      "  -h, --help                  display help for command",
+      "",
+      "Commands:",
+      "  install [options] [source]  Install the chora bundled skill, or one from a",
+      "                              source, for the coding agents",
+      "  update [options] [skill]    Refresh an installed skill from its package-owned",
+      "                              source",
+      "  help [command]              display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "skill install",
+    "help": [
+      "Usage: chora skill install [options] [source]",
+      "",
+      "Install the chora bundled skill, or one from a source, for the coding agents",
+      "",
+      "Arguments:",
+      "  source           local path, GitHub shorthand, Git URL, or zip URL",
+      "",
+      "Options:",
+      "  --skill <name>   skill name to install (default: \"chora\")",
+      "  --agent <agent>  target agent to install into; repeat to override defaults",
+      "                   (default: [])",
+      "  --project        install into the current project instead of user-global",
+      "                   skill directories",
+      "  --dry-run        print the install command without executing",
+      "  -h, --help       display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--skill <name>",
+        "description": "skill name to install",
+        "defaultValue": "chora",
+        "mandatory": false
+      },
+      {
+        "flags": "--agent <agent>",
+        "description": "target agent to install into; repeat to override defaults",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--project",
+        "description": "install into the current project instead of user-global skill directories",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--dry-run",
+        "description": "print the install command without executing",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "skill update",
+    "help": [
+      "Usage: chora skill update [options] [skill]",
+      "",
+      "Refresh an installed skill from its package-owned source",
+      "",
+      "Arguments:",
+      "  skill       skill name to update (default: chora)",
+      "",
+      "Options:",
+      "  --project   update the current project skill instead of user-global skill",
+      "              directories",
+      "  --dry-run   print the update command without executing",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--project",
+        "description": "update the current project skill instead of user-global skill directories",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--dry-run",
+        "description": "print the update command without executing",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  }
+]

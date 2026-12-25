@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { makeTempDirSync } from './testing/index.js';
 import {
   atomicJson, beginSkillReplacement, bundledRuntimeDigest, digestTree, runtimeDigest, discoverInstallation, initializeUpdateInstallation,
   linkAtomic, packageRoot, preflightManagedSkill, readJson, registerManagedSkill, selectedRoot, topLevelCommand,
@@ -18,7 +19,7 @@ function write(file: string, content: string): void {
 const temporaries: string[] = [];
 
 function fixture(cliOnly = true) {
-  const temporary = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'agent-update-store-')));
+  const temporary = fs.realpathSync(makeTempDirSync('agent-update-store-'));
   temporaries.push(temporary);
   const prefix = path.join(temporary, 'prefix');
   const root = path.join(prefix, 'lib/node_modules/@reunion-labs/chora');
@@ -84,7 +85,7 @@ afterEach(() => {
 
 describe('update installation storage and ownership', () => {
   it('persists private JSON atomically and distinguishes absent, malformed, and unreadable files', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-update-json-'));
+    const dir = makeTempDirSync('agent-update-json-');
     const file = path.join(dir, 'nested/state.json');
     expect(readJson(file)).toBeNull();
     atomicJson(file, { value: 1 });
@@ -99,7 +100,7 @@ describe('update installation storage and ownership', () => {
   });
 
   it('digests the runtime by the dist-only rule (what earlier releases compare) or by dist plus bundled packages', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-runtime-digest-'));
+    const root = makeTempDirSync('agent-runtime-digest-');
     write(path.join(root, 'dist/index.js'), 'thin');
     write(path.join(root, 'package.json'), JSON.stringify({ bundleDependencies: ['zeta', 'alpha', 7] }));
     write(path.join(root, 'node_modules/alpha/dist/a.js'), 'a');
@@ -123,11 +124,11 @@ describe('update installation storage and ownership', () => {
   });
 
   it('hashes all sorted files and directories and rejects symlink or special content', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-update-digest-'));
+    const dir = makeTempDirSync('agent-update-digest-');
     write(path.join(dir, 'b'), 'b');
     write(path.join(dir, 'nested/a'), 'a');
     const digest = digestTree(dir);
-    const copy = `${dir}-copy`;
+    const copy = makeTempDirSync('agent-update-digest-copy-');
     fs.cpSync(dir, copy, { recursive: true });
     expect(digestTree(copy)).toBe(digest);
     write(path.join(copy, 'nested/a'), 'changed');

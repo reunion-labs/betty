@@ -1,7 +1,19 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import YAML from 'yaml';
+import YAML, { type YAMLParseError } from 'yaml';
+import type { z } from 'zod';
+import { configError } from './errors.js';
+
+export interface LockOwner {
+  pid: number;
+  at: string;
+}
+
+// A lock held longer than this is taken over even by a live owner: its pid may have been reused. A lock that is only
+// ever held for a few milliseconds says so with `staleTtlMs`, and so does one held for as long as a network operation
+// takes (the mirror lock: six hours).
+const LOCK_STALE_TTL_MS = 5 * 60 * 1000;
 
 export async function exists(filePath: string): Promise<boolean> {
   try {
@@ -42,12 +54,74 @@ export async function writeJson(filePath: string, value: unknown): Promise<void>
   await atomicWrite(filePath, `${JSON.stringify(value, null, 2)}\n`);
 }
 
-export async function readYaml<T>(filePath: string, fallback: T): Promise<T> {
-  if (!(await exists(filePath))) {
-    return fallback;
+/**
+ * A YAML file the core reads and the words it is reported in: `label` names it in the messages ("Repo registry"), and
+ * `hint` tells the reader how to fix it, for a syntax error and a schema error alike (a check of a value that is about
+ * to be written has none: the file is not what is wrong).
+ */
+export interface YamlFile {
+  label: string;
+  hint?: string;
+}
+
+function isErrno(error: unknown, ...codes: string[]): boolean {
+  return codes.includes((error as NodeJS.ErrnoException).code as string);
+}
+
+/**
+ * The parsed YAML of `filePath`, or `fallback` when the file is absent or empty. A file that cannot be read or parsed is
+ * CONFIG_ERROR with the path (`details.filePath`) and, for a syntax error, the line and column (`details.line`,
+ * `details.column`) and the parser's own words (`details.reason`).
+ */
+export async function readYaml<T>(filePath: string, fallback: T, file: YamlFile = { label: 'File' }): Promise<T> {
+  let text: string;
+  try {
+    text = await fs.readFile(filePath, 'utf8');
+  } catch (error) {
+    if (isErrno(error, 'ENOENT', 'ENOTDIR')) {
+      return fallback;
+    }
+    // Not the hint of the file: it may name a command that cannot help when the path is a directory or unreachable.
+    throw configError(`${file.label} could not be read.`, `Make ${filePath} a readable file (details.code says why it could not be read).`, {
+      filePath,
+      reason: (error as Error).message,
+      code: (error as NodeJS.ErrnoException).code
+    });
   }
-  const parsed = YAML.parse(await fs.readFile(filePath, 'utf8'));
+  let parsed: unknown;
+  try {
+    parsed = YAML.parse(text);
+  } catch (error) {
+    const failure = error as YAMLParseError;
+    const where = failure.linePos?.[0];
+    const summary = failure.message.split('\n')[0].replace(/:$/, '');
+    throw configError(`${file.label} YAML is invalid: ${summary}.`, file.hint, {
+      filePath,
+      reason: failure.message,
+      line: where?.line,
+      column: where?.col
+    });
+  }
   return (parsed ?? fallback) as T;
+}
+
+/** The issues of a failed schema check as `{ path, message }`, the shape of `details.issues` in every config error. */
+export function schemaIssues(error: z.ZodError): Array<{ path: string; message: string }> {
+  return error.issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message }));
+}
+
+/** `value` as `schema` reads it, or CONFIG_ERROR `<label> schema validation failed.` with `details.filePath` and `details.issues`. */
+export function parseSchema<S extends z.ZodTypeAny>(schema: S, value: unknown, filePath: string, file: YamlFile): z.output<S> {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) {
+    throw configError(`${file.label} schema validation failed.`, file.hint, { filePath, issues: schemaIssues(parsed.error) });
+  }
+  return parsed.data;
+}
+
+/** Reads a YAML file and checks it against `schema`; both failures are CONFIG_ERROR with the same hint (see `readYaml`). */
+export async function readValidatedYaml<S extends z.ZodTypeAny>(filePath: string, schema: S, fallback: unknown, file: YamlFile): Promise<z.output<S>> {
+  return parseSchema(schema, await readYaml<unknown>(filePath, fallback, file), filePath, file);
 }
 
 export async function writeYaml(filePath: string, value: unknown): Promise<void> {
@@ -109,5 +183,194 @@ async function makeDirectoriesWritable(target: string): Promise<void> {
   await fs.chmod(target, (stat.mode & 0o7777) | 0o700);
   for (const entry of await fs.readdir(target)) {
     await makeDirectoriesWritable(path.join(target, entry));
+  }
+}
+
+async function sleep(ms: number): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export function isProcessAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) {
+    return false;
+  }
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    /* c8 ignore next - EPERM means the process exists but we lack permission to signal it; treat as alive. */
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+export async function readLockOwner(lockDir: string): Promise<LockOwner | null> {
+  try {
+    const raw = await fs.readFile(path.join(lockDir, 'owner'), 'utf8');
+    const [pidLine, atLine] = raw.split('\n');
+    const pid = Number.parseInt(pidLine, 10);
+    if (!Number.isFinite(pid)) {
+      return null;
+    }
+    return { pid, at: atLine ?? '' };
+  } catch {
+    return null;
+  }
+}
+
+function sameOwner(left: LockOwner | null, right: LockOwner | null): boolean {
+  return left === null || right === null ? left === right : left.pid === right.pid && left.at === right.at;
+}
+
+// A reaper that crashed leaves its mutex behind; reapers hold it for a few milliseconds, so after this it is abandoned.
+const REAPER_MUTEX_STALE_MS = 10_000;
+// How often a release looks at a busy mutex again.
+const REAPER_MUTEX_POLL_MS = 25;
+
+// Takes the reaper mutex `<lock>.reaper`. A mutex that is held is forgotten once it is abandoned. Without `wait` the
+// caller gives up at once (an acquirer simply tries again later); with it, the call waits until it has the mutex,
+// which an abandoned mutex bounds. Waiting, a missing parent directory means the lock is gone as well (false), and any
+// other error than a held mutex is thrown instead of waiting for nothing.
+async function takeReaperMutex(mutex: string, wait: boolean): Promise<boolean> {
+  while (true) {
+    try {
+      await fs.mkdir(mutex);
+      return true;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (wait && code === 'ENOENT') {
+        return false;
+      }
+      if (wait && code !== 'EEXIST') {
+        throw error;
+      }
+      // Another reaper is at work, or one crashed: forget an abandoned mutex, and let the next attempt try again.
+      const created = await fs.stat(mutex).then((stat) => stat.mtimeMs, () => null);
+      if (created !== null && Date.now() - created > REAPER_MUTEX_STALE_MS) {
+        await fs.rm(mutex, { recursive: true, force: true });
+      }
+      if (!wait) {
+        return false;
+      }
+      await sleep(REAPER_MUTEX_POLL_MS);
+    }
+  }
+}
+
+// Removes a lock that was judged stale. Judging and removing are two steps, and another process may have reclaimed the
+// lock and acquired it again in between: removing by name would remove a live lock. Only reapers remove a lock
+// directory that exists (everybody else creates it when it is absent), so one reaper at a time, under a mutex of its
+// own, looks at the owner again and removes the lock only when it is still the owner that was judged stale. A holder
+// releasing its own lock, and `cache unlock`, go through here as well (`wait`): a holder whose lock was reaped and
+// taken by another process must not remove the new holder's lock.
+async function removeStaleLock(lockDir: string, judged: LockOwner | null, ownerlessGraceMs: number, wait = false): Promise<boolean> {
+  const mutex = `${lockDir}.reaper`;
+  if (!(await takeReaperMutex(mutex, wait))) {
+    return false;
+  }
+  try {
+    if (!sameOwner(await readLockOwner(lockDir), judged)) {
+      return false;
+    }
+    // A lock with no owner is only abandoned when it is not new, and that is asked again here: the directory judged
+    // ownerless may be gone, and a new one that has no owner file yet is not the abandoned lock.
+    if (judged === null && ownerlessGraceMs > 0 && !(await isOlderThan(lockDir, ownerlessGraceMs))) {
+      return false;
+    }
+    await fs.rm(lockDir, { recursive: true, force: true });
+    return true;
+  } finally {
+    await fs.rm(mutex, { recursive: true, force: true });
+  }
+}
+
+/** Removes the lock only while `owner` (as `readLockOwner` read it) still holds it; true when it was removed. */
+export async function removeLockIfOwner(lockDir: string, owner: LockOwner | null): Promise<boolean> {
+  return removeStaleLock(lockDir, owner, 0, true);
+}
+
+// A lock directory without an owner file is either abandoned or being created right now: the creator makes the
+// directory first and writes the owner file a moment later. `ownerlessGraceMs` (0 by default) is how long such a
+// directory is left alone before it counts as abandoned (`isOlderThan`).
+async function isOlderThan(dir: string, ageMs: number): Promise<boolean> {
+  const modified = await fs.stat(dir).then((stat) => stat.mtimeMs, () => null);
+  return modified !== null && Date.now() - modified >= ageMs;
+}
+
+async function tryReapStaleLock(lockDir: string, ownerlessGraceMs: number, staleTtlMs: number): Promise<boolean> {
+  const owner = await readLockOwner(lockDir);
+  if (!owner) {
+    if (ownerlessGraceMs > 0 && !(await isOlderThan(lockDir, ownerlessGraceMs))) {
+      return false;
+    }
+    return removeStaleLock(lockDir, null, ownerlessGraceMs);
+  }
+  const parsed = Date.parse(owner.at);
+  const ageMs = Number.isFinite(parsed) ? Date.now() - parsed : Number.POSITIVE_INFINITY;
+  if (ageMs < staleTtlMs && isProcessAlive(owner.pid)) {
+    return false;
+  }
+  return removeStaleLock(lockDir, owner, ownerlessGraceMs);
+}
+
+export interface DirLockOptions {
+  /** How long to wait for another holder before `timeoutError` is thrown. */
+  timeoutMs: number;
+  /** Pause between attempts. */
+  pollMs: number;
+  /**
+   * Set it (milliseconds, more than 0) for a lock that many processes contend for at once: a lock directory that has no
+   * owner file yet is then left alone for this long, and a holder that died is reaped on every attempt instead of only
+   * the first. Left out, an owner-less directory is reaped at once and only the first attempt reaps.
+   */
+  ownerlessGraceMs?: number;
+  /** A lock older than this is reclaimed even when its owner process is alive (its pid may have been reused). Five minutes when left out; give a lock held across network operations a TTL that covers them. */
+  staleTtlMs?: number;
+  timeoutError: (lockDir: string, owner: LockOwner | null) => Error;
+}
+
+// A lock is a directory (mkdir is atomic) holding an `owner` file with the pid and the time. A lock whose owner process
+// is gone, or that is older than `staleTtlMs` (five minutes by default), is reclaimed. Returns the release function,
+// which removes the lock only while it still holds this pid and time: a lock that was reclaimed from this process and
+// taken by another stays with the other. The release never throws, because it runs in a `finally`, where an error
+// would replace the result or the error of the work: a lock it cannot remove (the reaper mutex cannot be created for
+// want of permission or space) stays and is reclaimed once this process is gone.
+export async function acquireDirLock(lockDir: string, options: DirLockOptions): Promise<() => Promise<void>> {
+  await ensureDir(path.dirname(lockDir));
+  const deadline = Date.now() + options.timeoutMs;
+  const ownerlessGraceMs = options.ownerlessGraceMs ?? 0;
+  const staleTtlMs = options.staleTtlMs ?? LOCK_STALE_TTL_MS;
+  let reapAttempted = false;
+  while (true) {
+    try {
+      await fs.mkdir(lockDir);
+      const ownerPath = path.join(lockDir, 'owner');
+      const ownerStage = path.join(lockDir, `owner.tmp-${process.pid}`);
+      const owner: LockOwner = { pid: process.pid, at: new Date().toISOString() };
+      try {
+        await fs.writeFile(ownerStage, `${owner.pid}\n${owner.at}\n`);
+        await fs.rename(ownerStage, ownerPath);
+        /* c8 ignore next 4 - lockDir is freshly created and writable; an owner-stage write/rename failure inside it can only happen under unusual fs errors that are not reproducible from userland. */
+      } catch (ownerError) {
+        await fs.rm(lockDir, { recursive: true, force: true }).catch(() => undefined);
+        throw ownerError;
+      }
+      return async () => {
+        await removeLockIfOwner(lockDir, owner).catch(() => undefined);
+      };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+        throw error;
+      }
+      if (!reapAttempted || ownerlessGraceMs > 0) {
+        reapAttempted = true;
+        if (await tryReapStaleLock(lockDir, ownerlessGraceMs, staleTtlMs)) {
+          continue;
+        }
+      }
+      if (Date.now() > deadline) {
+        throw options.timeoutError(lockDir, await readLockOwner(lockDir));
+      }
+      await sleep(options.pollMs);
+    }
   }
 }

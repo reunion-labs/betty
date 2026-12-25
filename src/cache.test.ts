@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -14,7 +13,7 @@ import {
   unlockCache
 } from './cache.js';
 import { initRoot } from './init.js';
-import { resetTestDistribution, useFakeCheckoutProvider } from './testing/index.js';
+import { resetTestDistribution, useFakeCheckoutProvider, makeTempDir } from './testing/index.js';
 import { readManifest, writeManifest } from './manifest.js';
 import { rootPaths } from './paths.js';
 import { setPoolRepo } from './pool-config.js';
@@ -24,6 +23,7 @@ import { addRepo, readRegistry, requireRepo, scanRepos } from './registry.js';
 import { git, run } from './shell.js';
 import { addReposToTask, doctorTask, startTask } from './task.js';
 import type { Manifest } from './types.js';
+import { externalTimeout } from './testing/external-timeout.js';
 
 async function makeSourceRepo(parent: string, name: string): Promise<string> {
   const repo = path.join(parent, name);
@@ -113,8 +113,8 @@ afterEach(() => {
 
 describe('mirror cache behavior', () => {
   it('reports fresh, fetched, failed, corrupt, and locked mirror states', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cache-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cache-src-'));
+    const root = await makeTempDir('chora-cache-root-');
+    const sources = await makeTempDir('chora-cache-src-');
     const source = await makeSourceRepo(sources, 'repo-a');
     await initRoot(root);
 
@@ -156,8 +156,8 @@ describe('mirror cache behavior', () => {
   });
 
   it('converges normalizeMirrorRemote when a mirror carries both origin and chora-source remotes', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cache-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cache-src-'));
+    const root = await makeTempDir('chora-cache-root-');
+    const sources = await makeTempDir('chora-cache-src-');
     const source = await makeSourceRepo(sources, 'both-remotes');
     await initRoot(root);
 
@@ -194,8 +194,8 @@ describe('mirror cache behavior', () => {
   });
 
   it('points Git LFS at the mirror\'s own remote when it creates a mirror and whenever it normalizes one', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cache-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cache-src-'));
+    const root = await makeTempDir('chora-cache-root-');
+    const sources = await makeTempDir('chora-cache-src-');
     const source = await makeSourceRepo(sources, 'lfs-default');
     await initRoot(root);
     const mirror = mirrorPath(root, 'lfs-default');
@@ -218,8 +218,8 @@ describe('mirror cache behavior', () => {
   });
 
   it('sets it while renaming the origin remote that git clone --mirror leaves, and while dropping a stray one', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cache-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cache-src-'));
+    const root = await makeTempDir('chora-cache-root-');
+    const sources = await makeTempDir('chora-cache-src-');
     const source = await makeSourceRepo(sources, 'legacy');
     await initRoot(root);
     // A mirror from before the remote was renamed: plain `git clone --mirror`, nothing else done to it.
@@ -241,7 +241,7 @@ describe('mirror cache behavior', () => {
   });
 
   it('invents neither a remote nor an LFS default for a mirror directory that has no remote', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cache-root-'));
+    const root = await makeTempDir('chora-cache-root-');
     await initRoot(root);
     const mirror = mirrorPath(root, 'no-remote');
     git(['init', '--bare', mirror]);
@@ -255,7 +255,7 @@ describe('mirror cache behavior', () => {
   });
 
   it('handles missing mirror directories and lock creation errors', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cache-root-'));
+    const root = await makeTempDir('chora-cache-root-');
     await expect(inspectCache(root)).resolves.toEqual([]);
 
     await initRoot(root);
@@ -270,8 +270,8 @@ describe('mirror cache behavior', () => {
   });
 
   it('inspects active references and rebuilds inactive mirrors', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cache-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cache-src-'));
+    const root = await makeTempDir('chora-cache-root-');
+    const sources = await makeTempDir('chora-cache-src-');
     await initRoot(root);
     const source = await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -313,7 +313,7 @@ describe('mirror cache behavior', () => {
 
   it('collects worktree manifests and unknown types, and ignores source and provider-backed materializations that need no mirror', async () => {
     useFakeCheckoutProvider();
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cache-root-'));
+    const root = await makeTempDir('chora-cache-root-');
     await initRoot(root);
     const worktreeTask = path.join(rootPaths(root).tasks, 'task-worktree');
     const sourceTask = path.join(rootPaths(root).tasks, 'task-source');
@@ -336,7 +336,7 @@ describe('mirror cache behavior', () => {
   });
 
   it('reaps stale cache locks, refuses live locks without force, and isolates corrupted manifests', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cache-root-'));
+    const root = await makeTempDir('chora-cache-root-');
     await initRoot(root);
 
     await expect(unlockCache(root, 'no-lock')).resolves.toMatchObject({ removed: false, reason: 'no-lock' });
@@ -375,7 +375,7 @@ describe('mirror cache behavior', () => {
       forced: true
     });
 
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cache-src-'));
+    const sources = await makeTempDir('chora-cache-src-');
     const reapSource = await makeSourceRepo(sources, 'reap-target');
     const staleLockDir = path.join(rootPaths(root).locks, 'reap-target.lock');
     await fs.mkdir(staleLockDir, { recursive: true });
@@ -420,7 +420,10 @@ describe('mirror cache behavior', () => {
       .mockReturnValue(60_001); // second loop deadline check -> throw
     await expect(ensureMirror(root, 'busy', localSource('/tmp/busy'), 0)).rejects.toMatchObject({
       code: 'GIT_CACHE_ERROR',
-      message: expect.stringContaining('Timed out')
+      message: expect.stringContaining('Timed out'),
+      // The owner of this lock is this very process, so it is alive: the hint tells the agent to wait, not to unlock.
+      hint: expect.stringMatching(/^Another chora command \(pid \d+, since .+\) holds this lock while it clones, fetches, rebuilds or maintains \(cache gc --execute\) the mirror.* Run the command again once that command ends; .* Do not force the lock while it is running\.$/),
+      details: { lockDir: busyLockDir, owner: { pid: process.pid }, ownerAlive: true, retryable: true }
     });
     nowSpy.mockRestore();
 
@@ -446,7 +449,7 @@ describe.skipIf(lfsMajor < 3)('a repository that keeps files in Git LFS', () => 
   let root = '';
 
   beforeEach(async () => {
-    base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-lfs-'));
+    base = await makeTempDir('chora-lfs-');
     root = path.join(base, 'root');
     // The Git configuration of a developer who uses Git LFS and has a push default. Git LFS counts every
     // `remote.<name>.*` key as a remote, `remote.pushDefault` included, and picks the only remote on its own
@@ -506,7 +509,7 @@ describe.skipIf(lfsMajor < 3)('a repository that keeps files in Git LFS', () => 
     await expectLfsFile(path.join(taskRoot, (await readManifest(taskRoot)).repos['lfs-start'].path));
     expect(remoteLfsDefault(mirrorPath(root, 'lfs-start'))).toEqual(['chora-source']);
     expect(started).toMatchObject({ doctor: { ok: true } });
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('checks out its LFS files for a repository added to a task', async () => {
     const first = await createLfsRepo('lfs-first');
@@ -520,7 +523,7 @@ describe.skipIf(lfsMajor < 3)('a repository that keeps files in Git LFS', () => 
     expect(added).toMatchObject({ addedRepos: ['lfs-second'], doctor: { ok: true } });
     await expectLfsFile(path.join(taskRoot, (await readManifest(taskRoot)).repos['lfs-second'].path));
     expect((await doctorTask(taskRoot)).ok).toBe(true);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('builds its pool entries with their LFS files', async () => {
     const { origin } = await createLfsRepo('lfs-pool');
@@ -534,7 +537,7 @@ describe.skipIf(lfsMajor < 3)('a repository that keeps files in Git LFS', () => 
     const ready = (await listPool(poolPaths(root, 'lfs-pool'))).ready;
     expect(ready).toHaveLength(1);
     await expectLfsFile(ready[0].worktree);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   // Local-first: the registry entry has a local clone, so the mirror is cloned from it, while the worktree's
   // `origin` is the git_url that the local clone itself has as its origin.
@@ -552,7 +555,7 @@ describe.skipIf(lfsMajor < 3)('a repository that keeps files in Git LFS', () => 
     expect(git(['--git-dir', mirrorPath(root, 'lfs-local'), 'remote', 'get-url', 'chora-source']).stdout.trim()).toBe(work);
     expect(git(['remote', 'get-url', 'origin'], checkout).stdout.trim()).toBe(origin);
     await expectLfsFile(checkout);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   // The mirror's `remote.lfsdefault` serves the checkout; the worktree's own `remote.lfsdefault = origin` then sends later
   // LFS commands to the repository's git_url, which differs from the mirror's source for a local-first entry.
@@ -569,7 +572,7 @@ describe.skipIf(lfsMajor < 3)('a repository that keeps files in Git LFS', () => 
 
     expect(pull.status, pull.stderr).toBe(0);
     await expectLfsFile(checkout);
-  }, 60_000);
+  }, externalTimeout(60_000));
 });
 
 // Git rewrites the remote URL through url.<base>.insteadOf, so `git remote get-url`
@@ -582,7 +585,7 @@ describe('a reused mirror whose source a url.<base>.insteadOf rule rewrites', ()
   let gitconfig = '';
 
   beforeEach(async () => {
-    base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cache-insteadof-'));
+    base = await makeTempDir('chora-cache-insteadof-');
     root = path.join(base, 'root');
     sources = path.join(base, 'sources');
     gitconfig = path.join(base, 'user.gitconfig');
@@ -648,8 +651,41 @@ describe('a reused mirror whose source a url.<base>.insteadOf rule rewrites', ()
       await expect(ensureMirror(root, 'repo-a', value, 0)).rejects.toMatchObject({
         code: 'GIT_CACHE_ERROR',
         message: 'Mirror source does not match registry entry.',
+        hint: `End the tasks that use this mirror (\`chora cache inspect --json\` lists them under activeTasks) and run \`chora cache rebuild repo-a --execute\`, or point the mirror at the registered source with \`git -C ${mirror} remote set-url chora-source ${expected}\`, and rerun the command (Skill reference: skills/chora/references/task-creation.md, origin checks).`,
         details: { repo: 'repo-a', mirror, expected, actual: source }
       });
     }
+  });
+
+  it('quotes a mirror path and a source that a shell would split or interpret in the remote set-url hint', async () => {
+    const source = await makeSourceRepo(sources, 'repo-a');
+    const spaced = path.join(base, 'root with space');
+    await initRoot(spaced);
+    await ensureMirror(spaced, 'repo-a', localSource(source), 0);
+    const mirror = mirrorPath(spaced, 'repo-a');
+    const expected = 'https://code.example/org/it\'s a repo';
+
+    await expect(ensureMirror(spaced, 'repo-a', gitUrlSource(expected), 0)).rejects.toMatchObject({
+      code: 'GIT_CACHE_ERROR',
+      hint: expect.stringContaining(
+        `with \`git -C '${mirror}' remote set-url chora-source 'https://code.example/org/it'\\''s a repo'\`, and rerun`
+      )
+    });
+  });
+
+  it('names the git_url of an entry resolved to its local clone in the remote set-url hint, where the remote of a mirror belongs', async () => {
+    const source = await makeSourceRepo(sources, 'repo-a');
+    const other = await makeSourceRepo(sources, 'repo-b');
+    await ensureMirror(root, 'repo-a', localSource(other), 0);
+    const mirror = mirrorPath(root, 'repo-a');
+    const gitUrl = 'https://code.example/org/repo-a';
+
+    // The command resolved the local clone (details.expected); the mirror names neither it nor the git_url.
+    await expect(ensureMirror(root, 'repo-a', { ...localSource(source), canonical: gitUrl, git_url: gitUrl }, 0)).rejects.toMatchObject({
+      code: 'GIT_CACHE_ERROR',
+      message: 'Mirror source does not match registry entry.',
+      hint: expect.stringContaining(`with \`git -C ${mirror} remote set-url chora-source ${gitUrl}\`, and rerun`),
+      details: { repo: 'repo-a', mirror, expected: source }
+    });
   });
 });

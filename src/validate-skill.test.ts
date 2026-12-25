@@ -1,15 +1,15 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { makeTempDir } from './testing/index.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const validateSkillScript = path.join(repoRoot, 'scripts', 'validate-skill.mjs');
 
 async function makeSkill(files: Record<string, string>): Promise<string> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-skill-check-'));
+  const dir = await makeTempDir('agent-skill-check-');
   for (const [file, content] of Object.entries(files)) {
     const target = path.join(dir, file);
     await fs.mkdir(path.dirname(target), { recursive: true });

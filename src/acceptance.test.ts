@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { evaluateAcceptance, runAcceptance } from './acceptance.js';
+import { makeTempDir } from './testing/index.js';
 
 function correctAnswer(rootCause: string = 'BFF config missing caused SCHEMA_CONFIG_MISSING.') {
   return {
@@ -26,7 +27,7 @@ function correctAnswer(rootCause: string = 'BFF config missing caused SCHEMA_CON
 }
 
 async function makeRunDir(content: string): Promise<string> {
-  const runDir = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-acceptance-'));
+  const runDir = await makeTempDir('chora-acceptance-');
   await fs.writeFile(path.join(runDir, 'output.txt'), content);
   return runDir;
 }
@@ -98,7 +99,7 @@ describe('acceptance output evaluation', () => {
   });
 
   it('uses a default run directory when no acceptance output dir is provided', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-acceptance-task-'));
+    const root = await makeTempDir('chora-acceptance-task-');
     const bin = await makeFakeCodex(root);
     const oldPath = process.env.PATH;
     process.env.PATH = `${bin}${path.delimiter}${oldPath || ''}`;

@@ -1,14 +1,14 @@
 import fs from 'node:fs/promises';
 import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { listOwnProcs, openTaskInIde, type IdeOpenOptions, type IdeOpenResult, type RawProcess } from './ide-open.js';
+import { listOwnProcs, openTaskInIde, probeIpcSocket, type IdeOpenOptions, type IdeOpenResult, type RawProcess } from './ide-open.js';
 import { writeManifest } from './manifest.js';
 import { type RunOptions, type RunResult } from './shell.js';
 import { workspaceFileName } from './templates.js';
+import { makeTempDir } from './testing/index.js';
 
 type ManifestInput = Parameters<typeof writeManifest>[1];
 
@@ -36,7 +36,7 @@ afterEach(async () => {
 });
 
 async function tempDir(prefix: string): Promise<string> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  const dir = await makeTempDir(prefix);
   tempDirs.push(dir);
   return dir;
 }
@@ -216,6 +216,16 @@ async function makeSocket(parent: string): Promise<{ path: string; close: () => 
   const close = () => new Promise<void>((resolve) => server.close(() => resolve()));
   socketClosers.push(close);
   return { path: sockPath, close };
+}
+
+// A socket file whose listener is gone, as a closed IDE window leaves behind: the
+// file is moved away while listening so closing the server cannot unlink it.
+async function makeStaleSocket(parent: string): Promise<string> {
+  const live = await makeSocket(parent);
+  const stalePath = path.join(parent, `stale-${Math.random().toString(36).slice(2, 10)}.sock`);
+  await fs.rename(live.path, stalePath);
+  await live.close();
+  return stalePath;
 }
 
 // ---------------------------------------------------------------------------
@@ -732,6 +742,46 @@ describe('VSCODE_IPC_HOOK_CLI checks', () => {
     const result = await openWith(world, { dryRun: true, currentUid: UID + 1 });
     expect(result.channel).toMatchObject({ state: 'unavailable', reason: 'ipc-hook-wrong-owner', ipcHook: sock });
   });
+
+  it('reports ipc-hook-unreachable for a stale socket nobody listens on, on a dry run and before any probe on a real run', async () => {
+    const world = await makeWorld();
+    const stale = await makeStaleSocket(world.home);
+    world.env.VSCODE_IPC_HOOK_CLI = stale;
+    const plan = await openWith(world, { dryRun: true });
+    expect(plan.channel).toMatchObject({ state: 'unavailable', reason: 'ipc-hook-unreachable', ipcHook: stale, matched: null });
+    expect(plan.channel.servers).toHaveLength(1);
+    expect(plan.remoteCli).toBeNull();
+    expect(plan.invocation).toBeNull();
+    await assertOpenEnvelope(plan);
+    await expect(openWith(world)).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+      hint: expect.stringContaining('tmux'),
+      details: { diagnosis: 'ide-channel-unavailable', reason: 'ipc-hook-unreachable', versionProbe: PROBE_NOT_RUN_EVIDENCE }
+    });
+    expect(world.calls).toEqual([]);
+  });
+
+  it('bounds the connect probe and does not count a connect that never settles as a failure', async () => {
+    const pending = new net.Socket();
+    const destroy = vi.spyOn(pending, 'destroy');
+    vi.spyOn(net, 'createConnection').mockReturnValue(pending);
+    await expect(probeIpcSocket('/nowhere/ipc.sock', 10)).resolves.toBe(true);
+    expect(destroy).toHaveBeenCalled();
+  });
+
+  it('connects to a live socket without writing to it', async () => {
+    const parent = await tempDir('agent-ide-live-');
+    const sockPath = path.join(parent, 'live.sock');
+    const received: Buffer[] = [];
+    const server = net.createServer((connection) => {
+      connection.on('data', (chunk: Buffer) => received.push(chunk));
+    });
+    await new Promise<void>((resolve) => server.listen(sockPath, resolve));
+    socketClosers.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+    await expect(probeIpcSocket(sockPath)).resolves.toBe(true);
+    await expect(probeIpcSocket(path.join(parent, 'missing.sock'))).resolves.toBe(false);
+    expect(received).toEqual([]);
+  });
 });
 
 // ===========================================================================
@@ -789,12 +839,64 @@ describe('server pinning via TERM_PROGRAM_VERSION', () => {
     expect(ambiguous.channel.servers).toHaveLength(2);
   });
 
+  it('ignores a terminal multiplexer TERM_PROGRAM_VERSION: tmux with one server uses it, with two stays ambiguous', async () => {
+    const tmuxEnv = (hook: string | undefined): NodeJS.ProcessEnv => ({ VSCODE_IPC_HOOK_CLI: hook, TERM_PROGRAM: 'tmux', TERM_PROGRAM_VERSION: '3.5a' });
+    const world = await makeWorld();
+    await world.attachSocket();
+    const single = await openWith(world, { dryRun: true, env: tmuxEnv(world.env.VSCODE_IPC_HOOK_CLI) });
+    // The raw value stays visible; only the pin is skipped.
+    expect(single.channel).toMatchObject({ state: 'available', reason: null, termProgramVersion: '3.5a', matched: { version: VERSION_A } });
+    const opened = await openWith(world, { env: tmuxEnv(world.env.VSCODE_IPC_HOOK_CLI) });
+    expect(opened.status).toBe('accepted-unverified');
+
+    const two = await twoServerWorld();
+    await two.attachSocket();
+    const ambiguous = await openWith(two, { dryRun: true, env: tmuxEnv(two.env.VSCODE_IPC_HOOK_CLI) });
+    expect(ambiguous.channel).toMatchObject({ state: 'ambiguous', reason: 'multiple-running-servers', matched: null, termProgramVersion: '3.5a' });
+    await expect(openWith(two, { env: tmuxEnv(two.env.VSCODE_IPC_HOOK_CLI) })).rejects.toMatchObject({
+      hint: expect.stringContaining('tmux'),
+      details: { reason: 'multiple-running-servers' }
+    });
+  });
+
+  it('still pins when TERM_PROGRAM is vscode or blank', async () => {
+    const world = await twoServerWorld();
+    await world.attachSocket();
+    const hook = world.env.VSCODE_IPC_HOOK_CLI;
+    const noMatch = await openWith(world, { dryRun: true, env: { VSCODE_IPC_HOOK_CLI: hook, TERM_PROGRAM: 'vscode', TERM_PROGRAM_VERSION: '9.9.9' } });
+    expect(noMatch.channel).toMatchObject({ state: 'unavailable', reason: 'session-version-not-running', termProgramVersion: '9.9.9' });
+    await expect(openWith(world, { env: { VSCODE_IPC_HOOK_CLI: hook, TERM_PROGRAM: 'vscode', TERM_PROGRAM_VERSION: '9.9.9' } })).rejects.toMatchObject({
+      hint: expect.stringContaining('multiplexer'),
+      details: { reason: 'session-version-not-running' }
+    });
+    world.versionResult = { status: 0, stdout: `${VERSION_B}\n${COMMIT_B}\nx64\n`, stderr: '' };
+    const blank = await openWith(world, { dryRun: true, env: { VSCODE_IPC_HOOK_CLI: hook, TERM_PROGRAM: '  ', TERM_PROGRAM_VERSION: VERSION_B } });
+    expect(blank.channel).toMatchObject({ state: 'available', matched: { version: VERSION_B } });
+  });
+
   it('reports no-running-server with a valid hook but zero candidates', async () => {
     const world = await makeWorld();
     world.procs = [];
     await world.attachSocket();
     const result = await openWith(world, { dryRun: true });
     expect(result.channel).toMatchObject({ state: 'unavailable', reason: 'no-running-server', servers: [] });
+  });
+
+  it('keeps no-running-server for a stale socket when no server runs, without connecting to it', async () => {
+    // With no server nothing can listen on the hook, so a dead socket is the
+    // expected state and connecting to it would only hide the real cause.
+    const world = await makeWorld();
+    world.procs = [];
+    world.env.VSCODE_IPC_HOOK_CLI = await makeStaleSocket(world.home);
+    const connect = vi.spyOn(net, 'createConnection');
+    const plan = await openWith(world, { dryRun: true });
+    expect(plan.channel).toMatchObject({ state: 'unavailable', reason: 'no-running-server', servers: [] });
+    await expect(openWith(world)).rejects.toMatchObject({
+      hint: expect.stringContaining('Connect to this host'),
+      details: { diagnosis: 'ide-channel-unavailable', reason: 'no-running-server' }
+    });
+    expect(connect).not.toHaveBeenCalled();
+    expect(world.calls).toEqual([]);
   });
 });
 

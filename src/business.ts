@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import { checkoutProviders, findCheckoutProvider } from './checkout-providers.js';
 import { configError, validationError } from './errors.js';
-import { ensureDir, readYaml, writeYaml } from './fsutil.js';
+import { ensureDir, parseSchema, readYaml, writeYaml, type YamlFile } from './fsutil.js';
 import { rootPaths } from './paths.js';
-import { readRegistry, requireRepo } from './registry.js';
+import { readRegistry, requireRepo, withRootFileLock } from './registry.js';
 import type {
   BusinessRegistry,
   BusinessRegistryEntry,
@@ -49,13 +49,6 @@ const businessRegistrySchema = z
   })
   .strict();
 
-function formatIssues(error: z.ZodError): Array<Record<string, string>> {
-  return error.issues.map((issue) => ({
-    path: issue.path.join('.'),
-    message: issue.message
-  }));
-}
-
 function assertSafeName(kind: 'business' | 'repo', value: string): void {
   if (!namePattern.test(value)) {
     throw validationError(`Invalid ${kind} name.`, 'Use letters, numbers, ".", "_", and "-"; "." and ".." are not allowed.', {
@@ -64,17 +57,17 @@ function assertSafeName(kind: 'business' | 'repo', value: string): void {
   }
 }
 
-function validateNameKeys(registry: BusinessRegistry, filePath: string): void {
+function validateNameKeys(registry: BusinessRegistry, filePath: string, hint: string | undefined): void {
   for (const [business, entry] of Object.entries(registry.businesses)) {
     if (!namePattern.test(business)) {
-      throw configError('Business registry contains an invalid business name.', undefined, {
+      throw configError('Business registry contains an invalid business name.', hint, {
         filePath,
         business
       });
     }
     for (const repo of Object.keys(entry.repos)) {
       if (!namePattern.test(repo)) {
-        throw configError('Business registry contains an invalid repo name.', undefined, {
+        throw configError('Business registry contains an invalid repo name.', hint, {
           filePath,
           business,
           repo
@@ -92,28 +85,32 @@ function normalizeCheckout(checkout: RepoCheckoutPlan): RepoCheckoutPlan {
   return provider ? provider.normalize(checkout) : checkout;
 }
 
-function validateRegistry(value: unknown, filePath: string): BusinessRegistry {
-  const parsed = businessRegistrySchema.safeParse(value);
-  if (!parsed.success) {
-    throw configError('Business registry schema validation failed.', undefined, {
-      filePath,
-      issues: formatIssues(parsed.error)
-    });
-  }
-  const data = parsed.data as BusinessRegistry;
-  validateNameKeys(data, filePath);
+const BUSINESS_LABEL = 'Business registry';
+
+// What a reader of businesses.yaml says about a file it cannot use: the same hint for a syntax error and a schema error.
+function businessFile(root: string): YamlFile {
+  return {
+    label: BUSINESS_LABEL,
+    hint: `Fix <agent-root>/${rootPaths(root).storage.configDirName}/businesses.yaml (details.line and details.column, details.issues or the named business and repo say where), or move it away and register the business repos again with \`${cliName()} business add <business> --repo <repo> --checkout full --json\`.`
+  };
+}
+
+function validateRegistry(value: unknown, filePath: string, file: YamlFile): BusinessRegistry {
+  const data = parseSchema(businessRegistrySchema, value, filePath, file) as BusinessRegistry;
+  validateNameKeys(data, filePath, file.hint);
   return data;
 }
 
 export async function readBusinessRegistry(root: string): Promise<BusinessRegistry> {
   const filePath = rootPaths(root).businesses;
-  return validateRegistry(await readYaml<unknown>(filePath, { businesses: {} }), filePath);
+  const file = businessFile(root);
+  return validateRegistry(await readYaml<unknown>(filePath, { businesses: {} }, file), filePath, file);
 }
 
 export async function writeBusinessRegistry(root: string, registry: BusinessRegistry): Promise<void> {
   await ensureDir(rootPaths(root).configDir);
   const filePath = rootPaths(root).businesses;
-  await writeYaml(filePath, validateRegistry(registry, filePath));
+  await writeYaml(filePath, validateRegistry(registry, filePath, { label: BUSINESS_LABEL }));
 }
 
 export async function addBusinessRepo(
@@ -126,12 +123,15 @@ export async function addBusinessRepo(
   assertSafeName('repo', repo);
   const registry = await readRegistry(root);
   requireRepo(registry, repo);
-  const businessRegistry = await readBusinessRegistry(root);
-  const entry: BusinessRegistryEntry = businessRegistry.businesses[business] || { repos: {} };
-  entry.repos[repo] = { checkout: normalizeCheckout(checkout) };
-  businessRegistry.businesses[business] = entry;
-  await writeBusinessRegistry(root, businessRegistry);
-  return { business, repo, checkout: entry.repos[repo].checkout };
+  // The read-modify-write holds businesses.lock, so concurrent `business add` calls all land.
+  return withRootFileLock(root, 'businesses.lock', 'business registry', 'the business registry', async () => {
+    const businessRegistry = await readBusinessRegistry(root);
+    const entry: BusinessRegistryEntry = businessRegistry.businesses[business] || { repos: {} };
+    entry.repos[repo] = { checkout: normalizeCheckout(checkout) };
+    businessRegistry.businesses[business] = entry;
+    await writeBusinessRegistry(root, businessRegistry);
+    return { business, repo, checkout: entry.repos[repo].checkout };
+  });
 }
 
 export async function listBusinesses(root: string): Promise<Array<{ business: string; repos: string[] }>> {

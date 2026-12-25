@@ -30,6 +30,12 @@ export interface TerminalTemplate {
 
 interface BuiltinTerminal extends TerminalTemplate {
   platforms: NodeJS.Platform[];
+  // Set when the executable is a short-lived helper that hands the launch to
+  // another process and exits (osascript drives Terminal.app or iTerm2; the
+  // gnome-terminal client asks its server over D-Bus). Its exit status is the
+  // only evidence that the hand-off worked, so open waits for it (bounded) and
+  // a non-zero exit fails the launch with this hint.
+  handoff?: { failureHint: string };
   // GUI app bundle paths that must exist for this terminal to be auto-selected as
   // the platform default. Terminals whose executable presence already proves the
   // app (e.g. osascript is always present on macOS but does not prove iTerm2) use
@@ -46,6 +52,10 @@ interface BuiltinTerminal extends TerminalTemplate {
 function appleScriptArgs(lines: string[]): string[] {
   return lines.flatMap((line) => ['-e', line]);
 }
+
+const OSASCRIPT_HANDOFF = {
+  failureHint: 'osascript could not drive the terminal app. On first use macOS asks whether the app running this CLI may control the terminal; if that was denied, allow it in System Settings > Privacy & Security > Automation and retry. An iTerm2 that is not installed fails the same way. details.stderrTail carries the osascript message.'
+};
 
 const TERMINAL_APP_SCRIPT = appleScriptArgs([
   'on run argv',
@@ -86,6 +96,7 @@ export const BUILTIN_TERMINALS: Record<string, BuiltinTerminal> = {
   'terminal-app': {
     executable: 'osascript',
     platforms: ['darwin'],
+    handoff: OSASCRIPT_HANDOFF,
     window: {
       open: [...TERMINAL_APP_SCRIPT, '--', CWD_PLACEHOLDER],
       agent: [...TERMINAL_APP_SCRIPT, '--', CWD_PLACEHOLDER, COMMAND_PLACEHOLDER]
@@ -97,6 +108,7 @@ export const BUILTIN_TERMINALS: Record<string, BuiltinTerminal> = {
     // osascript is always present on macOS, so it cannot prove iTerm2 is
     // installed. Require the app bundle before auto-selecting iTerm2 as default.
     requiredAppBundles: ['/Applications/iTerm.app', '/Applications/iTerm2.app'],
+    handoff: OSASCRIPT_HANDOFF,
     window: {
       open: [...ITERM_SCRIPT, '--', CWD_PLACEHOLDER],
       agent: [...ITERM_SCRIPT, '--', CWD_PLACEHOLDER, COMMAND_PLACEHOLDER]
@@ -124,6 +136,9 @@ export const BUILTIN_TERMINALS: Record<string, BuiltinTerminal> = {
   'gnome-terminal': {
     executable: 'gnome-terminal',
     platforms: ['linux'],
+    handoff: {
+      failureHint: 'The gnome-terminal client could not reach a terminal server, usually because this process has no graphical session: neither DISPLAY nor WAYLAND_DISPLAY is set, or there is no D-Bus session bus. Run from a desktop session, or choose another terminal with --terminal. details.stderrTail carries the client message.'
+    },
     window: {
       open: ['--window', `--working-directory=${CWD_PLACEHOLDER}`],
       agent: ['--window', `--working-directory=${CWD_PLACEHOLDER}`, '--', COMMAND_PLACEHOLDER]
@@ -275,6 +290,8 @@ export interface ResolvedTerminal {
   supportsTab: boolean;
   agentCapable: boolean;
   unsafeSubstitutionChars: string[];
+  /** Non-null for a built-in whose executable hands the launch to another process (see BuiltinTerminal.handoff). */
+  handoff: { failureHint: string } | null;
   argsFor: (mode: TerminalMode, command: string[] | null) => string[];
 }
 
@@ -291,6 +308,7 @@ function builtinResolvedTerminal(id: string, term: BuiltinTerminal): ResolvedTer
     supportsTab: Boolean(term.tab),
     agentCapable: true,
     unsafeSubstitutionChars: term.unsafeSubstitutionChars ? [...term.unsafeSubstitutionChars] : [],
+    handoff: term.handoff ?? null,
     argsFor: (mode, command) => {
       const group = mode === 'tab' && term.tab ? term.tab : term.window;
       return command ? group.agent : group.open;
@@ -320,6 +338,7 @@ function customResolvedTerminal(name: string, config: CustomTerminalConfig): Res
     supportsTab,
     agentCapable,
     unsafeSubstitutionChars: [],
+    handoff: null,
     argsFor: (mode) => (mode === 'tab' && supportsTab ? (config.tab_args as string[]) : config.window_args)
   };
 }
@@ -354,12 +373,17 @@ export function availableTerminalNames(catalog: TerminalCatalog): string[] {
   return [...names].sort();
 }
 
+/** The custom terminal configured under `name`, from own entries only: `constructor` or `toString` is not a terminal. */
+export function customTerminalConfig(catalog: TerminalCatalog, name: string): CustomTerminalConfig | undefined {
+  return Object.hasOwn(catalog.customTerminals, name) ? catalog.customTerminals[name] : undefined;
+}
+
 export function resolveTerminal(name: string, catalog: TerminalCatalog): ResolvedTerminal {
-  const custom = catalog.customTerminals[name];
+  const custom = customTerminalConfig(catalog, name);
   if (custom) {
     return customResolvedTerminal(name, custom);
   }
-  const builtin = BUILTIN_TERMINALS[name];
+  const builtin = Object.hasOwn(BUILTIN_TERMINALS, name) ? BUILTIN_TERMINALS[name] : undefined;
   if (builtin && builtin.platforms.includes(catalog.platform)) {
     return builtinResolvedTerminal(name, builtin);
   }

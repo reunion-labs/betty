@@ -1,11 +1,13 @@
 import path from 'node:path';
 import { lstatSync } from 'node:fs';
 import fs from 'node:fs/promises';
+import YAML from 'yaml';
 import { z } from 'zod';
 import { checkoutProviders } from './checkout-providers.js';
 import { configError } from './errors.js';
-import { exists, readYaml, writeYaml } from './fsutil.js';
+import { exists, parseSchema, readYaml, writeYaml, type YamlFile } from './fsutil.js';
 import { materializationType, sourceMaterializationPath } from './materialization.js';
+import type { CheckoutProvider } from './plugin-api.js';
 import { isSafeRepoPathSegment } from './repo-layout.js';
 import type { Manifest, ManifestRepo } from './types.js';
 
@@ -40,11 +42,24 @@ const materializationRuntimeSchema = {
 
 const businessesRuntimeSchema = z.array(z.string().min(1)).optional();
 
-// Built on each parse: the arms depend on the checkout providers loaded now. A type
-// no loaded plugin provides still parses (generic arm), so status, ls and end work
-// on tasks whose provider is missing; commands that need the provider refuse it.
+let runtimeSchemaMemo: { providers: CheckoutProvider[]; schema: z.ZodTypeAny } | undefined;
+
+// The arms depend on the checkout providers loaded now, so the union is rebuilt
+// whenever they change: checkoutProviders() returns a new array on each call,
+// but the same frozen guarded providers while the plugin registry is the same.
 function manifestRuntimeSchema(): z.ZodTypeAny {
   const providers = checkoutProviders();
+  const memo = runtimeSchemaMemo;
+  if (memo && memo.providers.length === providers.length && memo.providers.every((provider, index) => provider === providers[index])) {
+    return memo.schema;
+  }
+  runtimeSchemaMemo = { providers, schema: buildManifestRuntimeSchema(providers) };
+  return runtimeSchemaMemo.schema;
+}
+
+// A type no loaded plugin provides still parses (generic arm), so status, ls and
+// end work on tasks whose provider is missing; commands that need the provider refuse it.
+function buildManifestRuntimeSchema(providers: CheckoutProvider[]): z.ZodTypeAny {
   const types = new Set(['full', ...providers.map((provider) => provider.type)]);
   return z.union([
     z
@@ -107,19 +122,21 @@ export const manifestRepoSchema = z.object({
     .strict(),
 }).strict();
 
+const manifestTaskSchema = z
+  .object({
+    id: z.string().min(1),
+    slug: z.string().min(1),
+    workspace_name: z.string().min(1).nullable(),
+    created_at: z.string().min(1),
+    // Absent on pre-feature manifests; treated as "no snapshot" by readers.
+    personal_prompt: z.string().nullable().optional(),
+    parent_id: z.string().min(1).optional()
+  })
+  .strict();
+
 export const manifestSchema = z.object({
   schema_version: z.literal(3),
-  task: z
-    .object({
-      id: z.string().min(1),
-      slug: z.string().min(1),
-      workspace_name: z.string().min(1).nullable(),
-      created_at: z.string().min(1),
-      // Absent on pre-feature manifests; treated as "no snapshot" by readers.
-      personal_prompt: z.string().nullable().optional(),
-      parent_id: z.string().min(1).optional()
-    })
-    .strict(),
+  task: manifestTaskSchema,
   defaults: z
     .object({
       freshness_window_seconds: z.number().int().nonnegative()
@@ -174,22 +191,21 @@ function assertNonOverlappingRepoPaths(repos: Manifest['repos'], filePath: strin
   }
 }
 
-function validateManifest(value: unknown, filePath: string): Manifest {
-  const parsed = manifestSchema.safeParse(value);
-  if (!parsed.success) {
-    throw configError('Manifest schema validation failed.', undefined, {
-      filePath,
-      issues: parsed.error.issues.map((issue) => ({
-        path: issue.path.join('.'),
-        message: issue.message
-      }))
-    });
-  }
-  for (const [repoName, repo] of Object.entries(parsed.data.repos)) {
+const MANIFEST_LABEL = 'Manifest';
+
+// The manifest is the source of truth of a task: the hint asks for the smallest repair.
+const MANIFEST_FILE: YamlFile = {
+  label: MANIFEST_LABEL,
+  hint: 'Fix context/manifest.yaml of the task (details.line and details.column, or details.issues, say where) and change nothing else in it; it is the source of truth of the task.'
+};
+
+function validateManifest(value: unknown, filePath: string, file: YamlFile = { label: MANIFEST_LABEL }): Manifest {
+  const data = parseSchema(manifestSchema, value, filePath, file);
+  for (const [repoName, repo] of Object.entries(data.repos)) {
     assertSafeRepoPath(repoName, repo.path, filePath);
   }
-  assertNonOverlappingRepoPaths(parsed.data.repos, filePath);
-  return parsed.data;
+  assertNonOverlappingRepoPaths(data.repos, filePath);
+  return data;
 }
 
 export async function readManifest(taskRoot: string): Promise<Manifest> {
@@ -197,7 +213,63 @@ export async function readManifest(taskRoot: string): Promise<Manifest> {
   if (!(await exists(filePath))) {
     throw configError(`Manifest not found: ${filePath}`);
   }
-  return validateManifest(await readYaml<unknown>(filePath, null), filePath);
+  return validateManifest(await readYaml<unknown>(filePath, null, MANIFEST_FILE), filePath, MANIFEST_FILE);
+}
+
+const manifestHeaderSchema = z.object({ schema_version: z.literal(3), task: manifestTaskSchema });
+
+// The task block of a manifest, read from the text before its first top-level
+// `defaults:` or `repos:` key: writeManifest emits schema_version and task
+// first, and a key at column 0 ends every block value before it. Null when that
+// text gives no valid task block (keys reordered, YAML that only parses whole,
+// a malformed file): the caller then knows nothing and must read in full.
+// A line starts only at the beginning of the text or after LF (CRLF included).
+// The yaml package the core parses with breaks no line at a lone CR, U+2028 or
+// U+2029 (unlike the YAML 1.2 specification, which breaks at a lone CR), and
+// writeManifest leaves the last two raw inside a prompt, so the multiline `^`
+// of a RegExp, which matches after each of them, would cut inside the task
+// block. LF ends a line for every YAML parser, so with a parser that also broke
+// at those characters the cut could only fall later than its own line break,
+// and the text before the cut would still hold the whole task block.
+export function parseManifestHeader(text: string): Manifest['task'] | null {
+  const cut = text.search(/(?:^|(?<=\n))(?:defaults|repos):/);
+  if (cut < 0) {
+    return null;
+  }
+  let value: unknown;
+  try {
+    // Errors still throw; warnings are left to the full read, which prints them once as before.
+    value = YAML.parse(text.slice(0, cut), { logLevel: 'error' });
+  } catch {
+    return null;
+  }
+  const parsed = manifestHeaderSchema.safeParse(value);
+  return parsed.success ? parsed.data.task : null;
+}
+
+async function readManifestHeader(taskRoot: string): Promise<Manifest['task'] | null> {
+  let text: string;
+  try {
+    text = await fs.readFile(path.join(taskRoot, manifestRelativePath), 'utf8');
+  } catch {
+    return null;
+  }
+  return parseManifestHeader(text);
+}
+
+// readManifest for a scan that wants only the tasks whose task block passes
+// `accept`: null when the manifest cannot pass. The header is a pre-filter, not
+// a verdict: a valid manifest has the same task block in its header, so only a
+// header that reads and fails `accept` skips the full read. Every other
+// manifest, including one whose header cannot be read, gets readManifest and
+// throws when malformed exactly as before, so each scan keeps its own policy.
+export async function readManifestIf(taskRoot: string, accept: (task: Manifest['task']) => boolean): Promise<Manifest | null> {
+  const header = await readManifestHeader(taskRoot);
+  if (header && !accept(header)) {
+    return null;
+  }
+  const manifest = await readManifest(taskRoot);
+  return accept(manifest.task) ? manifest : null;
 }
 
 export async function writeManifest(taskRoot: string, manifest: Manifest): Promise<void> {
@@ -222,11 +294,43 @@ function assertValidRefComponent(value: string, label: string): void {
   }
 }
 
-export function taskBranch(slug: string, repo: string, id: string): string {
+// Every repo of a task gets the same branch. Each repo has its own mirror (or
+// its own clone), so the name exists once in each, and two repos of one task
+// cannot share a network remote path: their checkout paths are derived from it
+// and must not overlap.
+//
+// A slug keeps two dots in a row (see slugify), so that a task without repos under such a name still resolves; Git
+// refuses them anywhere in a branch name, and the branch is built only where a task gets a repo, so the refusal is here.
+export function taskBranch(slug: string, id: string): string {
   assertValidRefComponent(slug, 'task-slug');
-  assertValidRefComponent(repo, 'repo-name');
+  if (slug.includes('..')) {
+    throw configError(
+      'Cannot construct a valid git branch from task-slug.',
+      'Git refuses two dots in a row in a branch name. Choose a task name without two dots in a row and run the command again with it (start and child create take the name as an argument). A task that already has this slug cannot take a repo, because add-repo has no option for the branch name; create it again under another name with its repos.',
+      { 'task-slug': slug }
+    );
+  }
+  return existingTaskBranch(slug, id);
+}
+
+// The name resume compares the branches of an existing task with: the component checks of taskBranch without the rule
+// on two dots, since resume creates no branch and a task without repos under such a slug is resumed.
+export function existingTaskBranch(slug: string, id: string): string {
+  assertValidRefComponent(slug, 'task-slug');
   assertValidRefComponent(id, 'task-id');
+  return `task/${slug}/${id}`;
+}
+
+// The per-repo name every task branch had before taskBranch dropped the repo
+// segment. Existing manifests keep it; only resume compares against it.
+export function legacyTaskBranch(slug: string, repo: string, id: string): string {
   return `task/${slug}/${repo}/${id}`;
+}
+
+// A repo name used to be checked as a branch component; a new task still
+// refuses the names that check refused.
+export function assertValidRepoName(repo: string): void {
+  assertValidRefComponent(repo, 'repo-name');
 }
 
 export function resolveRepoPath(taskRoot: string, repoPath: string): string {

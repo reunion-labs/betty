@@ -9,29 +9,59 @@
     "data": {
       "type": "array",
       "items": {
-        "type": "object",
-        "required": ["name", "id", "slug", "workspaceName", "workspaceFile", "workspacePath", "root", "createdAt", "repoCount"],
-        "properties": {
-          "name": { "type": "string", "minLength": 1 },
-          "id": { "type": "string", "minLength": 1 },
-          "slug": { "type": "string", "minLength": 1 },
-          "workspaceName": { "type": ["string", "null"], "minLength": 1 },
-          "workspaceFile": { "type": "string", "pattern": "\\.code-workspace$" },
-          "workspacePath": { "type": "string", "minLength": 1 },
-          "root": { "type": "string", "minLength": 1 },
-          "createdAt": { "type": "string", "minLength": 1 },
-          "repoCount": { "type": "integer", "minimum": 0 },
-          "parentId": {
-            "type": "string",
-            "minLength": 1,
-            "description": "Present only on child tasks: the id of the parent task (chora child create)."
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "A readable task.",
+            "required": ["name", "id", "slug", "workspaceName", "workspaceFile", "workspacePath", "root", "createdAt", "repoCount"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "id": { "type": "string", "minLength": 1 },
+              "slug": { "type": "string", "minLength": 1 },
+              "workspaceName": { "type": ["string", "null"], "minLength": 1 },
+              "workspaceFile": { "type": "string", "pattern": "\\.code-workspace$" },
+              "workspacePath": { "type": "string", "minLength": 1 },
+              "root": { "type": "string", "minLength": 1 },
+              "createdAt": { "type": "string", "minLength": 1 },
+              "repoCount": { "type": "integer", "minimum": 0 },
+              "parentId": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Present only on child tasks: the id of the parent task (chora child create)."
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "description": "A task directory whose manifest cannot be read, parsed or validated, or whose entry cannot be built from it: only the directory's own facts and the error, none of the fields that come from the manifest. The command still succeeds; repair the manifest that error.details.filePath names, then list again.",
+            "required": ["name", "root", "error"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "root": { "type": "string", "minLength": 1 },
+              "error": {
+                "type": "object",
+                "description": "The members of the error of a failure envelope (command-result.schema.json).",
+                "required": ["code", "message"],
+                "properties": {
+                  "code": { "type": "string", "description": "CONFIG_ERROR for a manifest that cannot be read, parsed or validated (details.filePath, and details.line, details.column and details.reason, or details.code and details.reason, or details.issues; details.filePath and details.slug for a slug that leaves no workspace file name); UNEXPECTED_ERROR for any other failure." },
+                  "message": { "type": "string" },
+                  "hint": { "type": "string" },
+                  "details": { "type": "object" }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
           }
-        },
-        "additionalProperties": false
+        ]
       }
     },
     "loggedAt": { "type": "string" },
-    "logDir": { "type": "string" }
+    "logDir": { "type": "string" },
+    "startedAt": { "type": "string" },
+    "durationMs": { "type": "integer", "minimum": 0 },
+    "version": { "type": "string" }
   },
   "additionalProperties": false
 }

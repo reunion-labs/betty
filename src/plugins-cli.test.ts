@@ -1,5 +1,4 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -14,13 +13,14 @@ import { setPluginRegistry, loadPlugins, pluginsConfigPath } from './plugins.js'
 import { scanRepos } from './registry.js';
 import { git } from './shell.js';
 import { doctorTask, startTask } from './task.js';
+import { makeTempDir } from './testing/index.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const schemas = path.join(repoRoot, 'docs', 'json-schemas');
 const temporaries: string[] = [];
 
 async function temp(): Promise<string> {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'plugins-cli-'));
+  const directory = await makeTempDir('plugins-cli-');
   temporaries.push(directory);
   return directory;
 }

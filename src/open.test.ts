@@ -1,8 +1,7 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { openTask, listLaunchOptions, type OpenResult } from './open.js';
+import { openTask, listLaunchOptions, type OpenResult, type SpawnHandoff } from './open.js';
 import { startTask } from './task.js';
 import { addRepo } from './registry.js';
 import { git } from './shell.js';
@@ -11,6 +10,7 @@ import { resetDistribution, setDistribution } from './distribution.js';
 import type { Plugin, TerminalLauncher, TerminalRunner } from './plugin-api.js';
 import { OPEN_RESULT_CORE_KEYS } from './terminals.js';
 import type { RunResult } from './shell.js';
+import { makeTempDir } from './testing/index.js';
 
 async function makeSourceRepo(parent: string, name: string): Promise<string> {
   const repo = path.join(parent, name);
@@ -31,9 +31,9 @@ interface Fixture {
 }
 
 async function makeTaskFixture(): Promise<Fixture> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-open-root-'));
-  const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-open-src-'));
-  const configDir = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-open-cfg-'));
+  const root = await makeTempDir('chora-open-root-');
+  const sources = await makeTempDir('chora-open-src-');
+  const configDir = await makeTempDir('chora-open-cfg-');
   await makeSourceRepo(sources, 'repo-a');
   await addRepo(root, 'repo-a', { localPath: path.join(sources, 'repo-a') });
   const started = (await startTask(root, 'demo', ['repo-a'], {}, { deps: 'off', refreshLocal: false })) as {
@@ -64,16 +64,21 @@ function envFor(configDir: string) {
 }
 
 describe('chora open orchestration', () => {
-  it('opens a terminal only, spawning a detached process at the task root', async () => {
+  it('opens a terminal only, handing the launch to the gnome-terminal client at the task root', async () => {
     const { root, taskRoot, configDir } = await makeTaskFixture();
     const calls: Array<{ executable: string; args: string[]; cwd: string | null }> = [];
     const result = await openTask(root, 'demo', {
       terminal: 'gnome-terminal',
       userConfigEnv: envFor(configDir),
       probe: probe(['/usr/bin/gnome-terminal']),
-      spawnDetached: async (executable, args, cwd) => {
+      // gnome-terminal is a client that hands the window to its server, so the
+      // launch waits for its exit through the hand-off spawner.
+      spawnHandoff: async (executable, args, cwd) => {
         calls.push({ executable, args, cwd });
-        return { pid: 4242 };
+        return { pid: 4242, exit: { status: 0, signal: null, stderrTail: '' } };
+      },
+      spawnDetached: async () => {
+        throw new Error('a hand-off terminal must not use the detached spawner');
       }
     });
     expect(result.launchMode).toBe('terminal-only');
@@ -138,7 +143,11 @@ describe('chora open orchestration', () => {
     ]) {
       await expect(
         openTask(root, selector, { dryRun: true, userConfigEnv: envFor(configDir), probe: probe([]) })
-      ).rejects.toMatchObject({ code: 'VALIDATION_ERROR', message: 'Remote workspaces are out of scope.' });
+      ).rejects.toMatchObject({
+        code: 'VALIDATION_ERROR',
+        message: 'Remote workspaces are out of scope.',
+        hint: expect.stringContaining('--target <id> --app <id>')
+      });
     }
   });
 
@@ -171,9 +180,26 @@ describe('chora open orchestration', () => {
       ).rejects.toMatchObject({
         code: 'VALIDATION_ERROR',
         message: 'Refusing to open a terminal from a remote (SSH) session.',
-        details: expect.objectContaining({ remoteRuntimeSignal: key })
+        hint: expect.stringContaining('open <task> --target <id> --app <id> --json'),
+        details: { scope: 'local-only', remoteRuntimeSignal: key, ideChannel: false }
       });
     }
+  });
+
+  it('points an SSH session that has an IDE IPC hook to open --ide instead', async () => {
+    const { root, configDir } = await makeTaskFixture();
+    const refusal = (hook: string) => openTask(root, 'demo', {
+      dryRun: true,
+      userConfigEnv: { platform: 'linux', homedir: '/home/x', env: { CHORA_CONFIG_HOME: configDir, SSH_CONNECTION: 'x', VSCODE_IPC_HOOK_CLI: hook } },
+      probe: probe(['/usr/bin/gnome-terminal'])
+    });
+    await expect(refusal('/run/user/1000/vscode-ipc-1.sock')).rejects.toMatchObject({
+      message: 'Refusing to open a terminal from a remote (SSH) session.',
+      hint: expect.stringContaining('open <task> --ide cursor --dry-run --json'),
+      details: { scope: 'local-only', remoteRuntimeSignal: 'SSH_CONNECTION', ideChannel: true }
+    });
+    // A blank hook is no channel, as in the IDE branch itself.
+    await expect(refusal('  ')).rejects.toMatchObject({ details: { ideChannel: false } });
   });
 
   it('resolves only an exact active task by directory, id, or slug and rejects loose or unknown selectors', async () => {
@@ -206,9 +232,9 @@ describe('chora open orchestration', () => {
     const { root, configDir } = await makeTaskFixture();
     await expect(
       openTask(root, 'demo', {
-        terminal: 'gnome-terminal',
+        terminal: 'konsole',
         userConfigEnv: envFor(configDir),
-        probe: probe(['/usr/bin/gnome-terminal']),
+        probe: probe(['/usr/bin/konsole']),
         spawnDetached: async () => {
           throw new Error('spawn ENOENT');
         }
@@ -216,7 +242,124 @@ describe('chora open orchestration', () => {
     ).rejects.toMatchObject({
       code: 'VALIDATION_ERROR',
       message: 'Failed to launch the terminal.',
-      details: expect.objectContaining({ terminal: 'gnome-terminal', reason: 'spawn ENOENT' })
+      details: { terminal: 'konsole', executable: '/usr/bin/konsole', reason: 'spawn ENOENT' }
+    });
+    // A hand-off helper that cannot start fails the same way.
+    await expect(
+      openTask(root, 'demo', {
+        terminal: 'gnome-terminal',
+        userConfigEnv: envFor(configDir),
+        probe: probe(['/usr/bin/gnome-terminal']),
+        spawnHandoff: async () => {
+          throw new Error('spawn EACCES');
+        }
+      })
+    ).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'Failed to launch the terminal.',
+      details: { terminal: 'gnome-terminal', executable: '/usr/bin/gnome-terminal', reason: 'spawn EACCES' }
+    });
+  });
+
+  describe('terminals whose executable hands the launch to another process', () => {
+    async function fakeTerminal(name: string, script: string): Promise<{ binDir: string; file: string }> {
+      const binDir = await makeTempDir('chora-open-handoff-bin-');
+      const file = path.join(binDir, name);
+      await fs.writeFile(file, `#!/bin/sh\n${script}\n`);
+      await fs.chmod(file, 0o755);
+      return { binDir, file };
+    }
+    function realEnv(configDir: string, binDir: string) {
+      return { platform: 'linux' as NodeJS.Platform, homedir: '/home/x', env: { CHORA_CONFIG_HOME: configDir, PATH: `${binDir}${path.delimiter}/usr/bin:/bin` } };
+    }
+
+    it('fails instead of reporting launched when the gnome-terminal client exits non-zero', async () => {
+      const { root, configDir } = await makeTaskFixture();
+      const { binDir, file } = await fakeTerminal('gnome-terminal', "printf '# Failed to connect to the D-Bus session bus\\n' >&2\nexit 1");
+      await expect(openTask(root, 'demo', { terminal: 'gnome-terminal', userConfigEnv: realEnv(configDir, binDir) })).rejects.toMatchObject({
+        code: 'VALIDATION_ERROR',
+        message: 'Failed to launch the terminal.',
+        hint: expect.stringContaining('DISPLAY'),
+        details: { terminal: 'gnome-terminal', executable: file, diagnosis: 'terminal-launch-failed', status: 1, signal: null, stderrTail: '# Failed to connect to the D-Bus session bus' }
+      });
+    });
+
+    it('fails when the gnome-terminal client exits non-zero while a process it started keeps its stderr open', async () => {
+      const { root, configDir } = await makeTaskFixture();
+      // The background sleep inherits the client's stderr and keeps it open past
+      // the 5 s wait, so only the client's exit can show the failure.
+      const { binDir } = await fakeTerminal('gnome-terminal', "printf 'Error constructing proxy\\n' >&2\nsleep 8 &\nexit 1");
+      await expect(openTask(root, 'demo', { terminal: 'gnome-terminal', userConfigEnv: realEnv(configDir, binDir) })).rejects.toMatchObject({
+        details: { diagnosis: 'terminal-launch-failed', status: 1, signal: null, stderrTail: 'Error constructing proxy' }
+      });
+    });
+
+    it('reports launched with the helper pid when the gnome-terminal client exits 0', async () => {
+      const { root, configDir } = await makeTaskFixture();
+      const { binDir } = await fakeTerminal('gnome-terminal', 'exit 0');
+      const result = await openTask(root, 'demo', { terminal: 'gnome-terminal', userConfigEnv: realEnv(configDir, binDir) });
+      expect(result.launched).toBe(true);
+      expect(typeof result.pid).toBe('number');
+    });
+
+    it('keeps the launched result when the helper is still running when the wait ends', async () => {
+      const { root, configDir } = await makeTaskFixture();
+      const result = await openTask(root, 'demo', {
+        terminal: 'gnome-terminal',
+        userConfigEnv: envFor(configDir),
+        probe: probe(['/usr/bin/gnome-terminal']),
+        spawnHandoff: async () => ({ pid: 77, exit: null })
+      });
+      expect(result).toMatchObject({ launched: true, pid: 77 });
+    });
+
+    it('names the macOS Automation permission when osascript fails, for Terminal.app and iTerm2', async () => {
+      const { root, configDir } = await makeTaskFixture();
+      const executables: string[] = [];
+      const denied: SpawnHandoff = async (executable) => {
+        executables.push(executable);
+        return { pid: 9, exit: { status: 1, signal: null, stderrTail: 'execution error: Not authorized to send Apple events to Terminal. (-1743)' } };
+      };
+      for (const terminal of ['terminal-app', 'iterm2']) {
+        await expect(openTask(root, 'demo', {
+          terminal,
+          userConfigEnv: { platform: 'darwin', homedir: '/Users/x', env: { CHORA_CONFIG_HOME: configDir } },
+          probe: probe(['/usr/bin/osascript'], 'darwin'),
+          spawnHandoff: denied
+        })).rejects.toMatchObject({
+          message: 'Failed to launch the terminal.',
+          hint: expect.stringContaining('Privacy & Security > Automation'),
+          details: { terminal, executable: '/usr/bin/osascript', diagnosis: 'terminal-launch-failed', status: 1, signal: null, stderrTail: expect.stringContaining('-1743') }
+        });
+      }
+      expect(executables).toEqual(['/usr/bin/osascript', '/usr/bin/osascript']);
+    });
+
+    it('treats a helper killed by a signal as a failed launch', async () => {
+      const { root, configDir } = await makeTaskFixture();
+      await expect(openTask(root, 'demo', {
+        terminal: 'gnome-terminal',
+        userConfigEnv: envFor(configDir),
+        probe: probe(['/usr/bin/gnome-terminal']),
+        spawnHandoff: async () => ({ pid: 5, exit: { status: null, signal: 'SIGKILL', stderrTail: '' } })
+      })).rejects.toMatchObject({ details: { diagnosis: 'terminal-launch-failed', status: null, signal: 'SIGKILL' } });
+    });
+
+    it('keeps the detached spawn for terminals that are the terminal process themselves', async () => {
+      const { root, configDir } = await makeTaskFixture();
+      let handoffs = 0;
+      const result = await openTask(root, 'demo', {
+        terminal: 'kitty',
+        userConfigEnv: envFor(configDir),
+        probe: probe(['/usr/bin/kitty']),
+        spawnDetached: async () => ({ pid: 31 }),
+        spawnHandoff: async () => {
+          handoffs += 1;
+          return { pid: 0, exit: null };
+        }
+      });
+      expect(result).toMatchObject({ launched: true, pid: 31 });
+      expect(handoffs).toBe(0);
     });
   });
 
@@ -378,7 +521,7 @@ describe('chora open orchestration', () => {
     await fs.writeFile(path.join(tasksDir, 'task-broken-11111111', 'context', 'manifest.yaml'), 'not: [valid');
     // A symlinked entry (even to a real task tree) is rejected outright: a normal
     // task root is a real directory.
-    const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-open-outside-'));
+    const outside = await makeTempDir('chora-open-outside-');
     await fs.mkdir(path.join(outside, 'context'), { recursive: true });
     await fs.copyFile(path.join(taskRoot, 'context', 'manifest.yaml'), path.join(outside, 'context', 'manifest.yaml'));
     await fs.symlink(outside, path.join(tasksDir, 'task-linked-22222222'));
@@ -437,10 +580,10 @@ describe('chora open orchestration', () => {
   });
 
   it('rejects a tasks/ directory that symlinks outside the agent root', async () => {
-    const configDir = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-open-esc-cfg-'));
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-open-esc-root-'));
+    const configDir = await makeTempDir('chora-open-esc-cfg-');
+    const root = await makeTempDir('chora-open-esc-root-');
     // Point <root>/tasks at a real directory outside the root that holds a task.
-    const externalTasks = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-open-esc-ext-'));
+    const externalTasks = await makeTempDir('chora-open-esc-ext-');
     const externalTask = path.join(externalTasks, 'task-escape-00000000', 'context');
     await fs.mkdir(externalTask, { recursive: true });
     await fs.writeFile(path.join(externalTask, 'manifest.yaml'), 'schema_version: 3\n');
@@ -475,8 +618,8 @@ describe('chora open orchestration', () => {
   });
 
   it('reports no tasks directory as task not found', async () => {
-    const configDir = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-open-empty-'));
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-open-emptyroot-'));
+    const configDir = await makeTempDir('chora-open-empty-');
+    const root = await makeTempDir('chora-open-emptyroot-');
     await expect(
       openTask(root, 'demo', { dryRun: true, userConfigEnv: envFor(configDir), probe: probe([]) })
     ).rejects.toMatchObject({ code: 'CONFIG_ERROR', message: 'Task not found: demo' });
@@ -620,6 +763,22 @@ describe('chora open orchestration', () => {
     await expect(
       openTask(root, 'demo', { terminal: 'nope', dryRun: true, userConfigEnv: envFor(configDir), probe: probe([]) })
     ).rejects.toMatchObject({ code: 'VALIDATION_ERROR', details: { available: expect.arrayContaining(['cmux']) } });
+  });
+
+  it('treats a terminal name that is only an Object.prototype member as unknown, and lets a custom terminal use it', async () => {
+    const { root, taskRoot, configDir } = await makeTaskFixture();
+    for (const terminal of ['constructor', 'toString', 'hasOwnProperty']) {
+      await expect(
+        openTask(root, 'demo', { terminal, dryRun: true, userConfigEnv: envFor(configDir), probe: probe(['/usr/bin/xterm']) })
+      ).rejects.toMatchObject({ code: 'VALIDATION_ERROR', message: 'Unknown terminal.', details: { terminal, available: expect.not.arrayContaining([terminal]) } });
+    }
+    await fs.writeFile(
+      path.join(configDir, 'launch.yaml'),
+      ['schema_version: 1', 'custom_terminals:', '  constructor:', '    executable: my-term', '    window_args: ["--cd", "{{cwd}}"]', ''].join('\n')
+    );
+    const custom = await openTask(root, 'demo', { terminal: 'constructor', dryRun: true, userConfigEnv: envFor(configDir), probe: probe(['/usr/bin/my-term']) });
+    expect(custom.terminal).toMatchObject({ id: 'constructor', source: 'custom', executable: 'my-term' });
+    expect(custom.invocation.args).toEqual(['--cd', taskRoot]);
   });
 
   it('lists launch options from config for the given platform', () => {

@@ -1,9 +1,9 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rewrittenRemoteUrl } from './remote-url.js';
 import { git } from './shell.js';
+import { makeTempDir } from './testing/index.js';
 
 // Every rule below lives in a Git global config file of this test's own; the
 // user's ~/.gitconfig and the system config are never read.
@@ -16,7 +16,7 @@ function globalRule(key: string, value: string): void {
 }
 
 beforeEach(async () => {
-  base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-remote-url-'));
+  base = await makeTempDir('chora-remote-url-');
   globalConfig = path.join(base, 'user.gitconfig');
   await fs.writeFile(globalConfig, '');
   vi.stubEnv('GIT_CONFIG_GLOBAL', globalConfig);

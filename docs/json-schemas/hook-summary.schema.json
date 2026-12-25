@@ -64,6 +64,21 @@
                   "string",
                   "null"
                 ]
+              },
+              "exitCode": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "Exit code of the Hook process: null when no process ran (the run has not started, or failed before its process was spawned) or it has not exited yet, 124 after a timeout, 127 when the process could not be spawned."
+              },
+              "stdoutPath": {
+                "type": "string",
+                "description": "Absolute path of the run's stdout log under <agent-root>/hook-runs."
+              },
+              "stderrPath": {
+                "type": "string",
+                "description": "Absolute path of the run's stderr log under <agent-root>/hook-runs."
               }
             },
             "required": [

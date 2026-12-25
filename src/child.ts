@@ -204,7 +204,7 @@ async function inspectParentRepo(
         kind: 'repo',
         repo: repoName,
         path: repo.path,
-        reason: `The parent checkout is missing, has no commit, or does not use the task mirror recorded in its manifest; run ${cliName()} doctor on the parent task.`
+        reason: `The parent checkout is missing, has no commit, or does not use the task mirror recorded in its manifest; check the parent task with \`${cliName()} doctor ${path.basename(parentRoot)} --json\`.`
       }
     };
   }
@@ -391,7 +391,7 @@ function childManifest(plan: ChildPlan, slug: string, id: string, seed: ContextS
       ...structuredClone(repo.parentRepo),
       base_ref: repo.parentBranch ?? repo.baseSha,
       base_ref_resolved_sha: repo.baseSha,
-      task_branch: taskBranch(slug, repo.repo, id),
+      task_branch: taskBranch(slug, id),
       fetch: { last_at: null, last_status: 'parent-head' }
     };
   }
@@ -535,7 +535,7 @@ async function executeChildCreate(root: string, operation: HookOperation): Promi
     });
     const doctor = await doctorTask(taskRoot);
     if (!doctorAllowsLifecycle(doctor)) {
-      throw validationError('Task doctor failed after child create.', `Run ${cliName()} doctor for details before using this workspace.`, { taskRoot, doctor });
+      throw validationError('Task doctor failed after child create.', `Run \`${cliName()} doctor ${path.basename(taskRoot)} --json\` for details before using this workspace.`, { taskRoot, doctor });
     }
     const workspaceFile = workspaceFileName(manifest);
     return await finishHookMain(

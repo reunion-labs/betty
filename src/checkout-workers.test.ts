@@ -19,6 +19,8 @@ import { git, run } from './shell.js';
 import { addReposToTask, startTask } from './task.js';
 import type { Manifest } from './types.js';
 import { addPoolWorktree, addWorktreeAtCommit } from './worktree.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDir } from './testing/index.js';
 
 // Git below 2.32 has no parallel checkout and ignores checkout.workers, so only
 // the tests that count real checkout workers depend on the Git version.
@@ -43,7 +45,7 @@ let sources = '';
 let userGitConfig = '';
 
 beforeEach(async () => {
-  base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-checkout-workers-'));
+  base = await makeTempDir('chora-checkout-workers-');
   root = path.join(base, 'root');
   sources = path.join(base, 'sources');
   vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
@@ -217,7 +219,7 @@ describe('every worktree checkout carries the checkout worker count', () => {
     await expect(fs.readFile(rootPaths(root).config, 'utf8')).resolves.not.toContain('checkout_workers');
     expect(JSON.stringify(wide)).not.toMatch(REPORTS_WORKER_COUNT);
     await expect(fs.readFile(path.join(wide.taskRoot as string, 'context', 'manifest.yaml'), 'utf8')).resolves.not.toMatch(REPORTS_WORKER_COUNT);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('start and add-repo use the configured count, even above the CPU count, and 1 turns parallel checkout off', async () => {
     mockCores(2);
@@ -233,7 +235,7 @@ describe('every worktree checkout carries the checkout worker count', () => {
     await startTask(root, 'automatic', ['alpha'], {}, { refreshLocal: false });
 
     expect(workersOf(await worktreeAdds())).toEqual([12, 12, 1, 1, 2]);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('a resumed start that recreates a missing checkout uses the current setting', async () => {
     await setCheckoutWorkers(root, 2);
@@ -267,7 +269,7 @@ describe('every worktree checkout carries the checkout worker count', () => {
     expect(workersOf(adds)).toEqual([6]);
     expect(adds[0]).not.toContain(' -B ');
     expect(git(['rev-parse', 'HEAD'], checkout).stdout.trim()).toBe(work);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('child create uses the default and the configured count', async () => {
     const parent = await startTask(root, 'parent', ['alpha'], {}, { refreshLocal: false });
@@ -280,7 +282,7 @@ describe('every worktree checkout carries the checkout worker count', () => {
     await createChildTask(root, parentId(parent), 'kid-serial', { repos: ['alpha'] });
 
     expect(workersOf(await worktreeAdds())).toEqual([8, 3, 1]);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('child create reads the root config before it creates anything', async () => {
     const parent = await startTask(root, 'parent', ['alpha'], {}, { refreshLocal: false });
@@ -316,7 +318,7 @@ describe('every worktree checkout carries the checkout worker count', () => {
     await fs.writeFile(rootPaths(root).config, 'schema_version: 2\nworkspace:\n  repo_backend: worktree\n  checkout_workers: 65\n');
     await expect(createChildTask(root, parentId(parent), 'kid-broken', { repos: ['alpha'] })).rejects.toMatchObject({ code: 'CONFIG_ERROR' });
     await expect(fs.readFile(marker, 'utf8')).resolves.toBe('ran\n');
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('child create reads the root config before its dry run too, like start and add-repo: a bad value fails at once and no operation begins', async () => {
     const parent = await startTask(root, 'parent', ['alpha'], {}, { refreshLocal: false });
@@ -355,7 +357,7 @@ describe('every worktree checkout carries the checkout worker count', () => {
     await createChildTask(root, parentId(parent), 'kid', { repos: ['alpha'] });
     expect(await operationIds()).toHaveLength(operationsBefore.length + 1);
     expect(workersOf(await worktreeAdds())).toEqual([4]);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('child create --dry-run on the command line exits with CONFIG_ERROR for a bad checkout_workers and prints nothing else', async () => {
     const parent = await startTask(root, 'parent', ['alpha'], {}, { refreshLocal: false });
@@ -380,7 +382,7 @@ describe('every worktree checkout carries the checkout worker count', () => {
       }
     });
     await expect(fs.readFile(rootPaths(root).config, 'utf8')).resolves.toContain('checkout_workers: 65');
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('a checkout_workers outside 1 to 64 stops start, resume, add-repo and child create before Git adds any worktree', async () => {
     const started = await startTask(root, 'sound', ['alpha'], {}, { refreshLocal: false });
@@ -404,7 +406,7 @@ describe('every worktree checkout carries the checkout worker count', () => {
     expect((await gitCalls()).filter((call) => call.includes('checkout.workers'))).toEqual([]);
     expect(await fs.readdir(rootPaths(root).tasks)).toEqual(tasksBefore);
     await expect(fs.readFile(manifestFile, 'utf8')).resolves.toBe(manifestBefore);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('leaves the dangerously-cursor-source backend alone: it adds no worktree and passes no checkout.workers', async () => {
     await setCheckoutWorkers(root, 5);
@@ -416,7 +418,7 @@ describe('every worktree checkout carries the checkout worker count', () => {
     const calls = await gitCalls();
     expect(calls.length).toBeGreaterThan(0);
     expect(calls.filter((call) => / worktree add /.test(call) || call.includes('checkout.workers'))).toEqual([]);
-  }, 60_000);
+  }, externalTimeout(60_000));
 });
 
 describe('addWorktreeAtCommit is the only place that adds a worktree', () => {
@@ -452,7 +454,7 @@ describe.skipIf(!parallelCheckoutSupported)('Git checks worktrees out in paralle
     const manifest = await readManifest(started.taskRoot as string);
     const files = await fs.readdir(path.join(started.taskRoot as string, manifest.repos.alpha.path));
     expect(files.filter((file) => file.startsWith('file-'))).toHaveLength(FILES_PER_REPO);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('add-repo and child create check out with the configured workers', async () => {
     await setCheckoutWorkers(root, 2);
@@ -469,7 +471,7 @@ describe.skipIf(!parallelCheckoutSupported)('Git checks worktrees out in paralle
     const manifest = await readManifest(created.taskRoot as string);
     const files = await fs.readdir(path.join(created.taskRoot as string, manifest.repos.alpha.path));
     expect(files.filter((file) => file.startsWith('file-'))).toHaveLength(FILES_PER_REPO);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('a pool fill checks its entries out with the configured workers', async () => {
     await setCheckoutWorkers(root, 3);
@@ -481,7 +483,7 @@ describe.skipIf(!parallelCheckoutSupported)('Git checks worktrees out in paralle
     expect(filled.built).toHaveLength(1);
     expect(workersOf(await worktreeAdds())).toEqual([3]);
     expect(await countCheckoutWorkers(trace)).toBe(3);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('the root config wins over checkout.workers in the user Git config, and 1 is passed explicitly', async () => {
     await fs.writeFile(userGitConfig, '[checkout]\n\tworkers = 3\n');
@@ -501,5 +503,5 @@ describe.skipIf(!parallelCheckoutSupported)('Git checks worktrees out in paralle
     const serial = traceTo('user-config-serial');
     await startTask(root, 'user-serial', ['alpha'], {}, { refreshLocal: false });
     expect(await countCheckoutWorkers(serial)).toBe(0);
-  }, 60_000);
+  }, externalTimeout(60_000));
 });

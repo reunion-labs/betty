@@ -1,5 +1,4 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import YAML from 'yaml';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +7,7 @@ import type { ProductIdentity } from './identity.js';
 import { resolveAgentRunner } from './agent-runners.js';
 import { remoteKeys } from './remote-config.js';
 import { launchConfigPath, readLaunchConfig, userConfigDir } from './user-config.js';
+import { makeTempDir } from './testing/index.js';
 
 // The default name with an earlier name still read, and a distribution's own identity: another name, no legacy names,
 // product-named launch.yaml keys.
@@ -15,7 +15,7 @@ const WITH_LEGACY: ProductIdentity = { name: 'chora', displayName: 'Chora', pack
 const OTHER_IDENTITY: ProductIdentity = { name: 'old-tool', displayName: 'Old Tool', packageName: '@acme/old-tool', legacyNames: [], remoteKeyPrefix: 'old_tool' };
 const temporaries: string[] = [];
 async function temp(): Promise<string> {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'launch-identity-'));
+  const directory = await makeTempDir('launch-identity-');
   temporaries.push(directory);
   return directory;
 }

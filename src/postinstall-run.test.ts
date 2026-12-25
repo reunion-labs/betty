@@ -1,8 +1,8 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { corePackageRoot, resetDistribution } from './distribution.js';
+import { makeTempDir } from './testing/index.js';
 
 // `runPostinstall` in this process, with the updater store and the Skill installer replaced by
 // recorders; the script that calls it is covered by postinstall.test.ts.
@@ -27,7 +27,7 @@ async function copyBundled(...targets: string[]): Promise<{ skill: string }> {
 }
 
 beforeEach(async () => {
-  home = await fs.mkdtemp(path.join(os.tmpdir(), 'postinstall-run-'));
+  home = await makeTempDir('postinstall-run-');
   claude = path.join(home, 'claude-config');
   vi.stubEnv('HOME', home);
   vi.stubEnv('USERPROFILE', home);

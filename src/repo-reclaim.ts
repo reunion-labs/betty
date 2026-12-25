@@ -2,13 +2,16 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { git } from './shell.js';
 import type { ManifestRepo } from './types.js';
+import { holdsRepository, listPopulatedGitlinks } from './worktree.js';
 
 // Classification of a repository checkout's untracked/ignored files and of its
 // commits that no remote keeps. Shared by `end` (teardown) and `remove-repo`, so
 // both decide the same way what is disposable, what must be rescued and what is
 // unpushed work.
 
-const DELETE_SEGMENT_NAMES = new Set([
+// Dependency installs and tool caches. Reinstalling or rebuilding recreates them, so
+// they are disposable whether Git ignores them or not.
+const DEPENDENCY_SEGMENT_NAMES = new Set([
   'node_modules',
   '.next',
   '.turbo',
@@ -17,20 +20,20 @@ const DELETE_SEGMENT_NAMES = new Set([
   'site-packages',
   'dist-packages',
   '.gradle',
-  'coverage',
-  'dist',
-  'build',
-  'target',
   '.pnpm-store',
-  '.rush-temp',
-  '.parcel-cache',
-  '.cache'
+  '.parcel-cache'
 ]);
 
-// Two-segment build/cache locations that no single segment name captures.
+// Generic build-output names, and generic cache names that nothing reinstalls. Projects
+// also keep sources under them (a Vue CLI 2 `build/`, a Go `build/ci/`), so their content
+// is disposable only when Git ignores it; an untracked file there is unsaved work like
+// any other.
+const BUILD_SEGMENT_NAMES = new Set(['coverage', 'dist', 'build', 'target', '.rush-temp', '.cache']);
+
+// Two-segment dependency/cache locations that no single segment name captures.
 // Rush writes `.rush/temp/` (two segments), not a literal `.rush-temp` segment,
 // so the single-name list above never matched it.
-const DELETE_SEGMENT_PAIRS: ReadonlyArray<readonly [string, string]> = [
+const DEPENDENCY_SEGMENT_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ['common', 'temp'],
   ['.rush', 'temp']
 ];
@@ -51,17 +54,22 @@ function pathSegments(filePath: string): string[] {
   return filePath.replace(/\\/g, '/').split('/').filter(Boolean);
 }
 
-export function isReclaimDeleteArtifact(filePath: string): boolean {
-  const segments = pathSegments(filePath);
-  if (segments.some((seg) => DELETE_SEGMENT_NAMES.has(seg))) {
+function isDependencyArtifact(segments: string[]): boolean {
+  if (segments.some((seg) => DEPENDENCY_SEGMENT_NAMES.has(seg))) {
     return true;
   }
   for (let i = 0; i < segments.length - 1; i += 1) {
-    if (DELETE_SEGMENT_PAIRS.some(([first, second]) => segments[i] === first && segments[i + 1] === second)) {
+    if (DEPENDENCY_SEGMENT_PAIRS.some(([first, second]) => segments[i] === first && segments[i + 1] === second)) {
       return true;
     }
   }
   return false;
+}
+
+// Ignored content under a dependency, cache or build-output name, at any depth, is disposable.
+export function isReclaimDeleteArtifact(filePath: string): boolean {
+  const segments = pathSegments(filePath);
+  return segments.some((seg) => BUILD_SEGMENT_NAMES.has(seg)) || isDependencyArtifact(segments);
 }
 
 export function matchesProtectedPattern(filePath: string): boolean {
@@ -71,17 +79,15 @@ export function matchesProtectedPattern(filePath: string): boolean {
 }
 
 // Teardown classification for an untracked ('??') or ignored ('!!') porcelain entry:
-// - build/cache artifacts are always disposable;
-// - untracked entries are real un-committed work and are archived;
-// - ignored entries are disposable unless they match a protected pattern.
+// - untracked entries are un-committed work and are archived, except under a dependency
+//   or cache name, which reinstalling recreates (a build-output name does not count);
+// - ignored entries are disposable unless they match a protected pattern, and those under
+//   a dependency, cache or build-output name are disposable even then.
 export function classifyReclaim(statusCode: string, filePath: string): 'archive' | 'delete' {
-  if (isReclaimDeleteArtifact(filePath)) {
-    return 'delete';
-  }
   if (statusCode === '??') {
-    return 'archive';
+    return isDependencyArtifact(pathSegments(filePath)) ? 'delete' : 'archive';
   }
-  return matchesProtectedPattern(filePath) ? 'archive' : 'delete';
+  return !isReclaimDeleteArtifact(filePath) && matchesProtectedPattern(filePath) ? 'archive' : 'delete';
 }
 
 // `--ignored=matching` reports a directory that an ignore rule matches as one entry
@@ -167,6 +173,125 @@ export function listUnpushedCommits(
       return { sha: line.slice(0, separator), subject: line.slice(separator + 1) };
     });
   return { commits, error: null };
+}
+
+// The local branches of a standalone clone, other than the task branch, that hold some of `commits` (its unpushed
+// commits with every local branch as a tip). A branch holds one exactly when its tip is one of them: otherwise a
+// remote-tracking branch or the base commit already contains the tip and its whole history.
+export function branchesWithUnpushedCommits(repoPath: string, repo: ManifestRepo, commits: UnpushedCommit[]): string[] {
+  if (commits.length === 0) {
+    return [];
+  }
+  const unpushed = new Set(commits.map((commit) => commit.sha));
+  return git(['for-each-ref', '--format=%(objectname)%09%(refname)', 'refs/heads'], repoPath)
+    .stdout.split('\n')
+    .filter(Boolean)
+    .map((line) => ({ sha: line.slice(0, line.indexOf('\t')), name: line.slice(line.indexOf('\t') + 1 + 'refs/heads/'.length) }))
+    .filter((branch) => branch.name !== repo.task_branch && unpushed.has(branch.sha))
+    .map((branch) => branch.name);
+}
+
+export interface StashEntry {
+  sha: string;
+  message: string;
+}
+
+const STASH_LIST_ARGS = ['stash', 'list', '--format=%H%x09%gs'];
+
+function parseStashEntries(stdout: string): StashEntry[] {
+  return stdout
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => ({ sha: line.slice(0, line.indexOf('\t')), message: line.slice(line.indexOf('\t') + 1) }));
+}
+
+// A checkout's stash entries, newest first. A standalone clone keeps them in its own git dir, so deleting it deletes
+// them; a worktree's live in the shared mirror. A failure throws (remove-repo).
+export function stashEntries(repoPath: string): StashEntry[] {
+  return parseStashEntries(git(STASH_LIST_ARGS, repoPath).stdout);
+}
+
+// The same entries for end's plan, which reports a failure (for example a stash commit that is missing from the object
+// store, which `git status` does not read) as a block instead of failing the dry run.
+export function listStashEntries(repoPath: string): { entries: StashEntry[]; error: Record<string, unknown> | null } {
+  const result = git(STASH_LIST_ARGS, repoPath, true);
+  if (result.status !== 0) {
+    return { entries: [], error: { command: `git ${STASH_LIST_ARGS.join(' ')}`, status: result.status, stderr: result.stderr, stdout: result.stdout } };
+  }
+  return { entries: parseStashEntries(result.stdout), error: null };
+}
+
+// The `git submodule status --recursive` lines of the initialized submodules: every line not marked '-', except a
+// conflicted one ('U', which Git prints whether or not the submodule is checked out) whose path holds no repository.
+// Their repositories live in the checkout's git dir and are deleted with it.
+function initializedSubmodules(repoPath: string): string[] {
+  return initializedLines(repoPath, git(['submodule', 'status', '--recursive'], repoPath, true).stdout);
+}
+
+function initializedLines(repoPath: string, status: string): string[] {
+  return status
+    .split('\n')
+    .filter((line) => line.trim() !== '' && !line.startsWith('-') && (!line.startsWith('U') || holdsRepository(repoPath, submodulePath(line))));
+}
+
+// The paths that the checkout's .gitmodules registers submodules at, which `git submodule` commands, deinit included,
+// act on. None when the file is absent or Git cannot read it, as for those commands.
+function registeredSubmodulePaths(repoPath: string): Set<string> {
+  const result = git(['config', '--file', '.gitmodules', '--null', '--get-regexp', '^submodule\\..*\\.path$'], repoPath, true);
+  // Each entry is the key, a newline and the value.
+  return new Set(result.status === 0 ? result.stdout.split('\0').filter(Boolean).map((entry) => entry.slice(entry.indexOf('\n') + 1)) : []);
+}
+
+// Every submodule repository that deleting the checkout, or pruning its worktree record, deletes, for end and
+// remove-repo: the paths of initializedSubmodules, and every gitlink of the index whose path holds a repository, with
+// the initialized submodules inside a registered one. `git submodule status` fails on a gitlink that .gitmodules does
+// not register (an embedded repository added with `git add`) and prints nothing for the gitlinks after it, so neither
+// that repository nor a registered submodule sorted after it, nor the submodules nested in that one, would be listed
+// otherwise. `entries` has one entry per path, in the same order: the line that `git submodule status` printed for it
+// and initializedSubmodules keeps, or the bare path when there is none (an unregistered gitlink, or a repository at the
+// path of a registered submodule that was never initialized, which Git marks '-'). `unregistered` names the gitlinks
+// that .gitmodules does not register, which `git submodule deinit` leaves in place. A failed `git ls-files` comes back
+// as `error`, with the paths that `git submodule status` listed.
+export function submoduleRepositories(repoPath: string): {
+  paths: string[];
+  entries: string[];
+  unregistered: string[];
+  error: Record<string, unknown> | null;
+} {
+  const entries = initializedSubmodules(repoPath);
+  const paths = entries.map(submodulePath);
+  const add = (submodule: string, entry: string) => {
+    if (!paths.includes(submodule)) {
+      paths.push(submodule);
+      entries.push(entry);
+    }
+  };
+  const { gitlinks, error } = listPopulatedGitlinks(repoPath);
+  const missed = gitlinks.filter((gitlink) => !paths.includes(gitlink));
+  const registered = missed.length > 0 ? registeredSubmodulePaths(repoPath) : new Set<string>();
+  const unregistered: string[] = [];
+  for (const gitlink of missed) {
+    if (!registered.has(gitlink)) {
+      add(gitlink, gitlink);
+      unregistered.push(gitlink);
+      continue;
+    }
+    // A pathspec keeps the unregistered gitlinks out of this run; what it lists before any failure counts. The path is
+    // literal: read as a pattern, a ? * or [ in it could match an unregistered gitlink, on which Git stops.
+    const lines = initializedLines(repoPath, git(['submodule', 'status', '--recursive', '--', `:(literal)${gitlink}`], repoPath, true).stdout);
+    add(gitlink, lines.find((line) => submodulePath(line) === gitlink) ?? gitlink);
+    lines.forEach((line) => add(submodulePath(line), line));
+  }
+  return { paths, entries, unregistered, error };
+}
+
+// The path in a submodule status line: a state character, the commit, a space, the path, and ` (<describe>)` when Git
+// could describe the commit.
+export function submodulePath(statusLine: string): string {
+  // The state character itself may be a space.
+  const rest = statusLine.slice(statusLine.indexOf(' ', 1) + 1);
+  const describe = rest.endsWith(')') ? rest.lastIndexOf(' (') : -1;
+  return describe === -1 ? rest : rest.slice(0, describe);
 }
 
 // What a restore point of a standalone clone has to hold: every commit of the clone that neither the

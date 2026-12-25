@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { exists } from './fsutil.js';
-import { readManifest } from './manifest.js';
+import { readManifest, readManifestIf } from './manifest.js';
 import { rootPaths } from './paths.js';
 import { TERMINATING_INFIX } from './reclaim.js';
 import type { Manifest } from './types.js';
@@ -27,6 +27,17 @@ export function taskRef(task: ActiveTask): TaskRef {
 // keeps no child list. A manifest that cannot be read proves no relation, so it
 // is skipped instead of failing every command that looks for relatives.
 export async function activeTasks(root: string): Promise<ActiveTask[]> {
+  return scanActiveTasks(root, readManifest);
+}
+
+// The active tasks whose task block passes `accept`. Only those are read in
+// full; the others are ruled out from their manifest header (readManifestIf).
+async function activeTasksWhere(root: string, accept: (task: Manifest['task']) => boolean): Promise<ActiveTask[]> {
+  return scanActiveTasks(root, (taskRoot) => readManifestIf(taskRoot, accept));
+}
+
+// `read` gives the manifest of a task to keep, or null to leave it out.
+async function scanActiveTasks(root: string, read: (taskRoot: string) => Promise<Manifest | null>): Promise<ActiveTask[]> {
   const tasksDir = rootPaths(root).tasks;
   if (!(await exists(tasksDir))) {
     return [];
@@ -39,7 +50,10 @@ export async function activeTasks(root: string): Promise<ActiveTask[]> {
     }
     const taskRoot = path.join(tasksDir, entry.name);
     try {
-      tasks.push({ name: entry.name, root: taskRoot, manifest: await readManifest(taskRoot) });
+      const manifest = await read(taskRoot);
+      if (manifest) {
+        tasks.push({ name: entry.name, root: taskRoot, manifest });
+      }
     } catch {
       // Missing or malformed manifest: not a task whose identity can be trusted.
     }
@@ -50,10 +64,10 @@ export async function activeTasks(root: string): Promise<ActiveTask[]> {
 // Task ids are random, so more than one match only happens when a task directory
 // was copied by hand; such a parent is treated as not active.
 export async function findActiveTaskById(root: string, id: string): Promise<ActiveTask | null> {
-  const matches = (await activeTasks(root)).filter((task) => task.manifest.task.id === id);
+  const matches = await activeTasksWhere(root, (task) => task.id === id);
   return matches.length === 1 ? matches[0] : null;
 }
 
 export async function activeChildTasks(root: string, parentId: string): Promise<ActiveTask[]> {
-  return (await activeTasks(root)).filter((task) => task.manifest.task.parent_id === parentId);
+  return activeTasksWhere(root, (task) => task.parent_id === parentId);
 }

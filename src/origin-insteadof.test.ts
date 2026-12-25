@@ -1,5 +1,4 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createChildTask } from './child.js';
@@ -10,6 +9,8 @@ import { addRepo, scanRepos } from './registry.js';
 import { git } from './shell.js';
 import { doctorTask, startTask } from './task.js';
 import type { Manifest } from './types.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDir } from './testing/index.js';
 
 // Git rewrites remote URLs through url.<base>.insteadOf before it uses them, and
 // `git remote get-url` reports the rewritten URL. A user rule such as
@@ -29,7 +30,7 @@ let sources = '';
 let gitconfig = '';
 
 beforeEach(async () => {
-  base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-origin-insteadof-'));
+  base = await makeTempDir('chora-origin-insteadof-');
   root = path.join(base, 'root');
   sources = path.join(base, 'sources');
   gitconfig = path.join(base, 'user.gitconfig');
@@ -137,7 +138,7 @@ describe('worktree tasks whose recorded origin a url.<base>.insteadOf rule rewri
     expect(await entries(path.join(firstRoot, 'quarantine'))).toEqual([]);
     expect(await fs.readFile(path.join(betaCheckout, 'work-in-progress.txt'), 'utf8')).toBe('keep me\n');
     expect(git(['rev-parse', 'HEAD'], betaCheckout).stdout.trim()).toBe(head);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it.each([
     ['another host, which no rule rewrites', 'https://other.example/org/beta', () => 'https://other.example/org/beta'],
@@ -155,7 +156,7 @@ describe('worktree tasks whose recorded origin a url.<base>.insteadOf rule rewri
       message: 'Origin mismatch after worktree checkout for beta',
       details: { expected: `${HOSTED}beta`, actual: reported(), taskRoot: expect.stringMatching(/\/task-mismatch-[0-9a-f]{8}$/) }
     });
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('reports an origin that really changed as repairable, and the repair converges under the rule', async () => {
     const beta = await sourceRepo('beta', { origin: `${HOSTED}beta` });
@@ -180,7 +181,7 @@ describe('worktree tasks whose recorded origin a url.<base>.insteadOf rule rewri
     expect(repaired).toMatchObject({ ok: true, repair: { actions: [expect.objectContaining({ type: 'set-origin', status: 'applied' })] } });
     expect(originCheck(repaired, 'beta')).toMatchObject({ ok: true, state: 'pass', actual: beta });
     expect(git(['config', '--worktree', '--get', 'remote.origin.url'], checkout).stdout.trim()).toBe(`${HOSTED}beta`);
-  }, 60_000);
+  }, externalTimeout(60_000));
 });
 
 describe('a parent task created before a url.<base>.insteadOf rule appeared', () => {
@@ -222,5 +223,5 @@ describe('a parent task created before a url.<base>.insteadOf rule appeared', ()
     expect(git(['config', '--worktree', '--get', 'remote.origin.url'], childAlpha).stdout.trim()).toBe(alpha);
     expect(git(['remote', 'get-url', 'origin'], childAlpha).stdout.trim()).toBe(`file://${alpha}`);
     expect(originCheck(await doctorTask(child.taskRoot as string), 'alpha')).toMatchObject({ ok: true, state: 'pass' });
-  }, 60_000);
+  }, externalTimeout(60_000));
 });

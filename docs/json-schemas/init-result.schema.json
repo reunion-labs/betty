@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "init-result.schema.json",
+  "title": "Chora init result",
+  "description": "The data of `init [--repo-dir <dir> [--repo <name>...] [--replace]] [--repo-backend <backend>]`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["root", "registry", "config", "repoBackend", "tasks", "mirrors", "registeredRepos"],
+  "properties": {
+    "root": { "type": "string", "minLength": 1 },
+    "registry": { "description": "Path of repos.yaml.", "type": "string", "minLength": 1 },
+    "config": { "description": "Path of config.yaml.", "type": "string", "minLength": 1 },
+    "repoBackend": { "enum": ["worktree", "dangerously-cursor-source"] },
+    "tasks": { "type": "string", "minLength": 1 },
+    "mirrors": { "type": "string", "minLength": 1 },
+    "registeredRepos": {
+      "description": "The repos of --repo-dir that the init scanned (all of them, or those named with --repo), sorted; empty without --repo-dir. A repo that was already registered is listed too: see repoActions.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "repoActions": {
+      "description": "Present with --repo-dir: per scanned repo, added (not registered before), updated (its entry changed: a registered repo keeps its read_only, source_preference, base_ref, git_url and hooks and takes the scanned local_path, and the scanned git_url only when it had none; with --replace it takes the whole detection) or unchanged.",
+      "type": "object",
+      "additionalProperties": { "enum": ["added", "updated", "unchanged"] }
+    },
+    "warning": {
+      "description": "Deprecation message, present while the repo backend is the deprecated dangerously-cursor-source.",
+      "type": "string"
+    }
+  }
+}

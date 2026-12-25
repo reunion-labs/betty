@@ -38,7 +38,7 @@
             },
             "hasBlock": {
               "type": "boolean",
-              "description": "True when a repo plan has blocking entries or active child tasks name this task as their parent."
+              "description": "True when a repo plan has blocking entries, active child tasks name this task as their parent, or executeBlockers is present."
             },
             "children": {
               "type": "array",
@@ -54,6 +54,33 @@
                   "root": { "type": "string", "minLength": 1 }
                 },
                 "additionalProperties": false
+              }
+            },
+            "executeBlockers": {
+              "type": "array",
+              "minItems": 1,
+              "description": "Present only when an interrupted or failed earlier end --execute left something that end --execute refuses with BLOCKING_STATE: archive/<task-id>/ exists (archive-exists), or a staging directory of this task holds protected-untracked/ or task-files/ (stranded-staging, every such directory in sorted order).",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "required": ["reason", "archiveRoot"],
+                    "properties": {
+                      "reason": { "const": "archive-exists" },
+                      "archiveRoot": { "type": "string", "minLength": 1 }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": ["reason", "staging"],
+                    "properties": {
+                      "reason": { "const": "stranded-staging" },
+                      "staging": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+                    },
+                    "additionalProperties": false
+                  }
+                ]
               }
             },
             "requiresArchiveUntracked": {
@@ -1404,7 +1431,7 @@
             },
             "worktreePrune": {
               "type": "array",
-              "description": "One entry per distinct mirror of the task's worktree repos, with the exit status and stderr of the git worktree prune that runs after the task root is renamed. A mirror that a failed start or add-repo never created is listed with a non-zero status and Git's stderr; teardown still succeeds. Empty for source-only tasks and tasks whose repos all use a checkout provider.",
+              "description": "One entry per distinct mirror of the task's worktree repos, with the exit status and stderr of the git worktree prune that runs after the task root is renamed, what became of each task branch (taskBranches) and the quarantine branches that stay (quarantineBranches). A mirror that a failed start or add-repo never created is listed with a non-zero status and Git's stderr; teardown still succeeds. Empty for source-only tasks and tasks whose repos all use a checkout provider.",
               "items": {
                 "type": "object",
                 "required": [
@@ -1425,6 +1452,47 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "taskBranches": {
+                    "type": "array",
+                    "description": "One entry per task repo whose checkout is a worktree of this mirror: what end did with its task branch. deleted: git branch -D removed it; absent: there was no such branch (for example the checkout was never created); failed: the branch stays in the mirror and stderr is Git's reason (teardown still succeeds). Before the prune, end removes every lock on a worktree registered under the ended task root, whatever its reason.",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "branch",
+                        "result",
+                        "stderr"
+                      ],
+                      "properties": {
+                        "branch": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "result": {
+                          "enum": [
+                            "deleted",
+                            "absent",
+                            "failed"
+                          ]
+                        },
+                        "stderr": {
+                          "description": "Git's stderr when result is failed, otherwise null.",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "quarantineBranches": {
+                    "type": "array",
+                    "description": "Branches under quarantine/<slug>/<repo>/ in this mirror for the task's repos, which a resume gave the checkouts it moved into quarantine/. They are never deleted automatically because they may hold the only copy of commits; they are named by slug, so one an earlier task with the same slug left is listed too.",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
                   }
                 },
                 "additionalProperties": false
@@ -1453,7 +1521,7 @@
                   },
                   "refs": {
                     "type": "array",
-                    "description": "Refs stored in the bundle, as git bundle list-heads reports them: HEAD and/or refs/heads/<task-branch>. Git leaves out a requested ref whose commit a remote-tracking branch or the base commit already contains.",
+                    "description": "Refs stored in the bundle, as git bundle list-heads reports them: HEAD and/or refs/heads/<task-branch>, and for a standalone clone (the checkout of a provider with usesMirror false, or one of a checkout type no loaded plugin provides that is not a linked worktree) refs/heads/<branch> of each other local branch. Git leaves out a requested ref whose commit a remote-tracking branch or the base commit already contains.",
                     "items": {
                       "type": "string",
                       "minLength": 1
@@ -1545,6 +1613,21 @@
                                 "string",
                                 "null"
                               ]
+                            },
+                            "exitCode": {
+                              "type": [
+                                "integer",
+                                "null"
+                              ],
+                              "description": "Exit code of the Hook process: null when no process ran (the run has not started, or failed before its process was spawned) or it has not exited yet, 124 after a timeout, 127 when the process could not be spawned."
+                            },
+                            "stdoutPath": {
+                              "type": "string",
+                              "description": "Absolute path of the run's stdout log under <agent-root>/hook-runs."
+                            },
+                            "stderrPath": {
+                              "type": "string",
+                              "description": "Absolute path of the run's stderr log under <agent-root>/hook-runs."
                             }
                           },
                           "required": [
@@ -1656,7 +1739,7 @@
                   },
                   "refs": {
                     "type": "array",
-                    "description": "Refs stored in the bundle, as git bundle list-heads reports them: HEAD and/or refs/heads/<task-branch>. Git leaves out a requested ref whose commit a remote-tracking branch or the base commit already contains.",
+                    "description": "Refs stored in the bundle, as git bundle list-heads reports them: HEAD and/or refs/heads/<task-branch>, and for a standalone clone (the checkout of a provider with usesMirror false, or one of a checkout type no loaded plugin provides that is not a linked worktree) refs/heads/<branch> of each other local branch. Git leaves out a requested ref whose commit a remote-tracking branch or the base commit already contains.",
                     "items": {
                       "type": "string",
                       "minLength": 1
@@ -1742,6 +1825,21 @@
                                 "string",
                                 "null"
                               ]
+                            },
+                            "exitCode": {
+                              "type": [
+                                "integer",
+                                "null"
+                              ],
+                              "description": "Exit code of the Hook process: null when no process ran (the run has not started, or failed before its process was spawned) or it has not exited yet, 124 after a timeout, 127 when the process could not be spawned."
+                            },
+                            "stdoutPath": {
+                              "type": "string",
+                              "description": "Absolute path of the run's stdout log under <agent-root>/hook-runs."
+                            },
+                            "stderrPath": {
+                              "type": "string",
+                              "description": "Absolute path of the run's stderr log under <agent-root>/hook-runs."
                             }
                           },
                           "required": [
@@ -1820,7 +1918,10 @@
     },
     "logDir": {
       "type": "string"
-    }
+    },
+    "startedAt": { "type": "string" },
+    "durationMs": { "type": "integer", "minimum": 0 },
+    "version": { "type": "string" }
   },
   "$defs": {
     "task": {
@@ -1887,19 +1988,21 @@
           },
           "archive": {
             "type": "array",
+            "description": "Paths end --execute --archive-untracked moves into the archive: untracked entries that Git does not ignore (task-root entries count as untracked), also under the generic build-output and cache names dist, build, target, coverage, .cache and .rush-temp, except under a dependency or cache name; and ignored entries that match a protected pattern outside every dependency, cache and build-output name, including those found inside an ignored directory.",
             "items": {
               "type": "string"
             }
           },
           "delete": {
             "type": "array",
+            "description": "Paths reclaimed with the task: untracked entries under a dependency or cache name (node_modules, .next, .turbo, .venv, site-packages, dist-packages, .gradle, .pnpm-store, .parcel-cache, common/temp, .rush/temp), and ignored entries that match no protected pattern or sit under a dependency, cache or build-output name. An entry inside a directory listed in archive is not listed: it goes into the archive with that directory.",
             "items": {
               "type": "string"
             }
           },
           "unpushed": {
             "type": "array",
-            "description": "Commits reachable from the task branch or the checked-out HEAD but not from any remote-tracking branch or the recorded base commit, as of the last fetch. Tags do not count. Always empty for source-backed repos and the quarantine entry.",
+            "description": "Commits reachable from the task branch or the checked-out HEAD (for a standalone clone, the checkout of a provider with usesMirror false, or one of a checkout type no loaded plugin provides that is not a linked worktree, also from every other local branch) but not from any remote-tracking branch or the recorded base commit, as of the last fetch. Tags do not count. Always empty for source-backed repos and the quarantine entry.",
             "items": {
               "type": "object",
               "required": [
@@ -1920,9 +2023,24 @@
           },
           "errors": {
             "type": "array",
+            "description": "One entry per reason the repo blocks or per failed Git command. For a standalone clone (the checkout of a provider with usesMirror false, or one of a checkout type no loaded plugin provides that is not a linked worktree, deleted whole; not a provider's worktree of the shared mirror) an entry goes with a block marker: { reason: \"stash-entries\", count, hint } with <stash-entries> in block, for stash entries the clone keeps. For every worktree or clone repo (not a source-backed one) { reason: \"submodules-initialized\", paths, hint } goes with <submodules-initialized> in block, for the repositories of initialized submodules, which a clone holds in its git dir and a linked worktree in the mirror's record of the worktree, which goes when the worktree is pruned: for a core worktree by the prune after teardown, for a provider's worktree of the shared mirror at the next prune of that mirror (paths relative to the repo: every git submodule status --recursive line not marked '-', except a conflicted 'U' one whose path holds no repository, and every gitlink of the index whose path holds a repository, registered in .gitmodules or not, with the initialized submodules nested in a registered one). Each hint names the git -C <checkout> commands that keep or clear what would be lost; end --execute adds these hints to its BLOCKING_STATE hint. A failed git command has { command, status, stderr, stdout } instead: git status (<git-status-failed>), git log (<git-log-failed>), git ls-files --stage -z (<git-ls-files-failed>, for a worktree or clone repo; stderr and stdout are the last 16 KiB of each) or, for a standalone clone, git stash list (<git-stash-failed>).",
             "items": {
               "type": "object"
             }
+          },
+          "unpushedBranches": {
+            "type": "array",
+            "minItems": 1,
+            "description": "Present only for a standalone clone (the checkout of a provider with usesMirror false, or one of a checkout type no loaded plugin provides that is not a linked worktree) whose local branches other than the task branch hold commits listed in unpushed (for a clone, unpushed counts every local branch as a tip, because the clone is deleted with all of them). Sorted by name. --archive-unpushed stores them in the bundle as refs/heads/<branch>.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "unpushedBranchesHint": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Present exactly when unpushedBranches is: one sentence naming those branches and the git -C <clone> push origin <branch>... and git -C <clone> branch -D <branch>... commands that push or delete them, with the clone's path and branch names quoted for a POSIX shell when they need it. end --execute without --archive-unpushed appends it to its BLOCKING_STATE hint."
           },
           "neverCreated": {
             "const": true,

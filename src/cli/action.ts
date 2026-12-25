@@ -1,0 +1,77 @@
+import type { Command } from 'commander';
+import { asCliError, type CliError } from '../errors.js';
+import { briefResult } from './brief.js';
+import { inferTaskRoot, safeWriteCommandLog } from './command-log.js';
+import type { CliRuntime } from './runtime.js';
+
+// What the caller sees; the command log has the full data.
+function output(program: Command, runtime: Required<CliRuntime>, command: string, data: unknown): void {
+  const opts = program.optsWithGlobals();
+  const shown = opts.brief ? briefResult(data) : data;
+  if (opts.json) {
+    runtime.stdout(JSON.stringify({ ok: true, command, data: shown }, null, 2));
+    return;
+  }
+  runtime.stdout(JSON.stringify(shown, null, 2));
+}
+
+// The failure envelope: on stderr under --json (with the details --brief shows), and in the command log.
+export function errorEnvelope(command: string, error: CliError, details: unknown = error.details): Record<string, unknown> {
+  return { ok: false, command, error: { code: error.code, message: error.message, hint: error.hint, details } };
+}
+
+export interface ActionContext {
+  setTaskRoot: (root: string) => void;
+}
+
+export async function action(
+  program: Command,
+  runtime: Required<CliRuntime>,
+  name: string,
+  fn: (ctx: ActionContext) => Promise<unknown>,
+  options: { implicitTaskLog?: boolean } = {}
+): Promise<void> {
+  // Commands that change a task persist their result under its context/runs
+  // directory. Read-only commands (locate, open, status, doctor without repair
+  // execution, end --dry-run) and Hook commands, which keep their own records,
+  // opt out with implicitTaskLog: false so they never write into a task;
+  // --log-dir still works.
+  const implicitTaskLog = options.implicitTaskLog !== false;
+  const startedAt = Date.now();
+  let explicitTaskRoot: string | null = null;
+  const ctx: ActionContext = {
+    setTaskRoot: (taskRoot) => {
+      explicitTaskRoot = taskRoot;
+    }
+  };
+  try {
+    const data = await fn(ctx);
+    const dryRun = data && typeof data === 'object' && 'dryRun' in data && data.dryRun === true;
+    const taskRoot = implicitTaskLog && !dryRun ? (explicitTaskRoot ?? inferTaskRoot(data)) : null;
+    await safeWriteCommandLog(program, runtime, name, { ok: true, command: name, data }, taskRoot, startedAt);
+    output(program, runtime, name, data);
+  } catch (error: unknown) {
+    const taskError = asCliError(error);
+    const errorPayload = errorEnvelope(name, taskError);
+    // A refusal because another lifecycle operation still owns the workspace (it
+    // names that operation's lock, operation:<slug>, or its phase) never writes
+    // into the task, which that operation may be tearing down. This command's own
+    // failed operation is logged like any failure while the task still holds its
+    // manifest.
+    const details = taskError.details ?? {};
+    const ownedByAnotherOperation = (typeof details.operationId === 'string' && typeof details.phase === 'string')
+      || (typeof details.taskId === 'string' && details.taskId.startsWith('operation:'));
+    const taskRoot = implicitTaskLog && !ownedByAnotherOperation ? (explicitTaskRoot ?? inferTaskRoot(taskError.details)) : null;
+    await safeWriteCommandLog(program, runtime, name, errorPayload, taskRoot, startedAt);
+    const opts = program.optsWithGlobals();
+    if (opts.json) {
+      runtime.stderr(JSON.stringify(opts.brief ? errorEnvelope(name, taskError, briefResult(taskError.details)) : errorPayload, null, 2));
+    } else {
+      runtime.stderr(`${taskError.code}: ${taskError.message}`);
+      if (taskError.hint) {
+        runtime.stderr(taskError.hint);
+      }
+    }
+    runtime.setExitCode(taskError.exitCode);
+  }
+}

@@ -1,9 +1,10 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { assertRemoteOutputLimit, buildSshArgs, discoverRemoteTask, nonInteractiveSshCommandLine, parseRemoteLocation, posixCommand, quotePosix, remoteLocateArgv, remoteReadOnlyEnv, sshGuidanceChecks, REMOTE_OUTPUT_LIMIT, type RemoteLocation, type RemoteRunner } from './remote-task.js';
 import { run, type RunOptions, type RunResult } from './shell.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDir } from './testing/index.js';
 
 const target = { ssh_host: 'dev-main', task_root: "/home/用户/Task Spaces/it's fine", executable: '/opt/Chora/bin/chora', connect_timeout_seconds: 10 };
 const location: RemoteLocation = {
@@ -45,7 +46,24 @@ describe('remote locate transport', () => {
     envelope({ ...location, taskRoot: 'C:\\agent\\tasks\\demo' }),
     envelope({ ...location, task: { id: 'deadbeef' } })
   ])('rejects incompatible output %s', (output) => {
-    expect(() => parseRemoteLocation(output, 'demo')).toThrowError(expect.objectContaining({ code: 'VALIDATION_ERROR', message: 'Remote locate returned an incompatible response.' }));
+    expect(() => parseRemoteLocation(output, 'demo')).toThrowError(expect.objectContaining({
+      code: 'VALIDATION_ERROR', message: 'Remote locate returned an incompatible response.', details: { issues: expect.any(Array) }
+    }));
+  });
+
+  it('names the failing locate fields by path and issue code, never by value', () => {
+    let caught: { details: { issues: Array<{ path: string; code: string; message: string }> } } | undefined;
+    try {
+      parseRemoteLocation(envelope({ ...location, platform: 'private-platform-value', task: { id: 'deadbeef' } }), 'demo');
+    } catch (error) {
+      caught = error as typeof caught;
+    }
+    expect(caught?.details.issues).toEqual(expect.arrayContaining([
+      { path: 'data.platform', code: 'invalid_literal', message: 'Not the required value.' },
+      { path: 'data.task.slug', code: 'invalid_type', message: 'Wrong type or missing.' }
+    ]));
+    expect(JSON.stringify(caught)).not.toContain('private-platform-value');
+    expect(() => parseRemoteLocation('not json', 'demo')).toThrowError(expect.objectContaining({ details: { issues: [{ path: '', code: 'invalid_type', message: 'Wrong type or missing.' }] } }));
   });
 
   it.each([
@@ -58,6 +76,20 @@ describe('remote locate transport', () => {
     { ...location, taskRoot: '/canonical/agent/tasks/task-demo-deadbeef.terminating-1', taskName: 'task-demo-deadbeef.terminating-1' }
   ])('rejects identity or containment mismatch %#', (data) => {
     expect(() => parseRemoteLocation(envelope(data), 'demo')).toThrowError(expect.objectContaining({ code: 'VALIDATION_ERROR', message: 'Remote locate identity or containment mismatch.' }));
+  });
+
+  it.each([
+    [{ ...location, selector: 'wrong' }, ['selector']],
+    [{ ...location, task: { ...location.task, slug: 'other' } }, ['identity']],
+    [{ ...location, taskName: 'wrong' }, ['taskName']],
+    [{ ...location, tasksRoot: '/canonical/other/tasks' }, ['tasksRoot', 'containment']],
+    [{ ...location, taskRoot: '/canonical/agent/archive/task-demo-deadbeef' }, ['containment']],
+    [{ ...location, taskRoot: '/canonical/agent/tasks/task-demo-deadbeef.terminating-1', taskName: 'task-demo-deadbeef.terminating-1', task: { ...location.task, id: 'task-demo-deadbeef.terminating-1' } }, ['terminating']]
+  ])('names the failed locate checks %#', (data, failedChecks) => {
+    const selector = data.task.id === location.task.id ? 'demo' : data.task.id;
+    expect(() => parseRemoteLocation(envelope({ ...data, selector: data.selector === 'wrong' ? 'wrong' : selector }), selector)).toThrowError(expect.objectContaining({
+      hint: expect.stringContaining('details.failedChecks'), details: { failedChecks }
+    }));
   });
 
   it('performs fresh discovery every time with stdin closed, bounded output, and timeout', () => {
@@ -166,6 +198,21 @@ describe('remote locate transport', () => {
     expect(commands).toHaveLength(2);
     expect(commands[1]).toBe(`${envPrefix} ${quotePosix(target.executable)} '--version'`);
     expect(commands.some((command) => command.includes("'ls'"))).toBe(false);
+    expect(`${hint}\n${checks[4]}`).not.toContain('starts with "~"');
+  });
+
+  it('says that a "~" executable is never expanded when SSH cannot run it', () => {
+    const tilde = { ...target, executable: '~/bin/chora' };
+    const runner: RemoteRunner = () => ({ status: 127, stdout: '', stderr: 'not found' });
+    let caught: { hint: string; details: { checks: string[]; remoteExecutable: string } } | undefined;
+    try {
+      discoverRemoteTask('/bin/ssh', tilde, 'demo', runner);
+    } catch (error) {
+      caught = error as typeof caught;
+    }
+    expect(caught?.details.remoteExecutable).toBe('~/bin/chora');
+    expect(caught?.hint).toContain('"~/bin/chora" starts with "~", which is passed quoted and never expanded: set executable to an absolute path.');
+    expect(caught?.details.checks[4]).toContain('starts with "~"');
   });
 
   it.each([
@@ -174,7 +221,7 @@ describe('remote locate transport', () => {
     'demo`printf BT_MARKER`',
     "任务 demo's spaced"
   ])('copied guidance survives a real local shell, fake SSH argv capture and simulated remote shell for selector %s', async (selector) => {
-    const work = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-shell-roundtrip-'));
+    const work = await makeTempDir('chora-shell-roundtrip-');
     const localBin = path.join(work, 'local-bin');
     const trace = path.join(work, 'ssh-argv.json');
     const remoteExeDir = path.join(work, 'Chora', 'bin');
@@ -220,7 +267,7 @@ process.exit(r.status === null ? 1 : r.status);
   });
 
   it('the previous raw-join rendering really executes an injected marker through the two shells', async () => {
-    const work = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-shell-rawjoin-'));
+    const work = await makeTempDir('chora-shell-rawjoin-');
     const localBin = path.join(work, 'local-bin');
     const remoteExeDir = path.join(work, 'Chora', 'bin');
     const remoteExe = path.join(remoteExeDir, 'chora');
@@ -247,7 +294,7 @@ process.exit(0);
 
   it('bounds injected transport output and executes the default command runner against an isolated fake SSH', async () => {
     expect(() => discoverRemoteTask('/bin/ssh', target, 'demo', () => ok('x'.repeat(REMOTE_OUTPUT_LIMIT + 1)))).toThrowError('Remote locate output exceeds the size limit.');
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-fake-ssh-'));
+    const dir = await makeTempDir('chora-fake-ssh-');
     const executable = path.join(dir, 'ssh');
     await fs.writeFile(executable, `#!/usr/bin/env node\nprocess.stdout.write(${JSON.stringify(envelope())});\n`);
     await fs.chmod(executable, 0o755);
@@ -266,14 +313,16 @@ process.exit(0);
   it.each(['stdout', 'stderr', 'combined'] as const)('retains real child ENOBUFS evidence for %s and nonzero exits', (channel) => {
     const chunks = channel === 'combined' ? [[1, 768], [2, 768]] : [[channel === 'stdout' ? 1 : 2, 1048576]];
     const child = `const fs=require('node:fs');for(const [fd,n] of ${JSON.stringify(chunks)})fs.writeSync(fd,Buffer.alloc(n,'x'));process.exit(7)`;
-    const result = run(process.execPath, ['-e', child], { maxBufferBytes: 1024, allowFailure: true, timeoutMs: 5000 });
+    const result = run(process.execPath, ['-e', child], { maxBufferBytes: 1024, allowFailure: true, timeoutMs: externalTimeout(5000) });
     expect(result.status).not.toBe(0);
     expect(result.outputLimitExceeded).toBe(true);
-    expect(() => run(process.execPath, ['-e', child], { maxBufferBytes: 1024, timeoutMs: 5000 })).toThrowError(expect.objectContaining({ details: expect.objectContaining({ outputLimitExceeded: true }) }));
+    expect(() => run(process.execPath, ['-e', child], { maxBufferBytes: 1024, timeoutMs: externalTimeout(5000) })).toThrowError(expect.objectContaining({ details: expect.objectContaining({ outputLimitExceeded: true }) }));
   });
 
   it('checks preserved overflow and combined UTF-8 byte counts before interpreting process exit status', () => {
-    expect(() => assertRemoteOutputLimit({ status: 7, stdout: '', stderr: '', outputLimitExceeded: true }, 'Remote locate')).toThrowError('Remote locate output exceeds the size limit.');
+    expect(() => assertRemoteOutputLimit({ status: 7, stdout: '', stderr: '', outputLimitExceeded: true }, 'Remote locate')).toThrowError(expect.objectContaining({
+      message: 'Remote locate output exceeds the size limit.', hint: expect.stringContaining(`${REMOTE_OUTPUT_LIMIT} bytes`), details: { limitBytes: REMOTE_OUTPUT_LIMIT }
+    }));
     const half = '文'.repeat(Math.floor(REMOTE_OUTPUT_LIMIT / 6) + 1);
     expect(Buffer.byteLength(half)).toBeLessThan(REMOTE_OUTPUT_LIMIT);
     expect(() => assertRemoteOutputLimit({ status: 7, stdout: half, stderr: half }, 'Remote version')).toThrowError('Remote version output exceeds the size limit.');
@@ -286,7 +335,7 @@ process.exit(0);
     { stage: 'version', channel: 'stdout', expectedCalls: 2 },
     { stage: 'version', channel: 'stderr', expectedCalls: 2 }
   ])('classifies real SSH $stage $channel overflow without an inappropriate version fallback', async ({ stage, channel, expectedCalls }) => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-overflow-ssh-'));
+    const dir = await makeTempDir('chora-overflow-ssh-');
     const executable = path.join(dir, 'ssh');
     const trace = path.join(dir, 'calls.jsonl');
     const script = `#!/usr/bin/env node

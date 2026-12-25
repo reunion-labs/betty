@@ -1,8 +1,7 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { rootPaths } from './paths.js';
+import { makeTempDir } from './testing/index.js';
 import {
   assertPoolRepoName,
   parsePoolSize,
@@ -15,7 +14,7 @@ import {
 let root = '';
 
 beforeEach(async () => {
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-pool-config-'));
+  root = await makeTempDir('chora-pool-config-');
 });
 
 afterEach(async () => {
@@ -151,6 +150,15 @@ describe('setPoolRepo', () => {
   ])('rejects %s without writing the file', async (_label, repo, input) => {
     await expect(setPoolRepo(root, repo, input)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
     await expect(fs.stat(rootPaths(root).poolConfig)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('names the complete pool set command that gives a pool its disk cap', async () => {
+    await expect(setPoolRepo(root, 'android', { depth: '2' })).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'A pool with a depth above 0 needs a disk cap.',
+      hint: 'Run `chora pool set android --depth 2 --max-size 80g --json`: --max-size takes <n>[k|m|g|t].',
+      details: { repo: 'android', depth: 2 }
+    });
   });
 
   it('refuses to change a file that does not validate', async () => {

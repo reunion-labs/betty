@@ -275,7 +275,10 @@
     },
     "logDir": {
       "type": "string"
-    }
+    },
+    "startedAt": { "type": "string" },
+    "durationMs": { "type": "integer", "minimum": 0 },
+    "version": { "type": "string" }
   },
   "required": [
     "ok",

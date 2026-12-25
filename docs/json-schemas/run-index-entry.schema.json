@@ -34,6 +34,11 @@
       "type": "string",
       "minLength": 1,
       "description": "Run directory name relative to context/runs/, for example chora-start-1790000000000. It holds command-result.json."
+    },
+    "durationMs": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Optional. Milliseconds the command ran, as in durationMs of command-result.json. Lines written by earlier versions do not have it."
     }
   },
   "additionalProperties": false

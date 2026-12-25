@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
-import os from 'node:os';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { Ajv2020 } from 'ajv/dist/2020.js';
@@ -11,6 +11,8 @@ import { readManifest } from './manifest.js';
 import { scanRepos } from './registry.js';
 import { git } from './shell.js';
 import { doctorTask, startTask } from './task.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDir } from './testing/index.js';
 
 const schemaPath = path.resolve('docs/json-schemas/doctor-result.schema.json');
 const originalPath = process.env.PATH;
@@ -46,7 +48,7 @@ async function installGitProbeProxy(dir: string): Promise<void> {
 set -euo pipefail
 if [ "\${FAIL_GIT_PROBE:-}" = "branch" ] && [ "\${1:-}" = "branch" ] && [ "\${2:-}" = "--show-current" ]; then exit 2; fi
 if [ "\${FAIL_GIT_PROBE:-}" = "status" ] && [ "\${1:-}" = "status" ]; then exit 2; fi
-if [ "\${FAIL_GIT_PROBE:-}" = "bare" ] && [ "\${1:-}" = "rev-parse" ] && [ "\${2:-}" = "--is-bare-repository" ]; then exit 2; fi
+if [ "\${FAIL_GIT_PROBE:-}" = "bare" ] && [ "\${1:-}" = "rev-parse" ] && [[ " $* " == *" --is-bare-repository "* ]]; then exit 2; fi
 exec ${realGit()} "$@"
 `
   );
@@ -100,8 +102,8 @@ function checks(result: Record<string, unknown>): Array<Record<string, unknown>>
 
 describe('doctor classifications and repair', () => {
   it('separates drift and repairable generated state while keeping the task operational', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-doctor-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-doctor-src-'));
+    const root = await makeTempDir('chora-doctor-root-');
+    const sources = await makeTempDir('chora-doctor-src-');
     await initRoot(root);
     const source = await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -173,8 +175,8 @@ describe('doctor classifications and repair', () => {
   });
 
   it('supports explicit CLI dry-run and idempotent execute while rejecting incomplete flag combinations', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-doctor-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-doctor-src-'));
+    const root = await makeTempDir('chora-doctor-root-');
+    const sources = await makeTempDir('chora-doctor-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -236,8 +238,8 @@ describe('doctor classifications and repair', () => {
   });
 
   it('classifies structural Git corruption as non-operational and never offers a repair action', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-doctor-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-doctor-src-'));
+    const root = await makeTempDir('chora-doctor-root-');
+    const sources = await makeTempDir('chora-doctor-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -252,6 +254,7 @@ describe('doctor classifications and repair', () => {
     const gitDir = checks(doctor).find((check) => check.repo === 'repo-a' && check.check === 'git-dir');
     expect(gitDir).toMatchObject({ ok: false, state: 'error' });
     expect(gitDir).not.toHaveProperty('repairAction');
+    expect(gitDir?.hint).toContain('Resume the task with `chora start doctor-corruption --repo repo-a --json`');
 
     const dryRun = await doctorTask(taskRoot, { repair: 'dry-run' });
     expect(dryRun).toMatchObject({
@@ -270,11 +273,16 @@ describe('doctor classifications and repair', () => {
   });
 
   it('keeps unreadable manifests inspectable and reports failed or unverifiable repairs', async () => {
-    const invalidRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-doctor-invalid-'));
+    const invalidRoot = await makeTempDir('chora-doctor-invalid-');
     const invalid = await doctorTask(invalidRoot);
     expect(invalid).toMatchObject({ ok: false, health: 'unhealthy', operational: false, task: null });
     expect(checks(invalid)).toEqual([
-      expect.objectContaining({ check: 'file:context/manifest.yaml', state: 'error', category: 'task-structure' })
+      expect.objectContaining({
+        check: 'file:context/manifest.yaml',
+        state: 'error',
+        category: 'task-structure',
+        hint: 'No repair rewrites the manifest. `actual` says what is wrong: undo the edit that broke `context/manifest.yaml`, or make it valid manifest schema v3 again, then run doctor again.'
+      })
     ]);
     await expectDoctorSchemaValid(invalid);
 
@@ -299,8 +307,8 @@ describe('doctor classifications and repair', () => {
     );
     vi.doUnmock('./manifest.js');
 
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-doctor-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-doctor-src-'));
+    const root = await makeTempDir('chora-doctor-root-');
+    const sources = await makeTempDir('chora-doctor-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -322,7 +330,7 @@ describe('doctor classifications and repair', () => {
       actions: [expect.objectContaining({ check: 'file:AGENTS.md', status: 'failed', error: 'write failed' })]
     });
 
-    const noWrite = vi.spyOn(fs, 'writeFile').mockResolvedValueOnce();
+    const noWrite = vi.spyOn(fs, 'rename').mockResolvedValueOnce();
     const failedVerification = await doctorTask(taskRoot, { repair: 'execute' });
     noWrite.mockRestore();
     expect(failedVerification.repair).toMatchObject({
@@ -339,8 +347,8 @@ describe('doctor classifications and repair', () => {
   });
 
   it('reports default source-branch messages for skipped, switched, pending, and inferred runtime states', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-doctor-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-doctor-src-'));
+    const root = await makeTempDir('chora-doctor-root-');
+    const sources = await makeTempDir('chora-doctor-src-');
     await initRoot(root, { repoBackend: 'dangerously-cursor-source' });
     const source = await makeSourceRepo(sources, 'repo-a');
     await fs.writeFile(path.join(source, 'scratch.txt'), 'dirty\n');
@@ -450,9 +458,9 @@ describe('doctor classifications and repair', () => {
   });
 
   it('classifies unreadable branch, status, and bare probes without hiding the specific failed check', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-doctor-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-doctor-src-'));
-    const bin = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-doctor-bin-'));
+    const root = await makeTempDir('chora-doctor-root-');
+    const sources = await makeTempDir('chora-doctor-src-');
+    const bin = await makeTempDir('chora-doctor-bin-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -470,14 +478,84 @@ describe('doctor classifications and repair', () => {
     process.env.FAIL_GIT_PROBE = 'status';
     const statusFailure = await doctorTask(taskRoot);
     expect(checks(statusFailure)).toContainEqual(
-      expect.objectContaining({ check: 'dirty', state: 'error', category: 'git-structure' })
+      expect.objectContaining({
+        check: 'dirty', state: 'error', category: 'git-structure', hint: '`git status` failed in this checkout; run it there to see why.'
+      })
     );
 
+    delete process.env.FAIL_GIT_PROBE;
+    const healthy = await doctorTask(taskRoot);
     process.env.FAIL_GIT_PROBE = 'bare';
     const bareFailure = await doctorTask(taskRoot);
     expect(checks(bareFailure)).toContainEqual(
-      expect.objectContaining({ check: 'worktree-not-bare', actual: null, state: 'error', category: 'git-structure' })
+      expect.objectContaining({
+        check: 'worktree-not-bare', actual: null, state: 'error', category: 'git-structure',
+        hint: expect.stringMatching(/^The checkout has become a bare repository\. Resume the task with `chora start doctor-git-probes --repo repo-a --json`/)
+      })
     );
-  }, 60_000);
+    // The failing query fails doctor's batched rev-parse too; the separate calls it falls back to give every other check the same result.
+    expect(checks(bareFailure).filter((check) => check.check !== 'worktree-not-bare')).toEqual(
+      checks(healthy).filter((check) => check.check !== 'worktree-not-bare')
+    );
+  }, externalTimeout(60_000));
 
+});
+
+// The doctor report is described in doctor-result.schema.json and again inside the schema of each result that embeds
+// one. Nothing but this test keeps the copies equal in the part they share, so a field added to the report (the `hint`
+// of a check) cannot reach one copy only.
+describe('the doctor report embedded in the result schemas', () => {
+  const schemaDirectory = path.dirname(schemaPath);
+  const read = (name: string): any => JSON.parse(readFileSync(path.join(schemaDirectory, `${name}-result.schema.json`), 'utf8'));
+  const doctorSchema = read('doctor');
+  const embedding = ['start', 'add-repo', 'remove-repo', 'restore-repo'];
+  const embedded = (name: string): any => read(name).properties.data.oneOf[0].properties.doctor;
+
+  /** The JSON pointers at which two schema values differ; a value or a key one side lacks counts as one difference. */
+  function differences(left: unknown, right: unknown, pointer = ''): string[] {
+    const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+    if (isObject(left) && isObject(right)) {
+      return [...new Set([...Object.keys(left), ...Object.keys(right)])].sort().flatMap((key) => differences(left[key], right[key], `${pointer}/${key}`));
+    }
+    return JSON.stringify(left) === JSON.stringify(right) ? [] : [pointer];
+  }
+
+  // The doctor schema takes its check by reference; the embedded copies spell it out.
+  const reference = doctorSchema.$defs.assessment.properties.checks.items.$ref;
+  const doctorReport = { ...doctorSchema.$defs.assessment, properties: { ...doctorSchema.$defs.assessment.properties, checks: { type: 'array', items: doctorSchema.$defs.check } } };
+
+  it('reports every difference it finds, so that a copy that drifts fails', () => {
+    expect(reference).toBe('#/$defs/check');
+    expect(differences(doctorReport, structuredClone(doctorReport))).toEqual([]);
+    const drifted = structuredClone(doctorReport);
+    delete drifted.properties.checks.items.properties.hint;
+    drifted.properties.summary.properties.pass.minimum = 1;
+    expect(differences(doctorReport, drifted)).toEqual(['/properties/checks/items/properties/hint', '/properties/summary/properties/pass/minimum']);
+  });
+
+  it('keeps each embedded copy equal to the doctor schema, apart from the differences it names', () => {
+    // Each of these is intended; any other difference is drift. A copy that differs where it is not listed fails, and so
+    // does a listed difference that no longer exists.
+    const intended: Record<string, string[]> = {
+      // Only `start` closes the embedded report, which carries exactly the six fields of the assessment; the doctor
+      // schema leaves it open for `before`, `after`, `repair` and `brief`. All four say in a description what --brief
+      // changes, where the doctor schema says it for the whole result. A brief report has no task block, so the embedded
+      // copies do not require it. The doctor run of these four commands always reads a manifest, so their task is an
+      // object and never null, and `start` spells out its fields.
+      start: ['/additionalProperties', '/description', '/properties/task', '/required'],
+      'add-repo': ['/description', '/properties/task', '/required'],
+      'remove-repo': ['/description', '/properties/task', '/required'],
+      'restore-repo': ['/description', '/properties/task', '/required']
+    };
+    expect(Object.keys(intended)).toEqual(embedding);
+    for (const name of embedding) {
+      const copy = embedded(name);
+      // The task block is one difference, however it is spelled out.
+      const found = [...new Set(differences(doctorReport, copy).map((pointer) => (pointer.startsWith('/properties/task/') ? '/properties/task' : pointer)))];
+      expect(found, name).toEqual(intended[name]);
+      expect(copy.required, name).toEqual(doctorReport.required.filter((field: string) => field !== 'task'));
+      expect(copy.properties.task.type, name).toBe('object');
+      expect(doctorReport.properties.task.type).toEqual(['object', 'null']);
+    }
+  });
 });

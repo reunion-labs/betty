@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "ChoraCommandResult",
-  "description": "Envelope written to stdout (ok=true) or stderr (ok=false). Also persisted to context/runs/chora-<command>-<timestamp>/command-result.json, with a line in context/runs/index.jsonl (run-index-entry.schema.json), for task-scoped commands that change the task; read-only commands, Hook commands and successful dry runs persist nothing unless --log-dir is given. DEPS_REMOVED is an explicit migration error (exit 1).",
+  "description": "Envelope written to stdout (ok=true) or stderr (ok=false). Also persisted to context/runs/chora-<command>-<timestamp>/command-result.json, with a line in context/runs/index.jsonl (run-index-entry.schema.json), for task-scoped commands that change the task; read-only commands, Hook commands and successful dry runs persist nothing unless --log-dir is given. DEPS_REMOVED is an explicit migration error (exit 1). Under the global --brief, the printed data or error.details that carry a doctor report are shortened and say brief: true (docs/cli-contract.md#brief-results); the persisted copy is always the full result.",
   "type": "object",
   "required": [
     "ok",
@@ -15,7 +15,7 @@
       "type": "string"
     },
     "data": {
-      "description": "Command payload. Most commands return an object; ls, cache inspect, cache gc, and other list-style commands return an array. Consumers should not assume a single shape.",
+      "description": "Command payload. Most commands return an object (`cache gc` and `gc`, for example: see cache-gc-result.schema.json and gc-result.schema.json); ls, cache inspect, and other list-style commands return an array. Consumers should not assume a single shape.",
       "oneOf": [
         {
           "type": "object"
@@ -35,6 +35,20 @@
     "logDir": {
       "description": "Absolute path of the command log directory. Present only in command-result.json on-disk copies.",
       "type": "string"
+    },
+    "startedAt": {
+      "description": "ISO 8601 timestamp taken when the command started, before its work ran. Present only in command-result.json on-disk copies, never in the stdout/stderr envelope; absent from the copy of a usage error, where nothing ran.",
+      "type": "string"
+    },
+    "durationMs": {
+      "description": "Milliseconds from startedAt to loggedAt, a whole number, never negative. Present only where startedAt is.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "version": {
+      "description": "The version of the CLI distribution that ran the command. Present only in command-result.json on-disk copies, usage errors included.",
+      "type": "string",
+      "minLength": 1
     },
     "error": {
       "type": "object",
@@ -67,6 +81,7 @@
           "type": "string"
         },
         "details": {
+          "description": "Context of the failure. Under --brief, details that carry a doctor report (a failing doctor, or a lifecycle command whose doctor gate failed) begin with brief: true, and each doctor report in them keeps only the checks that did not pass, as in the success result.",
           "type": "object"
         }
       }

@@ -1,7 +1,6 @@
 // A task or business entry whose checkout type has no loaded provider: it still
 // parses, status/ls/end work, and everything that needs the provider refuses.
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +22,7 @@ import { scanRepos } from './registry.js';
 import { git } from './shell.js';
 import { addReposToTask, doctorTask, startTask, statusTask } from './task.js';
 import { taskSurfaceContents } from './templates.js';
+import { makeTempDir } from './testing/index.js';
 
 const schemas = path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), 'docs', 'json-schemas');
 const temporaries: string[] = [];
@@ -30,7 +30,7 @@ let root: string;
 let taskRoot: string;
 
 async function temp(): Promise<string> {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'missing-provider-'));
+  const directory = await makeTempDir('missing-provider-');
   temporaries.push(directory);
   return directory;
 }
@@ -117,7 +117,10 @@ describe('without a provider for the checkout type', () => {
     const result = await doctorTask(taskRoot);
     const checks = result.checks as Array<Record<string, unknown>>;
     expect(checks.filter((check) => check.check === 'checkout-provider')).toEqual([
-      { repo: 'repo-a', check: 'checkout-provider', checkoutType: 'sparo', actual: 'not-loaded', ok: false, state: 'error', category: 'plugins' }
+      {
+        repo: 'repo-a', check: 'checkout-provider', checkoutType: 'sparo', actual: 'not-loaded', ok: false, state: 'error', category: 'plugins',
+        hint: expect.stringContaining('No loaded plugin provides the checkout type `sparo`, so its checks cannot run.')
+      }
     ]);
     expect(checks.some((check) => String(check.check).startsWith('sparo-'))).toBe(false);
     expect(result).toMatchObject({ ok: false, health: 'unhealthy', operational: false });

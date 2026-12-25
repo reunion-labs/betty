@@ -1,5 +1,4 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { Option } from 'commander';
@@ -19,11 +18,12 @@ import { git } from './shell.js';
 import { readManifest } from './manifest.js';
 import { startTask, statusTask } from './task.js';
 import { fakeCheckoutProvider, fakePlugin, fakeTerminalLauncher } from './testing/fakes.js';
+import { makeTempDir } from './testing/index.js';
 
 const temporaries: string[] = [];
 
 async function temp(): Promise<string> {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'plugin-hardening-'));
+  const directory = await makeTempDir('plugin-hardening-');
   temporaries.push(directory);
   return directory;
 }
@@ -555,7 +555,8 @@ describe('help stays reachable while a plugin failed', () => {
 
   it('still refuses a command whose --help comes after `--`, and any other command', async () => {
     const root = await brokenRoot();
-    for (const args of [['ls', '--', '--help'], ['ls', '--', '-h'], ['ls']]) {
+    // `status` takes the `--help` after `--` as its task operand (`ls` takes no operand, so there it is a usage error).
+    for (const args of [['status', '--', '--help'], ['status', '--', '-h'], ['ls']]) {
       const result = await runCli(['--root', root, '--json', ...args]);
       expect(result.exitCode).toBe(3);
       expect(JSON.parse(result.stderr).error.code).toBe('CONFIG_ERROR');
@@ -598,7 +599,8 @@ describe('help stays reachable while a plugin failed', () => {
     const root = await brokenRoot();
     vi.spyOn(process, 'exit').mockImplementation(((code?: number) => { throw new Error(`exit ${code}`); }) as never);
     vi.spyOn(process.stderr, 'write').mockImplementation((() => true) as never);
-    await expect(runCliEntrypoint(['node', 'chora', '--no-auto-update', '--root', root, '--bogus'])).rejects.toThrow('exit 1');
+    // A group without a subcommand: Commander prints its help and ends the process with 1.
+    await expect(runCliEntrypoint(['node', 'chora', '--no-auto-update', '--root', root, 'hooks'])).rejects.toThrow('exit 1');
   });
 });
 

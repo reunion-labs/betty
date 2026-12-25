@@ -1,9 +1,11 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { cliName } from './distribution.js';
 import { blockingError, validationError } from './errors.js';
-import { ensureDir, readJson, writeJson } from './fsutil.js';
-import { assertDurableHookStore, hookStore, listHookRuns, newHookId } from './hooks-store.js';
+import { ensureDir, writeJson } from './fsutil.js';
+import { readHookOperation } from './hooks-operation-store.js';
+import { assertDurableHookStore, ensureHookStore, hookStore, listHookRuns, newHookId } from './hooks-store.js';
 import { processAlive } from './hooks-process.js';
 
 interface HookLockOwner { id: string; taskId: string; runId: string | null; pid: number; createdAt: string }
@@ -11,44 +13,114 @@ function lockPath(root: string, taskId: string, runId: string | null): string {
   return path.join(hookStore(root), 'workspace-locks', `${crypto.createHash('sha256').update(JSON.stringify([taskId, runId])).digest('hex')}.json`);
 }
 
-async function noUnfinishedRuns(root: string, taskId: string): Promise<boolean> {
-  return (await listHookRuns(root, taskId)).every((run) =>
-    ['succeeded', 'failed', 'timed-out', 'disabled', 'abandoned', 'handed-off'].includes(run.status));
+// The IDs of the task's Hook runs that are not finished, in any cwd.
+async function unfinishedRuns(root: string, taskId: string): Promise<string[]> {
+  const ids: string[] = [];
+  for (const run of await listHookRuns(root, taskId)) {
+    if (['succeeded', 'failed', 'timed-out', 'disabled', 'abandoned', 'handed-off'].includes(run.status)) continue;
+    // Only its own operation dispatches a prepared run, and retry refuses one, so a
+    // prepared run of an ended operation can never start. One without an operation
+    // (a retry attempt), or whose operation record is missing or not finished, still counts.
+    if (run.status === 'prepared' && run.operationId && await operationEnded(root, run.operationId)) continue;
+    ids.push(run.id);
+  }
+  return ids;
 }
 
-// Operation ownership can be recovered after a dead owner. End additionally
-// opts into workspace recovery, but only with no unfinished runs of any cwd.
-async function reapHookLock(root: string, target: string, taskId: string, staged: string, teardown: boolean): Promise<boolean> {
-  const previous = await readJson<HookLockOwner | null>(target, null);
+// A record that cannot be read (missing, malformed or unreadable) is not an ended
+// operation: its run keeps the recovery declined with the ordinary lock error.
+async function operationEnded(root: string, id: string): Promise<boolean> {
+  try { return ['succeeded', 'failed', 'abandoned'].includes((await readHookOperation(root, id)).status); }
+  catch { return false; }
+}
+
+// A lock file or recovery claim; undefined when it was removed since it was listed or linked.
+async function readOwner(file: string): Promise<HookLockOwner | null | undefined> {
+  try { return JSON.parse(await fs.readFile(file, 'utf8')) as HookLockOwner | null; }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw error; }
+}
+
+// Automatic recovery and hooks unlock serialize on this claim for one exact owner, so
+// neither removes a lock the other has replaced. It holds the claimant's owner record.
+function recoveryClaim(target: string, ownerId: string): string {
+  return target + '.reap-' + crypto.createHash('sha256').update(ownerId).digest('hex');
+}
+async function linkClaim(staged: string, claim: string): Promise<boolean> {
+  try { await fs.link(staged, claim); return true; }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false; throw error; }
+}
+// Whether the claim still holds this claimant's record: hooks unlock may have taken it over.
+async function holdsClaim(claim: string, claimantId: string): Promise<boolean> {
+  return (await readOwner(claim))?.id === claimantId;
+}
+
+// A recovery takes milliseconds. A claim whose process has exited, or that is older
+// than this (its PID may have been reused since), was left by an interrupted one.
+const STALE_RECOVERY_CLAIM_MS = 5 * 60 * 1000;
+
+// hooks unlock takes over a stale claim by moving it aside under a name of its own:
+// of two commands taking over one claim, only the one whose rename moved it goes
+// on, and a claim another command took in between is put back.
+async function takeOverStaleClaim(staged: string, claim: string, claimantId: string): Promise<boolean> {
+  const holder = await readOwner(claim);
+  if (holder && processAlive(holder.pid) && Date.now() - Date.parse(holder.createdAt) < STALE_RECOVERY_CLAIM_MS) return false;
+  const aside = `${claim}.stale-${claimantId}`;
+  try { await fs.rename(claim, aside); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; return linkClaim(staged, claim); }
+  const moved = await readOwner(aside);
+  if (moved?.id !== holder?.id) await linkClaim(aside, claim);
+  await fs.unlink(aside);
+  return moved?.id === holder?.id && linkClaim(staged, claim);
+}
+
+// Operation ownership can be recovered after a dead owner. End, remove-repo and
+// restore-repo additionally opt into workspace recovery, but only with no
+// unfinished runs of any cwd. Returns true once the dead owner's lock is removed;
+// a teardown recovery declined for unfinished runs returns that owner's ID and
+// their IDs, and any other refusal false.
+async function reapHookLock(root: string, target: string, taskId: string, claimant: { id: string; staged: string }, teardown: boolean): Promise<boolean | { ownerId: string; runIds: string[] }> {
+  const previous = await readOwner(target);
   if (!previous || previous.taskId !== taskId || previous.runId !== null ||
       !Number.isInteger(previous.pid) || previous.pid <= 0 || processAlive(previous.pid)) return false;
-  if (teardown && !await noUnfinishedRuns(root, taskId)) return false;
-  // Serialize recovery for this exact owner. A crashed reaper leaves this claim
-  // for explicit maintenance; it must never let a delayed reaper remove a new lock.
-  const recovery = target + '.reap-' + crypto.createHash('sha256').update(previous.id).digest('hex');
-  try { await fs.link(staged, recovery); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false; throw error; }
+  const unfinished = teardown ? await unfinishedRuns(root, taskId) : [];
+  if (unfinished.length) return { ownerId: previous.id, runIds: unfinished };
+  // A crashed reaper leaves this claim for hooks unlock; it must never let a
+  // delayed reaper remove a new lock.
+  const recovery = recoveryClaim(target, previous.id);
+  if (!await linkClaim(claimant.staged, recovery)) return false;
   try {
-    const current = await readJson<HookLockOwner | null>(target, null);
+    const current = await readOwner(target);
     if (!current || current.id !== previous.id || processAlive(current.pid)) return false;
-    if (teardown && !await noUnfinishedRuns(root, taskId)) return false;
+    const rechecked = teardown ? await unfinishedRuns(root, taskId) : [];
+    if (rechecked.length) return { ownerId: previous.id, runIds: rechecked };
+    // hooks unlock takes over a claim older than five minutes, also from a reaper
+    // suspended that long, and may then remove this lock and let a new owner take
+    // it: check the claim before saving evidence and again before removing the lock.
+    if (!await holdsClaim(recovery, claimant.id)) return false;
     await writeJson(path.join(hookStore(root), 'lock-resolutions', previous.id + '.json'), {
       dryRun: false, taskId, lockId: previous.id, owner: previous,
       note: teardown
         ? 'Automatically recovered teardown workspace lock after its owner process exited and no unfinished Hook runs remained.'
         : 'Automatically recovered operation ownership lock after its owner process exited.', removed: true
     });
+    if (!await holdsClaim(recovery, claimant.id)) return false;
     await fs.unlink(target);
     return true;
-  } finally { await fs.unlink(recovery); }
+  } finally {
+    // Unlock can also take the claim over and remove it between this check and the
+    // removal, so a claim that is gone by then is not an error.
+    if (await holdsClaim(recovery, claimant.id)) await fs.rm(recovery, { force: true });
+  }
 }
 
 // Queue publication and the entire teardown share this exclusive lock. Once a
 // repo-cwd run is queued, its durable record protects the workspace until its
 // outcome is terminal. Ordinary workspace and run acquisitions stay manual;
-// only end opts into dead-owner recovery after checking every task run.
+// only end, remove-repo and restore-repo opt into dead-owner recovery after
+// checking every task run.
 export async function acquireHookWorkspaceLock(root: string, taskId: string, taskRoot: string, runId: string | null = null, options: { recoverTeardown?: boolean } = {}): Promise<() => Promise<void>> {
   await assertDurableHookStore(root, taskRoot);
+  await ensureHookStore(root);
   const target = lockPath(root, taskId, runId);
   const owner: HookLockOwner = { id: newHookId(), taskId, runId, pid: process.pid, createdAt: new Date().toISOString() };
   const staged = path.join(hookStore(root), 'lock-claims', `${owner.id}.json`);
@@ -60,15 +132,25 @@ export async function acquireHookWorkspaceLock(root: string, taskId: string, tas
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
       const operationLock = taskId.startsWith('operation:');
       const recovered = runId === null && (operationLock || options.recoverTeardown === true) &&
-        await reapHookLock(root, target, taskId, staged, !operationLock);
-      if (recovered) {
+        await reapHookLock(root, target, taskId, { id: owner.id, staged }, !operationLock);
+      if (recovered === true) {
         try { await fs.link(staged, target); }
         catch (claimError) { if ((claimError as NodeJS.ErrnoException).code !== 'EEXIST') throw claimError;
           throw blockingError('Another process acquired the recovered Hook lock.', undefined, { taskId }); }
       } else {
+        // The holder may release between the failed link and this read.
+        const holder = await readOwner(target);
+        if (holder === undefined) throw blockingError('Workspace Hook lock was released while this command checked it.', 'Run the command again.', { owner: null, taskId });
+        // A dead owner's teardown lock that unfinished runs kept: name them, so the caller can finish or resolve them.
+        // A lock another process took since then is reported as an ordinary lock with its own owner.
+        if (typeof recovered === 'object' && holder?.id === recovered.ownerId) {
+          throw blockingError('Workspace Hook execution or teardown is locked.',
+            `Its owner exited, but automatic recovery waits for the unfinished Hook runs in details.recovery.runIds: inspect ${recovered.runIds.map((id) => `\`${cliName()} hooks status ${id} --json\``).join(', ')}, wait for each run or resolve it, then run this command again. Or inspect the workspace and run \`${cliName()} hooks unlock --task-id ${taskId} --lock-id ${recovered.ownerId} --note <text> --execute --json\` with this exact lock ID.`,
+            { owner: holder, taskId, recovery: { declined: true, runIds: recovered.runIds } });
+        }
         throw blockingError('Workspace Hook execution or teardown is locked.',
-          'Wait for the owner. After a crash, inspect the workspace and use hooks unlock with this exact lock ID.',
-          { owner: await readJson<HookLockOwner>(target, owner), taskId });
+          `Wait for the owner (\`${cliName()} hooks locks --json\` lists it). After a crash, inspect the workspace, then run \`${cliName()} hooks unlock --task-id <id> --lock-id <id> --note <text> --execute --json\` with the task ID and lock ID that hooks locks reports for this lock.`,
+          { owner: holder, taskId });
       }
     }
   } finally { await fs.unlink(staged); }
@@ -84,9 +166,26 @@ export async function unlockHookWorkspace(root: string, taskId: string, lockId: 
   const result = { dryRun: !execute, taskId, lockId, owner, note, removed: execute };
   if (execute) {
     // Recovery is explicit maintenance: callers must serialize unlock commands.
-    // Save its evidence before removing the lock; never kill or replay a process.
-    await writeJson(path.join(hookStore(root), 'lock-resolutions', `${lockId}.json`), result);
-    await fs.unlink(target);
+    // It takes the claim of automatic recovery and reads the lock again under it,
+    // so a lock replaced since the query is kept. Save its evidence before
+    // removing the lock; never kill or replay a process.
+    const claimant: HookLockOwner = { id: newHookId(), taskId, runId: owner.runId, pid: process.pid, createdAt: new Date().toISOString() };
+    const staged = path.join(hookStore(root), 'lock-claims', `${claimant.id}.json`);
+    const claim = recoveryClaim(target, owner.id);
+    await writeJson(staged, claimant);
+    try {
+      if (!await linkClaim(staged, claim) && !await takeOverStaleClaim(staged, claim, claimant.id)) {
+        throw blockingError('Another recovery of this Hook lock is in progress.',
+          `Wait for it to finish, then run \`${cliName()} hooks locks --json\` again. A claim whose process exited, or that is older than five minutes, is taken over.`,
+          { owner, taskId, claim });
+      }
+      try {
+        const current = await readOwner(target);
+        if (current?.id !== lockId) throw blockingError('Workspace Hook lock does not match the inspected lock ID.', undefined, { owner: current ?? null, taskId });
+        await writeJson(path.join(hookStore(root), 'lock-resolutions', `${lockId}.json`), result);
+        await fs.unlink(target);
+      } finally { await fs.unlink(claim); }
+    } finally { await fs.unlink(staged); }
   }
   return result;
 }
@@ -98,7 +197,7 @@ export async function listHookLocks(root: string): Promise<HookLockOwner[]> {
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error; }
   const owners: HookLockOwner[] = [];
   for (const file of files.filter((item) => item.endsWith('.json')).sort()) {
-    const owner = await readJson<HookLockOwner | null>(path.join(directory, file), null);
+    const owner = await readOwner(path.join(directory, file));
     if (owner) owners.push(owner);
   }
   return owners;

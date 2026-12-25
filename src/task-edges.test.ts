@@ -1,5 +1,4 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { initRoot } from './init.js';
@@ -7,9 +6,11 @@ import { readManifest, writeManifest } from './manifest.js';
 import { rootPaths } from './paths.js';
 import { scanRepos, writeRegistry } from './registry.js';
 import { git } from './shell.js';
-import { endTask, listTasks, startTask } from './task.js';
+import { addReposToTask, endTask, listTasks, startTask } from './task.js';
 import { workspaceFileName } from './templates.js';
 import type { Manifest } from './types.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDir } from './testing/index.js';
 
 async function makeSourceRepo(parent: string, name: string): Promise<string> {
   const repo = path.join(parent, name);
@@ -50,13 +51,13 @@ afterEach(() => {
 
 describe('task lifecycle edge branches', () => {
   it('covers missing task dirs, list skips, and worktree resume compatibility', async () => {
-    const rootWithoutTasks = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-no-tasks-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-edge-src-'));
+    const rootWithoutTasks = await makeTempDir('chora-no-tasks-');
+    const sources = await makeTempDir('chora-edge-src-');
     const source = await makeSourceRepo(sources, 'repo-a');
     await writeRegistry(rootWithoutTasks, { repos: { 'repo-a': { local_path: source, source_preference: 'local-first', read_only: false } } });
     await expect(startTask(rootWithoutTasks, 'first-task', ['repo-a'], {})).resolves.toMatchObject({ resumed: false });
 
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-edge-root-'));
+    const root = await makeTempDir('chora-edge-root-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-b');
     await scanRepos(root, sources, true);
@@ -76,8 +77,8 @@ describe('task lifecycle edge branches', () => {
   });
 
   it('repairs unhealthy worktrees and recognizes every supported Git mid-state marker', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-health-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-health-src-'));
+    const root = await makeTempDir('chora-health-root-');
+    const sources = await makeTempDir('chora-health-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -124,11 +125,11 @@ describe('task lifecycle edge branches', () => {
       const quarantine = await fs.readdir(path.join(taskRoot, 'quarantine'));
       expect(quarantine.length).toBeGreaterThan(0);
     }
-  }, 90000);
+  }, externalTimeout(90000));
 
   it('classifies tracked, archived, deleted, ignored, and default untracked paths during end planning', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-end-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-end-src-'));
+    const root = await makeTempDir('chora-end-root-');
+    const sources = await makeTempDir('chora-end-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -180,23 +181,31 @@ describe('task lifecycle edge branches', () => {
   });
 
   it('rejects resume drift, archives task tool-surface files, and removes the task root via terminating rename', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-resume-checks-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-resume-src-'));
+    const root = await makeTempDir('chora-resume-checks-');
+    const sources = await makeTempDir('chora-resume-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
 
     const taskRoot = await startFixture(root, 'resume-checks');
     const manifest = await readManifest(taskRoot);
+    const createdBranch = manifest.repos['repo-a'].task_branch;
+    expect(createdBranch).toBe(`task/resume-checks/${manifest.task.id}`);
     manifest.repos['repo-a'].task_branch = 'task/something-else/repo-a/00000000';
     await writeManifest(taskRoot, manifest);
     await expect(startTask(root, 'resume-checks', ['repo-a'], {})).rejects.toMatchObject({
       code: 'VALIDATION_ERROR',
-      message: expect.stringContaining('Existing task branch does not match')
+      message: 'Existing task branch does not match the expected naming.',
+      details: {
+        repo: 'repo-a',
+        expectedBranch: createdBranch,
+        legacyBranch: `task/resume-checks/repo-a/${manifest.task.id}`,
+        actualBranch: 'task/something-else/repo-a/00000000'
+      }
     });
 
     const fixed = await readManifest(taskRoot);
-    fixed.repos['repo-a'].task_branch = `task/resume-checks/repo-a/${fixed.task.id}`;
+    fixed.repos['repo-a'].task_branch = createdBranch;
     fixed.repos['repo-a'].source.canonical = '/totally/different/path';
     fixed.repos['repo-a'].source.value = '/totally/different/path';
     fixed.repos['repo-a'].source.local_path = '/totally/different/path';
@@ -236,7 +245,7 @@ describe('task lifecycle edge branches', () => {
 describe('task lifecycle mocked rare branches', () => {
   it('keeps private source-branch status parsing total beyond the strict manifest boundary', async () => {
     vi.resetModules();
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-private-source-status-'));
+    const sources = await makeTempDir('chora-private-source-status-');
     const source = await makeSourceRepo(sources, 'repo-a');
     const baseRepo = {
       source: localSource(source),
@@ -311,8 +320,8 @@ describe('task lifecycle mocked rare branches', () => {
   });
 
   it('rechecks unreadable and mismatched origins when mirror refresh has no config side effect', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-origin-health-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-origin-health-src-'));
+    const root = await makeTempDir('chora-origin-health-root-');
+    const sources = await makeTempDir('chora-origin-health-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -384,7 +393,7 @@ describe('task lifecycle mocked rare branches', () => {
       })
     }));
     const { startTask: mockedStartTask } = await import('./task.js');
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-mocked-origin-'));
+    const root = await makeTempDir('chora-mocked-origin-');
 
     await expect(mockedStartTask(root, 'origin-mismatch', ['repo-a'], {})).rejects.toMatchObject({
       code: 'CONFIG_ERROR',
@@ -438,7 +447,7 @@ describe('task lifecycle mocked rare branches', () => {
     }));
     const { startTask: mockedStartTask } = await import('./task.js');
     const { readManifest: mockedReadManifest } = await import('./manifest.js');
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-mocked-worktree-fallback-'));
+    const root = await makeTempDir('chora-mocked-worktree-fallback-');
     await expect(mockedStartTask(root, 'worktree-main-fallback', ['repo-a'], {})).rejects.toMatchObject({
       code: 'VALIDATION_ERROR'
     });
@@ -449,6 +458,55 @@ describe('task lifecycle mocked rare branches', () => {
     expect(manifest.repos['repo-a'].base_ref).toBe('master');
     expect(manifest.repos['repo-a'].runtime.materialization).toEqual({ type: 'worktree' });
     expect(manifest.repos['repo-a'].base_ref_resolved_sha).toBe('masterheadsha');
+  });
+
+  it('accepts the same explicit --base-ref main on resume and add-repo after provisioning fell back to master', async () => {
+    const root = await makeTempDir('chora-edge-root-');
+    const sources = await makeTempDir('chora-edge-src-');
+    const source = path.join(sources, 'repo-a');
+    await fs.mkdir(source, { recursive: true });
+    await fs.writeFile(path.join(source, 'README.md'), '# repo-a\n');
+    git(['init', '-b', 'master'], source);
+    git(['add', '.'], source);
+    git(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.local', 'commit', '-q', '-m', 'init'], source);
+    await initRoot(root);
+    await writeRegistry(root, { repos: { 'repo-a': { local_path: source, source_preference: 'local-first', read_only: false } } });
+    const seed = { baseRefs: { 'repo-a': 'main' } }, options = { deps: 'off' as const, refreshLocal: false };
+    const taskRoot = (await startTask(root, 'master-only', ['repo-a'], seed, options)).taskRoot as string;
+    expect((await readManifest(taskRoot)).repos['repo-a'].base_ref).toBe('master');
+
+    await expect(startTask(root, 'master-only', ['repo-a'], seed, options)).resolves.toMatchObject({ resumed: true });
+    await expect(addReposToTask(root, taskRoot, ['repo-a'], seed, options)).resolves.toMatchObject({ addedRepos: [], alreadyPresentRepos: ['repo-a'] });
+    await expect(startTask(root, 'master-only', ['repo-a'], { baseRefs: { 'repo-a': 'release' } }, options)).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR', message: 'Existing task uses different base refs.'
+    });
+    await expect(addReposToTask(root, taskRoot, ['repo-a'], { baseRefs: { 'repo-a': 'release' } }, options)).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR', message: 'Task already has repo with different base ref.'
+    });
+  });
+
+  // The check cannot tell whether a fallback happened, so with both branches present an explicit main and master still
+  // match each other on resume and add-repo, and the recorded branch is kept (cli-contract.md, manifest-schema.md).
+  it('treats an explicit main and master as the same request for a worktree repo even when no fallback happened, and keeps the recorded branch', async () => {
+    const root = await makeTempDir('chora-edge-root-');
+    const sources = await makeTempDir('chora-edge-src-');
+    const source = path.join(sources, 'repo-a');
+    await fs.mkdir(source, { recursive: true });
+    await fs.writeFile(path.join(source, 'README.md'), '# repo-a\n');
+    git(['init', '-b', 'master'], source);
+    git(['add', '.'], source);
+    git(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.local', 'commit', '-q', '-m', 'init'], source);
+    git(['branch', 'main'], source);
+    await initRoot(root);
+    await writeRegistry(root, { repos: { 'repo-a': { local_path: source, source_preference: 'local-first', read_only: false } } });
+    const options = { deps: 'off' as const, refreshLocal: false };
+    const taskRoot = (await startTask(root, 'both-branches', ['repo-a'], { baseRefs: { 'repo-a': 'master' } }, options)).taskRoot as string;
+    expect((await readManifest(taskRoot)).repos['repo-a'].base_ref).toBe('master');
+
+    const main = { baseRefs: { 'repo-a': 'main' } };
+    await expect(startTask(root, 'both-branches', ['repo-a'], main, options)).resolves.toMatchObject({ resumed: true });
+    await expect(addReposToTask(root, taskRoot, ['repo-a'], main, options)).resolves.toMatchObject({ addedRepos: [], alreadyPresentRepos: ['repo-a'] });
+    expect((await readManifest(taskRoot)).repos['repo-a'].base_ref).toBe('master');
   });
 
   it('raises when worktree provisioning cannot fetch main or master', async () => {
@@ -472,25 +530,28 @@ describe('task lifecycle mocked rare branches', () => {
         workspaceFileName: vi.fn((manifest: { task: { slug: string } }) => `${manifest.task.slug}.code-workspace`)
       };
     });
+    // Both fetches fail with allowFailure, and fetchBaseRef throws the failure of the first one through the real
+    // commandFailure: it no longer runs a third fetch without allowFailure to get an error.
     vi.doMock('./shell.js', async () => {
-      const { gitError } = await import('./errors.js');
+      const actual = await vi.importActual<typeof import('./shell.js')>('./shell.js');
       return {
+        ...actual,
         git: vi.fn((args: string[], _cwd?: string, allowFailure = false) => {
           if (args[0] === '--git-dir' && args[2] === 'fetch') {
-            if (allowFailure) {
-              return { stdout: '', stderr: 'no such ref', status: 1 };
-            }
-            throw gitError('git fetch failed for both main and master', undefined, { args });
+            expect(allowFailure).toBe(true);
+            return { stdout: '', stderr: `fatal: couldn't find remote ref ${args[4].split(':')[0].slice(1)}`, status: 128 };
           }
           return { stdout: '', stderr: '', status: 0 };
         })
       };
     });
     const { startTask: mockedStartTask } = await import('./task.js');
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-mocked-worktree-fallback-fail-'));
+    const root = await makeTempDir('chora-mocked-worktree-fallback-fail-');
 
     await expect(mockedStartTask(root, 'worktree-fallback-fail', ['repo-a'], {})).rejects.toMatchObject({
-      code: 'GIT_CACHE_ERROR'
+      code: 'GIT_CACHE_ERROR',
+      message: expect.stringContaining('+main:'),
+      details: { alternate: { baseRef: 'master', status: 128 } }
     });
   });
 
@@ -531,7 +592,7 @@ describe('task lifecycle mocked rare branches', () => {
       })
     }));
     const { startTask: mockedStartTask } = await import('./task.js');
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-mocked-doctor-'));
+    const root = await makeTempDir('chora-mocked-doctor-');
 
     await expect(mockedStartTask(root, 'bad-doctor', ['repo-a'], {})).rejects.toMatchObject({
       code: 'VALIDATION_ERROR'
@@ -583,7 +644,7 @@ describe('task lifecycle mocked rare branches', () => {
       })
     }));
     const { doctorTask: mockedDoctorTask } = await import('./task.js');
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-doctor-worktree-hooks-'));
+    const root = await makeTempDir('chora-doctor-worktree-hooks-');
     const taskRoot = path.join(rootPaths(root).tasks, 'task-hooks-missing');
     repoPath = path.join(taskRoot, 'repos', 'repo-a');
     const manifest: Manifest = {
@@ -645,12 +706,23 @@ describe('task lifecycle mocked rare branches', () => {
       if (args[0] === 'rev-parse' && args[1] === '--verify') {
         return { stdout: '', stderr: '', status: 1 };
       }
+      // The fake repo has no submodules.
+      if (args[0] === 'submodule' && args[1] === 'status') {
+        return { stdout: '', stderr: '', status: 0 };
+      }
       throw new Error(`unexpected git call: ${args.join(' ')}`);
     });
-    vi.doMock('./shell.js', () => ({ git: gitMock }));
+    // The submodule check lists the index's gitlinks with `git ls-files --stage`, of which the fake repo has none.
+    const runMock = vi.fn((command: string, args: string[]) => {
+      if (command === 'git' && args[0] === 'ls-files') {
+        return { stdout: '', stderr: '', status: 0 };
+      }
+      throw new Error(`unexpected run call: ${command} ${args.join(' ')}`);
+    });
+    vi.doMock('./shell.js', () => ({ git: gitMock, run: runMock }));
     const { endTask: mockedEndTask } = await import('./task.js');
     const { writeManifest: mockedWriteManifest } = await import('./manifest.js');
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-mocked-end-'));
+    const root = await makeTempDir('chora-mocked-end-');
     const taskRoot = path.join(rootPaths(root).tasks, 'task-end-race');
     const manifest: Manifest = {
       schema_version: 3,

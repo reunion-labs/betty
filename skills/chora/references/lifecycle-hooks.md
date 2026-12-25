@@ -54,7 +54,8 @@ repos:
 
 `chora repo add <name> ... --no-hooks` writes the field. `repo add` rewrites
 the whole entry, so pass `--no-hooks` again when re-adding a repository;
-`repo scan --write` and `init --repo-dir` keep the field. Without it, the
+`repo scan --write` and `init --repo-dir` keep the field (and the other
+settings of a registered repo, unless `--replace`). Without it, the
 repository's Hooks run. The value must be the YAML boolean `false`: `no`, `off`
 and a quoted `"false"` are strings, and the registry then fails validation with
 `CONFIG_ERROR`. The switch belongs to the registry entry, so renaming or removing
@@ -369,10 +370,23 @@ Any Hook run, including disabled/prepared, retains the reservation for
 manual abandonment. When end, remove-repo or restore-repo acquires the workspace lock, it also recovers
 a dead owner with runId=null if the task has no unfinished Hook runs across any
 cwd, including snapshots. Only succeeded/failed/timed-out/disabled/abandoned/handed-off
-runs count as finished. This differs from operation abandonment, which requires
+runs count as finished, and a `prepared` run whose `operationId` names an
+operation record that is succeeded, failed or abandoned: only its own operation
+dispatches a prepared run and retry refuses one, so such a run (the
+destroy-after or failure run an ended `end` prepared but did not dispatch, or a
+run left after a veto) can never start. A prepared run without an operation ID
+(a retry attempt), or whose operation record is missing, cannot be read or is not
+finished, still blocks. This differs from operation abandonment, which requires
 zero runs. Recovery checks runs before claiming the stale lock and again after
 re-reading the owner; it records evidence before removal. Live/reused owners,
-unfinished runs and ordinary workspace/run lock acquisition still block.
+unfinished runs and ordinary workspace/run lock acquisition still block. When
+unfinished runs keep a dead owner's lock, the `BLOCKING_STATE` `Workspace Hook
+execution or teardown is locked.` also carries `details.recovery` with
+`declined: true` and the `runIds` of those runs, and its hint says to inspect
+each with `hooks status`, wait for it or resolve it, and run the command again
+(or to use `hooks unlock`). It names them only while `details.owner` is still
+that dead owner: a lock another process took in the meantime is reported as an
+ordinary lock error with its own owner.
 Only executing lifecycle commands perform recovery; dry-run/status/plan/operation/locks
 observation leaves state unchanged. Missing or malformed event evidence remains
 manual, never interpreted as an empty run list.
@@ -482,7 +496,12 @@ rejected. No host tool is installed or global shell configuration changed.
 Destroy freezes **before, after and failure** script/resource closures before the
 first irreversible archival/removal action. A missing resource or invalid closure
 blocks destruction. Existing prepared/queued/running/unknown repo-cwd attempts
-also block it until they finish or are explicitly resolved. End, remove-repo and restore-repo may recover a dead-owner workspace lock only when no unfinished task run remains in any cwd, including snapshots. Repo-cwd queue publication and the complete teardown share an exclusive task lock; a concurrent retry cannot start using a directory being reclaimed. State and artifacts
+also block it until they finish or are explicitly resolved: the `BLOCKING_STATE`
+`Repo-cwd Hooks may still be using this workspace.` lists them in
+`details.runIds` and, one entry per run, in `details.runs` (`id`, `hookId`,
+`repo`, `status`, `pid`, `createdAt`, `heartbeatAt`), and its hint names
+`hooks wait` for queued or running runs and `hooks status`, then `hooks resolve`,
+for prepared or unknown ones. End, remove-repo and restore-repo may recover a dead-owner workspace lock only when no unfinished task run remains in any cwd, including snapshots. Repo-cwd queue publication and the complete teardown share an exclusive task lock; a concurrent retry cannot start using a directory being reclaimed. State and artifacts
 are outside the workspace; a state directory symlink is rejected.
 
 These checks validate the declared closure; scripts must not secretly depend on
@@ -496,7 +515,10 @@ concurrently hostile same-user processes.
 ## Failure, interruption and retry
 
 Sync before Hooks exit nonzero or time out: default `on_failure: block` vetoes the
-operation and stops later dispatches in that event. `warn` reports failure and
+operation and stops later dispatches in that event. The veto is `BLOCKING_STATE`
+with the event summary in `details.hooks` and a hint that names the vetoing run:
+inspect it with `hooks status <run-id> --json`, whose `stderrPath` and
+`stdoutPath` hold its output. `warn` reports failure and
 continues. Sync after/failure Hooks report failures separately from the completed
 main operation and never roll it back. Async Hooks never veto, including worker
 spawn failure. Preparation of a destroy closure is a precondition independent of
@@ -510,7 +532,13 @@ SIGTERM; Windows terminates the direct process, without a process-tree guarantee
 Scripts must not detach descendants and keep using a live repo after completion.
 
 Event JSON, run JSON, snapshots, context and logs live under
-`<agent-root>/hook-runs`, outside target workspaces and archives. The supervisor
+`<agent-root>/hook-runs`, outside target workspaces and archives. That
+directory is private to the user who runs the CLI: it is created with mode 0700,
+and one that an earlier version created with the default mode is tightened to
+0700 the next time a lock is taken or an event is prepared, so other users cannot
+read the prompts, contexts and operation records under it. A store that another
+user owns (a root shared between users) keeps its mode, since only its owner may
+change it. The supervisor
 is detached from the CLI. Exclusive event/run claims prevent duplicate dispatch
 of the same record. Claims survive process restart; interrupted work is never
 automatically replayed. A disappeared supervisor or expired lease is exposed as
@@ -519,6 +547,7 @@ dispatch was recorded; it can also survive an interruption or an earlier veto.
 
 ```bash
 chora hooks status --task-id <manifest-task-id> --json
+chora hooks status --task <task> --json
 chora hooks status <run-id> --json
 chora hooks wait <run-id> --timeout 1800 --json
 chora hooks retry <failed-run-id> --key attempt-2 --json
@@ -526,6 +555,10 @@ chora hooks retry <unknown-run-id> --key inspected-retry --ack-unknown --json
 ```
 
 Status/wait use run IDs or manifest task ID, so they work after task destruction.
+`hooks status --task <task>` resolves an active task as other task commands do
+(directory name, slug or id) and lists the runs of its manifest id. When
+`--task-id` matches no run but names an active task by its slug or directory
+name, the empty list carries `warning` and that task's `resolvedTaskId`.
 Wait timeout leaves the process running. A terminal failed/unknown status is
 returned as data, not misrepresented as execution success. Each retry has a new
 run ID and `retryOf`, attempt number and idempotency key; it retains the event ID,
@@ -564,9 +597,9 @@ with acknowledgment; inspect the returned `details.runId` instead. Reservations
 are never rewritten, and are deleted only when `hooks prune` removes their whole
 ended task (see `hooks prune` below). No GC automatically removes Hook evidence.
 
-A crashed queue publisher, manual run resolution or teardown can leave a lock. Queue publication and manual resolution also share a run transition lock and re-read the run inside it, so resolution cannot overwrite queued/running state or revive abandoned work. Use `chora hooks locks --json` to query current owners, including lock ID, task ID, optional run ID and PID. Task-lock errors also include `details.owner`; queue failures retain a failed run and its error string. Automatic recovery is limited to dead-owner operation:<slug> ownership locks and end, remove-repo or restore-repo acquiring a runId=null workspace lock with no unfinished task Hook runs, as described above. Other workspace/run acquisition requires manual recovery.
+A crashed queue publisher, manual run resolution or teardown can leave a lock. Queue publication and manual resolution also share a run transition lock and re-read the run inside it, so resolution cannot overwrite queued/running state or revive abandoned work. Use `chora hooks locks --json` to query current owners, including lock ID, task ID, optional run ID and PID. Task-lock errors also include `details.owner`; it is `null`, with the message `Workspace Hook lock was released while this command checked it.`, when the holder released the lock between the refused acquisition and the read, so run the command again. Queue failures retain a failed run and its error string. Automatic recovery is limited to dead-owner operation:<slug> ownership locks and end, remove-repo or restore-repo acquiring a runId=null workspace lock with no unfinished task Hook runs, as described above. Other workspace/run acquisition requires manual recovery.
 After inspecting the interrupted operation and ensuring its processes have stopped,
-take the exact `id` and `taskId` from the lock query and run the following recovery once, with other recovery callers stopped:
+take the exact `id` and `taskId` from the lock query and run the following recovery once; do not run two unlock commands for one lock at the same time:
 
 ```bash
 chora hooks unlock --task-id <task-id> --lock-id <reported-lock-id> --note "Owner stopped; workspace and effects inspected" --json
@@ -575,6 +608,22 @@ chora hooks unlock --task-id <task-id> --lock-id <reported-lock-id> --note "Owne
 
 The owner must be dead, including for dry-run; a live owner or mismatched lock ID
 is rejected. The execute result is recorded under `hook-runs/lock-resolutions`.
+`--execute` takes the claim that automatic recovery takes for the same owner (a
+`.reap-<sha256 of the lock ID>` file beside the lock) and reads the lock again
+under it, so the two never act on one owner at once: a lock that automatic
+recovery replaced or removed after the query is kept and refused as a mismatch,
+with the current owner (or `null`) in `details.owner`. A claim held by a live
+process for less than five minutes is refused with `BLOCKING_STATE` `Another
+recovery of this Hook lock is in progress.`, with its path in `details.claim`. A
+recovery takes milliseconds, so a claim whose process exited, or one older than
+five minutes (its PID may have been reused), was left by an interrupted recovery
+and is taken over: unlock moves it aside under a name of its own, so of two
+unlock commands only one takes it over. An automatic recovery that was suspended
+that long (a stopped process or a suspended machine) can lose its claim this
+way; it checks its claim before saving evidence and again before removing the
+lock, so once unlock has taken the claim over it removes no lock and no claim,
+and its command fails with a lock error; run it again. Interrupted acquisitions can also leave staged owner files under
+`hook-runs/lock-claims/` and `*.tmp-*` files; they hold no lock.
 Unlock does not resolve unknown runs, kill processes, replay Hooks, or finish a
 partially completed teardown. Inspect those states separately.
 
@@ -592,7 +641,7 @@ the Hook state directory is a symlink, so nothing is removed. It takes each
 `operation:<slug>` lock, recovering a dead owner's, and removes that slug's
 active-operation pointer only while the pointer names a pruned operation; a
 live owner makes it skip the task as `operation-locked`. Do not retry runs of a listed task while `hooks prune --execute` runs.
-Workspace locks and lock-resolution evidence are never pruned. See
+Workspace locks, recovery claims, staged lock-claims and lock-resolution evidence are never pruned. See
 `hooks-prune-result.schema.json`.
 
 ```bash
@@ -612,7 +661,15 @@ data. See `docs/json-schemas/hook-context.schema.json` and
 
 Successful lifecycle JSON has `mainOperation: succeeded`, separate `hooks`
 summaries and, when the after event has caller prompts, `callerFollowUps`.
-A summary can contain failed/timed-out runs or a plan/dispatch error.
+A summary can contain failed/timed-out runs or a plan/dispatch error. Each run
+entry has `id`, `hookId`, `status`, `mode` and `error`, and also `exitCode` and
+the `stdoutPath` and `stderrPath` of its logs; the log contents stay in those
+files and are never copied into the envelope. A run whose process exited with a
+nonzero code has `error: "Hook exited with code <N>."`; a process killed by a
+signal has the signal name, and one that could not start the spawn error. A
+timed-out run (`exitCode` 124) has the signal the timeout killed it with,
+`SIGKILL` on POSIX, or `null` when no signal is reported (Windows, or a process
+that exited on its own as the timer fired).
 The main command succeeds even when a post Hook fails. Destroy maintenance
 failure after the commit point retains the successful logical result and actual
 archiveRoot plus `maintenanceError`. When reclamation itself failed, no successful `reclaim` result is returned. A later Hook lock release failure can instead append `maintenanceError` alongside `reclaim.reclaimed: true` and `worktreePrune`; the disk reclamation succeeded and the lock warning still needs inspection.
@@ -703,7 +760,7 @@ Its command, protocol name and exit-code meanings are the consumer's own
 contract; replace them when adapting it. Chora guarantees only the
 lifecycle events and the run records under `<agent-root>/hook-runs`.
 
-Malformed Hook JSON and schema-invalid configuration are classified as `CONFIG_ERROR` with the exact `details.configPath`. When propagated directly by inspect/plan or pre-operation validation, the CLI returns exit 3. Post-operation configuration errors retain the completed main operation and are reported in `hooks`, as with other post-Hook preparation failures.
+Malformed Hook JSON and schema-invalid configuration are classified as `CONFIG_ERROR` with the exact `details.configPath`. An error about one Hook of a configuration (a duplicate ID or event, a disallowed event or cwd, a script that cannot start directly, a shebang with an argument such as `#!/usr/bin/env node`, a relative or unavailable interpreter, a prompt Hook without a runner name, a script or resource that is or passes through a symlink or is not a regular file) also carries `details.hookId`, and an interpreter error carries `details.interpreter`; a file error also carries the file's `details.path`. A runner error raised while planning a prompt Hook (`Agent runner is not configured.` and the other runner catalog errors) has the runner catalog's path in `details.configPath` and also carries the Hook's `details.hookId` and `details.hookConfigPath`. An interpreter or runner that resolves inside the target workspace is a `VALIDATION_ERROR` with `details.interpreterPath`, `configPath` and `hookId`, at planning and at retry; a retry whose interpreter has become unavailable is a `VALIDATION_ERROR` with the same `configPath`, `hookId` and `interpreter`. When propagated directly by inspect/plan or pre-operation validation, the CLI returns exit 3. Post-operation configuration errors retain the completed main operation and are reported in `hooks`, as with other post-Hook preparation failures.
 
 
 When rerunning add-repo with the same compatible selection, a requested repo

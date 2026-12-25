@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +8,7 @@ import {
 } from './distribution.js';
 import { DEFAULT_IDENTITY, type ProductIdentity } from './identity.js';
 import { runDistribution } from './launch.js';
+import { makeTempDirSync } from './testing/index.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Another identity than the default: what a distribution with its own name supplies.
@@ -34,7 +34,7 @@ describe('distribution context', () => {
   });
 
   it('takes identity, root and version from the distribution that sets it', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'distribution-'));
+    const root = makeTempDirSync('distribution-');
     temporaries.push(root);
     fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: '@reunion-labs/chora', version: '9.8.7' }));
     expect(setDistribution({ identity: OTHER, packageRoot: root })).toEqual({ identity: OTHER, text: DEFAULT_TEXT, packageRoot: root, version: '9.8.7' });
@@ -66,7 +66,7 @@ describe('distribution context', () => {
 
 describe('runDistribution', () => {
   it('sets the context from the distribution package and runs the launcher from its root', async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'distribution-run-'));
+    const root = makeTempDirSync('distribution-run-');
     temporaries.push(root);
     fs.mkdirSync(path.join(root, 'dist'));
     fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: '@reunion-labs/chora', version: '4.5.6', type: 'module' }));
@@ -141,7 +141,7 @@ describe('bundled plugins in the distribution context', () => {
   });
 
   it('hands nothing to the generation entry: the entry establishes its own distribution', async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'distribution-entry-'));
+    const root = makeTempDirSync('distribution-entry-');
     temporaries.push(root);
     fs.mkdirSync(path.join(root, 'dist'));
     fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: '@reunion-labs/chora', version: '1.0.0', type: 'module' }));

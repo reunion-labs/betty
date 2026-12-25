@@ -1,7 +1,7 @@
 // Names the core owns and a plugin must not claim: the keys of a repository in `status` and of the manifest
-// runtime, and the flags of the program and of `business add`. `task.ts` and `index.ts` build their objects
-// from these lists, so a key the core adds cannot be forgotten here (the compiler objects), and the loader
-// rejects a plugin that claims one.
+// runtime, and the flags of the program and of `business add`. `task-query.ts`, `task-manifest-build.ts`,
+// `index.ts` and `cli/commands/registry.ts` build their objects from these lists, so a key the core adds cannot be
+// forgotten here (the compiler objects), and the loader rejects a plugin that claims one.
 import { Option } from 'commander';
 
 /** Keys of a repository object in `status` and `status --json`; a provider's `runtimeKey` is added next to them. */
@@ -24,10 +24,11 @@ export const RESERVED_RUNTIME_KEYS: ReadonlySet<string> = new Set<string>([...ST
  */
 export const RESERVED_CHECKOUT_TYPES: ReadonlySet<string> = new Set<string>(['full', 'worktree', 'dangerously-cursor-source']);
 
-/** The flags of the program and of `business add` that `createProgram` registers itself. */
+/** The flags of the program and of `business add` that the core registers itself (`createProgram` and `registerRegistry`). */
 export const CORE_FLAGS = {
   root: '--root <path>',
   json: '--json',
+  brief: '--brief',
   autoUpdate: '--no-auto-update',
   logDir: '--log-dir <path>',
   repo: '--repo <repo>',

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAgentHookRequest, validateAgentHookReceipt } from './hooks-prompt.js';
 import { assertHookOperationAvailable } from './hooks-operation-store.js';
+import { cliName } from './distribution.js';
 import { blockingError, validationError } from './errors.js';
 import { ensureDir, readJson, writeJson } from './fsutil.js';
 import { hookInterpreter, planHooks, readHookConfig, reposWithHooksOff, type HookEvent, type HookPlanEntry, type HookExecutor } from './hooks-config.js';
@@ -11,7 +12,7 @@ import { acquireHookWorkspaceLock } from './hooks-lock.js';
 import { assertCallerConfirmation } from './hooks-order.js';
 import { runHookProcess, spawnHookWorker } from './hooks-process.js';
 import { workerCommand } from './worker-command.js';
-import { assertDurableHookStore, canonicalHookPath, claimRun, hookStore, newHookId, readRun, recordPath, saveRun, type HookContext, type HookEventRecord, type HookRun } from './hooks-store.js';
+import { assertDurableHookStore, canonicalHookPath, claimRun, ensureHookStore, hookStore, newHookId, readRun, recordPath, saveRun, type HookContext, type HookEventRecord, type HookRun } from './hooks-store.js';
 import type { Manifest } from './types.js';
 
 const requireFromModule = createRequire(import.meta.url);
@@ -21,9 +22,15 @@ export interface HookSummary {
   eventId: string;
   event: HookEvent;
   runIds: string[];
-  runs: Array<{ id: string; hookId: string; status: HookRun['status']; mode: 'sync' | 'async'; error: string | null }>;
+  runs: Array<{ id: string; hookId: string; status: HookRun['status']; mode: 'sync' | 'async'; error: string | null; exitCode: number | null; stdoutPath: string; stderrPath: string }>;
   veto: boolean;
 }
+
+// The run that vetoed each dispatched summary. It is kept beside the summary so the
+// summary's JSON shape stays as it is, and it is the run that set veto: the refresh
+// below may observe that run in another status since, and a later run resolved after
+// the veto can be in a vetoing status too.
+const vetoingRuns = new WeakMap<HookSummary, string>();
 
 function phase(event: HookEvent): HookContext['phase'] {
   return event.endsWith('.before') ? 'before' : event.endsWith('.failed') ? 'failure' : 'after';
@@ -42,7 +49,6 @@ async function snapshot(root: string, id: string, entry: HookPlanEntry): Promise
 }
 
 export async function prepareHookEvent(root: string, taskRoot: string, manifest: Manifest, event: HookEvent, options: HookOptions): Promise<HookEventRecord> {
-  const store = hookStore(root);
   await assertDurableHookStore(root, taskRoot);
   const plan = await planHooks(root, taskRoot, manifest, event, options);
   // Commands check confirmation before starting their operation; checking the
@@ -54,10 +60,10 @@ export async function prepareHookEvent(root: string, taskRoot: string, manifest:
   for (const entry of plan) {
     const executable = entry.runner?.executable ?? entry.interpreterPath;
     if (executable && (executable === realTaskRoot || executable.startsWith(`${realTaskRoot}${path.sep}`))) {
-      throw validationError('Hook interpreter must live outside the target workspace.', undefined, { interpreterPath: executable });
+      throw validationError('Hook interpreter must live outside the target workspace.', undefined, { interpreterPath: executable, configPath: entry.configPath, hookId: entry.hook.id });
     }
   }
-  await fs.mkdir(store, { recursive: true, mode: 0o700 });
+  await ensureHookStore(root);
   const eventId = newHookId();
   const context: HookEventRecord['context'] = {
     schemaVersion: 1, eventId, event, phase: phase(event), operation: options.operation,
@@ -220,8 +226,10 @@ export async function dispatchHookEvent(root: string, record: HookEventRecord, r
   for (const id of record.runIds) {
     let run = await readRun(root, id);
     if (claimed && !summary.veto) run = await startRun(root, run, result);
-    summary.runs.push({ id, hookId: run.hookId, status: run.status, mode: run.hook.mode, error: run.error });
-    if (run.context.phase === 'before' && run.hook.mode === 'sync' && run.hook.on_failure === 'block' && ['failed', 'timed-out', 'unknown', 'abandoned'].includes(run.status)) summary.veto = true;
+    summary.runs.push({ id, hookId: run.hookId, status: run.status, mode: run.hook.mode, error: run.error, exitCode: run.exitCode, stdoutPath: run.stdoutPath, stderrPath: run.stderrPath });
+    if (!summary.veto && run.context.phase === 'before' && run.hook.mode === 'sync' && run.hook.on_failure === 'block' && ['failed', 'timed-out', 'unknown', 'abandoned'].includes(run.status)) {
+      summary.veto = true; vetoingRuns.set(summary, id);
+    }
   }
   if (claimed) {
     record.status = 'dispatched';
@@ -231,7 +239,7 @@ export async function dispatchHookEvent(root: string, record: HookEventRecord, r
   // instead of returning stale queued summaries.
   for (const entry of summary.runs) {
     const current = await readRun(root, entry.id);
-    entry.status = current.status; entry.error = current.error;
+    entry.status = current.status; entry.error = current.error; entry.exitCode = current.exitCode;
   }
   return summary;
 }
@@ -244,7 +252,12 @@ export async function fireHooks(root: string, taskRoot: string, manifest: Manife
 }
 
 export function assertHooksAllowOperation(summary: HookSummary): void {
-  if (summary.veto) throw blockingError('Synchronous before Hook blocked the workspace operation.', 'Inspect hooks status and logs; retry is explicit.', { hooks: summary, mainOperation: 'not-completed' });
+  if (!summary.veto) return;
+  const vetoing = vetoingRuns.get(summary);
+  throw blockingError('Synchronous before Hook blocked the workspace operation.', vetoing
+    ? `Inspect the blocking run with \`${cliName()} hooks status ${vetoing} --json\`; its stdoutPath and stderrPath hold the output. Retry is explicit.`
+    : `Inspect the Hook runs with \`${cliName()} hooks status --json\` and their logs; retry is explicit.`,
+    { hooks: summary, mainOperation: 'not-completed' });
 }
 
 export async function retryHook(root: string, id: string, key: string, ackUnknown: boolean): Promise<HookRun> {
@@ -270,12 +283,14 @@ export async function retryHook(root: string, id: string, key: string, ackUnknow
   }
   const config = await readHookConfig(run.snapshotRoot, run.scope, run.repo?.subdirectory);
   if (!config || config.digest !== run.snapshotDigest) throw validationError('Hook snapshot integrity check failed.');
-  const interpreterPath = await hookInterpreter(run.hook);
-  if (run.hook.type !== 'prompt' && run.hook.interpreter && !interpreterPath) throw validationError('Hook interpreter is unavailable.');
+  const interpreterPath = await hookInterpreter(run.hook, run.configPath);
+  if (run.hook.type !== 'prompt' && run.hook.interpreter && !interpreterPath) {
+    throw validationError('Hook interpreter is unavailable.', undefined, { configPath: run.configPath, hookId: run.hookId, interpreter: run.hook.interpreter });
+  }
   const realTaskRoot = await canonicalHookPath(run.context.workspace.taskRoot);
   const executable = run.runner?.executable ?? interpreterPath;
   if (executable && (executable === realTaskRoot || executable.startsWith(`${realTaskRoot}${path.sep}`))) {
-    throw validationError('Hook interpreter must live outside the target workspace.');
+    throw validationError('Hook interpreter must live outside the target workspace.', undefined, { interpreterPath: executable, configPath: run.configPath, hookId: run.hookId });
   }
   const retryId = newHookId();
   const artifact = path.join(hookStore(root), 'artifacts', retryId);

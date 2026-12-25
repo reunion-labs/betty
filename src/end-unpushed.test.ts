@@ -1,6 +1,5 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Ajv2020 } from 'ajv/dist/2020.js';
@@ -12,6 +11,8 @@ import { rootPaths } from './paths.js';
 import { scanRepos } from './registry.js';
 import { git } from './shell.js';
 import { endTask, startTask } from './task.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDir } from './testing/index.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const schemaDir = path.join(repoRoot, 'docs', 'json-schemas');
@@ -86,8 +87,8 @@ interface WorktreeFixture {
 }
 
 async function startWorktreeTask(slug: string): Promise<WorktreeFixture> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-unpushed-root-'));
-  const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-unpushed-src-'));
+  const root = await makeTempDir('chora-unpushed-root-');
+  const sources = await makeTempDir('chora-unpushed-src-');
   await initRoot(root);
   const source = await makeSourceRepo(sources, 'repo-a');
   await scanRepos(root, sources, true);
@@ -200,7 +201,7 @@ describe('end planning for unpushed commits', () => {
     expect(ended.unpushedBundles).toEqual([
       { repo: 'repo-a', bundle, refs: ['HEAD', `refs/heads/${fixture.taskBranch}`], commits: [tagged] }
     ]);
-    const restore = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'chora-unpushed-tag-restore-')), 'restore');
+    const restore = path.join(await makeTempDir('chora-unpushed-tag-restore-'), 'restore');
     git(['clone', '--quiet', fixture.source, restore]);
     git(['fetch', '--quiet', bundle, `refs/heads/${fixture.taskBranch}:refs/heads/restored`], restore);
     expect(git(['rev-parse', 'restored'], restore).stdout.trim()).toBe(tagged);
@@ -330,7 +331,7 @@ describe('end --execute with unpushed commits', () => {
     const mirror = mirrorPath(fixture.root, 'repo-a');
     expect(git(['--git-dir', mirror, 'rev-parse', '--verify', '--quiet', `refs/heads/${fixture.taskBranch}`], undefined, true).status).not.toBe(0);
 
-    const restore = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'chora-unpushed-restore-')), 'restore');
+    const restore = path.join(await makeTempDir('chora-unpushed-restore-'), 'restore');
     git(['clone', '--quiet', fixture.source, restore]);
     expect(git(['bundle', 'verify', bundle], restore, true).status).toBe(0);
     expect(git(['bundle', 'list-heads', bundle], restore).stdout.trim().split('\n').sort()).toEqual(
@@ -364,7 +365,7 @@ describe('end --execute with unpushed commits', () => {
     });
     expect(new Date(entry.endedAt as string).toISOString()).toBe(entry.endedAt);
     expectSchemaValid('archive-index-entry.schema.json', 'archive index line', entry);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it.each([
     ['the recorded base', false],
@@ -385,7 +386,7 @@ describe('end --execute with unpushed commits', () => {
     expect(ended.unpushedBundles).toEqual([{ repo: 'repo-a', bundle, refs: [`refs/heads/${fixture.taskBranch}`], commits: [ahead] }]);
     expectSchemaValid('end-result.schema.json', `end result with HEAD on ${label}`, { ok: true, command: 'end', data: ended });
 
-    const restore = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'chora-unpushed-refs-restore-')), 'restore');
+    const restore = path.join(await makeTempDir('chora-unpushed-refs-restore-'), 'restore');
     git(['clone', '--quiet', fixture.source, restore]);
     expect(git(['bundle', 'list-heads', bundle], restore).stdout.trim()).toBe(`${ahead} refs/heads/${fixture.taskBranch}`);
     git(['fetch', '--quiet', bundle, `refs/heads/${fixture.taskBranch}:refs/heads/restored`], restore);
@@ -396,7 +397,7 @@ describe('end --execute with unpushed commits', () => {
   it('appends one archive index line per ended task, carrying the workspace name', async () => {
     const fixture = await startWorktreeTask('unpushed-index-first');
     await endTask(fixture.root, fixture.taskRoot, true, { reclaim: 'sync' });
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-unpushed-index-src-'));
+    const sources = await makeTempDir('chora-unpushed-index-src-');
     await makeSourceRepo(sources, 'repo-b');
     await scanRepos(fixture.root, sources, true);
     const named = await startTask(fixture.root, 'unpushed-index-named', ['repo-b'], { workspaceName: 'Index Display Name' }, {
@@ -423,7 +424,7 @@ describe('end --execute with unpushed commits', () => {
     for (const entry of entries) {
       expectSchemaValid('archive-index-entry.schema.json', `archive index line for ${String(entry.slug)}`, entry);
     }
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('reports archiveIndex null but still completes teardown when the index cannot be appended', async () => {
     const fixture = await startWorktreeTask('unpushed-index-failure');

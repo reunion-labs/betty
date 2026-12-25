@@ -1,12 +1,12 @@
 import type { PathLike } from 'node:fs';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runCli as runCliEntrypoint } from './index.js';
 import { manifestSchema } from './manifest.js';
+import { makeTempDir } from './testing/index.js';
 import {
   PERSONAL_PROMPT_FILE,
   clearPersonalPrompt,
@@ -45,7 +45,7 @@ async function expectPromptSchemaValid(value: unknown): Promise<void> {
 }
 
 async function makeRoot(prefix: string): Promise<string> {
-  return fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  return makeTempDir(prefix);
 }
 
 describe('personal prompt module', () => {

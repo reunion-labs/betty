@@ -33,7 +33,8 @@ import { storageNames } from './identity.js';
 // A claim whose process is gone or older than this is abandoned. The age guards
 // against a recycled pid; real claims take seconds.
 export const POOL_CLAIM_STALE_MS = 30 * 60 * 1000;
-// The same for a fill lock; a fill takes minutes, a build of a very large repo an hour or two.
+// The same for a fill lock, counted from its last renewal: a fill renews its
+// lock after each entry, and one entry of a very large repo takes an hour or two.
 export const POOL_LOCK_STALE_MS = 6 * 60 * 60 * 1000;
 
 const SHA = /^[0-9a-f]{40,64}$/;
@@ -140,19 +141,30 @@ export interface PoolListing {
 
 const CLAIM_FILE = /^([0-9a-f]{8})\.(\d+)\.(\d+)\.json$/;
 
+// The metadata of entry `id` in a ready or claim file; null when the file does
+// not parse or names another id.
+async function readEntryMeta(file: string, id: string): Promise<PoolEntryMeta | null> {
+  try {
+    const parsed = entryMetaSchema.safeParse(JSON.parse(await fs.readFile(file, 'utf8')));
+    return parsed.success && parsed.data.id === id ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+// What an entry was when this process claimed it. A listing made before the
+// claim can be older: a fill may have advanced the entry in between.
+export async function readClaimedMeta(claim: Pick<ClaimedEntry, 'id' | 'claimPath'>): Promise<PoolEntryMeta | null> {
+  return readEntryMeta(claim.claimPath, claim.id);
+}
+
 export async function listPool(paths: PoolPaths): Promise<PoolListing> {
   const ready: ReadyEntry[] = [];
   const corrupt: PoolListing['corrupt'] = [];
   for (const name of (await listDir(paths.ready)).filter((file) => file.endsWith('.json')).sort()) {
     const id = name.slice(0, -'.json'.length);
     const metaPath = path.join(paths.ready, name);
-    let meta: PoolEntryMeta | null = null;
-    try {
-      const parsed = entryMetaSchema.safeParse(JSON.parse(await fs.readFile(metaPath, 'utf8')));
-      meta = parsed.success && parsed.data.id === id ? parsed.data : null;
-    } catch {
-      meta = null;
-    }
+    const meta = await readEntryMeta(metaPath, id);
     if (meta) {
       ready.push({ id, meta, metaPath, worktree: path.join(paths.worktrees, id) });
     } else {
@@ -376,6 +388,9 @@ export interface PoolLockOwner {
   pid: number;
   startedAt: string;
   nonce: string;
+  // When the fill last renewed the lock; absent before its first renewal, and in
+  // the locks of earlier releases, which never renew.
+  renewedAt?: string;
 }
 
 export async function readPoolLockOwner(paths: PoolPaths): Promise<PoolLockOwner | null> {
@@ -388,7 +403,11 @@ export async function readPoolLockOwner(paths: PoolPaths): Promise<PoolLockOwner
 }
 
 export function poolLockLive(owner: PoolLockOwner | null, now = Date.now()): owner is PoolLockOwner {
-  return owner !== null && processAlive(owner.pid) && now - Date.parse(owner.startedAt) < POOL_LOCK_STALE_MS;
+  if (owner === null || !processAlive(owner.pid)) {
+    return false;
+  }
+  const renewed = typeof owner.renewedAt === 'string' ? owner.renewedAt : owner.startedAt;
+  return now - Date.parse(renewed) < POOL_LOCK_STALE_MS;
 }
 
 // A lock whose process is gone, or older than POOL_LOCK_STALE_MS, is taken over;
@@ -420,8 +439,17 @@ async function takeOverDeadLock(paths: PoolPaths, dead: PoolLockOwner | null, st
 
 // At most one process fills a repo's pool. The lock file is created complete
 // (linked from a staged file), so a contender never reads a half written owner.
-// Returns null when a live process holds it.
-export async function acquirePoolLock(paths: PoolPaths): Promise<{ release: () => Promise<void> } | null> {
+// Returns null when a live process holds it. `renew` tells contenders that the
+// owner is still working (see POOL_LOCK_STALE_MS) and `held` says whether the
+// lock is still this owner's; `renew` and `release` leave a lock that another
+// process has taken over alone, and `renew` then returns false.
+export interface PoolLock {
+  release: () => Promise<void>;
+  renew: () => Promise<boolean>;
+  held: () => Promise<boolean>;
+}
+
+export async function acquirePoolLock(paths: PoolPaths): Promise<PoolLock | null> {
   const owner: PoolLockOwner = { pid: process.pid, startedAt: new Date().toISOString(), nonce: crypto.randomBytes(8).toString('hex') };
   const staged = `${paths.lock}.${owner.nonce}.tmp`;
   await ensureDir(paths.dir);
@@ -430,11 +458,21 @@ export async function acquirePoolLock(paths: PoolPaths): Promise<{ release: () =
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
         await fs.link(staged, paths.lock);
+        const held = async () => (await readPoolLockOwner(paths))?.nonce === owner.nonce;
         return {
+          held,
           release: async () => {
-            if ((await readPoolLockOwner(paths))?.nonce === owner.nonce) {
+            if (await held()) {
               await fs.rm(paths.lock, { force: true });
             }
+          },
+          renew: async () => {
+            if (!(await held())) {
+              return false;
+            }
+            // A rename over the lock: it never disappears, and no reader sees half of it.
+            await atomicWrite(paths.lock, JSON.stringify({ ...owner, renewedAt: new Date().toISOString() }));
+            return true;
           }
         };
       } catch (error) {

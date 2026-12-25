@@ -38,6 +38,10 @@
             "dependencies"
           ],
           "properties": {
+            "brief": {
+              "const": true,
+              "description": "Present, and true, only under the global --brief: task gives personalPromptChars instead of personal_prompt, and doctor has no task block and only the checks that did not pass (its summary still counts every check). Every other field is the same as without --brief. The command log under context/runs keeps the full result."
+            },
             "taskRoot": {
               "type": "string",
               "minLength": 1
@@ -84,6 +88,11 @@
                     "null"
                   ],
                   "description": "Workspace personal prompt snapshotted at task creation (may be absent for older tasks)."
+                },
+                "personalPromptChars": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Only under --brief, in place of personal_prompt: the length of the snapshot in Unicode code points (0 when the snapshot is null)."
                 },
                 "parent_id": {
                   "type": "string",
@@ -285,17 +294,23 @@
             "worktreePool": {
               "$ref": "#/$defs/worktreePool"
             },
+            "quarantined": {
+              "$ref": "#/$defs/quarantined"
+            },
+            "seed": {
+              "$ref": "#/$defs/seedReports"
+            },
             "sourceBranchStatus": {
               "$ref": "#/$defs/sourceBranchStatusList"
             },
             "doctor": {
+              "description": "Under --brief (brief: true) the report has no task block and only the checks that did not pass; without it, every check and the task block.",
               "type": "object",
               "required": [
                 "ok",
                 "health",
                 "operational",
                 "summary",
-                "task",
                 "checks"
               ],
               "properties": {
@@ -371,7 +386,52 @@
                       },
                       "category": {
                         "type": "string",
+                        "minLength": 1,
+                        "description": "The area a check belongs to. The category `plugins` covers plugin findings: the `plugin:<name>` checks (a failed bundled plugin or any configured plugin) and the `checkout-provider` check of a repo whose checkout type has no loaded provider. The checks a checkout provider contributes use the category that provider declares."
+                      },
+                      "repo": {
+                        "type": "string",
                         "minLength": 1
+                      },
+                      "expected": {},
+                      "actual": {},
+                      "hint": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "What to do about a failing check that no repair action fixes: the command that recreates or replaces a checkout (add-repo, or a resumed start, rendered for this task), what to finish or undo in the checkout, or why the check needs nothing (drift such as uncommitted changes). Present only on such a check, and only for the core's own checks; a check a checkout provider adds carries whatever the provider put into it."
+                      },
+                      "repairAction": {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "check"
+                        ],
+                        "properties": {
+                          "type": {
+                            "enum": [
+                              "write-generated-file",
+                              "set-origin",
+                              "set-hooks-path"
+                            ]
+                          },
+                          "check": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "repo": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "file": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "value": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "additionalProperties": false
                       }
                     },
                     "additionalProperties": true
@@ -449,6 +509,21 @@
                                 "string",
                                 "null"
                               ]
+                            },
+                            "exitCode": {
+                              "type": [
+                                "integer",
+                                "null"
+                              ],
+                              "description": "Exit code of the Hook process: null when no process ran (the run has not started, or failed before its process was spawned) or it has not exited yet, 124 after a timeout, 127 when the process could not be spawned."
+                            },
+                            "stdoutPath": {
+                              "type": "string",
+                              "description": "Absolute path of the run's stdout log under <agent-root>/hook-runs."
+                            },
+                            "stderrPath": {
+                              "type": "string",
+                              "description": "Absolute path of the run's stderr log under <agent-root>/hook-runs."
                             }
                           },
                           "required": [
@@ -578,7 +653,23 @@
               "description": "Present only when a newly added repo has a restore point in state removed (left by remove-repo). add-repo created a new checkout and did not restore the removed one; the hint names remove-repo then restore-repo, or restore-repo alone, as the way back. Absent otherwise."
             }
           },
-          "additionalProperties": false
+          "additionalProperties": false,
+          "if": {
+            "properties": {
+              "brief": {
+                "const": true
+              }
+            },
+            "required": [
+              "brief"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/briefResult"
+          },
+          "else": {
+            "$ref": "#/$defs/fullResult"
+          }
         },
         {
           "type": "object",
@@ -1156,7 +1247,10 @@
     },
     "logDir": {
       "type": "string"
-    }
+    },
+    "startedAt": { "type": "string" },
+    "durationMs": { "type": "integer", "minimum": 0 },
+    "version": { "type": "string" }
   },
   "$defs": {
     "sourceBranchStatusList": {
@@ -1832,6 +1926,125 @@
             }
           }
         ]
+      }
+    },
+    "quarantined": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Checkouts that add-repo moved into quarantine/ because a requested repo's unfinished checkout failed the health check, in manifest order, with where each went and the branch it was given. Which checkouts are quarantined is unchanged; this only reports it. Quarantined content is never deleted automatically and blocks end until quarantine/ is empty. Also lists a copy whose quarantine a killed resume left half done and this run finished. Absent when nothing was quarantined. An add-repo that fails after it quarantined a checkout lists the same items in error.details.quarantined.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "repo",
+          "path",
+          "quarantineBranch"
+        ],
+        "properties": {
+          "repo": {
+            "type": "string",
+            "minLength": 1
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Absolute path of the moved checkout: <taskRoot>/quarantine/<repo>-<ms>-<id>."
+          },
+          "quarantineBranch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The branch the checkout was given in the shared mirror, quarantine/<slug>/<repo>/<ms>-<id> (the same <ms>-<id> as its directory): its task branch renamed, so that a fresh checkout can take the task branch. end lists these branches in worktreePrune[].quarantineBranches and never deletes them. null when it was given none: a worktree that was not on its task branch keeps its own branch or detached HEAD, and a checkout that is not a worktree of the repo's mirror (a provider checkout, a directory that is not a Git checkout) is moved as a directory."
+          }
+        }
+      }
+    },
+    "seedReports": {
+      "type": "object",
+      "description": "Only with --seed-path: one entry per repo that has a seed path. Keyed by repo name.",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "path",
+          "used"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The seed directory, as an absolute path."
+          },
+          "used": {
+            "type": "boolean",
+            "description": "True only when the mirror was created with the objects of the seed path."
+          },
+          "reason": {
+            "enum": [
+              "mirror-exists",
+              "path-missing",
+              "not-a-git-repo",
+              "shallow",
+              "partial",
+              "clone-failed",
+              "not-mirror-backed"
+            ],
+            "description": "Why the seed path was not used; present only when used is false."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "briefResult": {
+      "type": "object",
+      "description": "The success result under --brief (brief: true).",
+      "properties": {
+        "task": {
+          "type": "object",
+          "properties": {
+            "personal_prompt": false
+          }
+        },
+        "doctor": {
+          "type": "object",
+          "properties": {
+            "task": false,
+            "checks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "not": {
+                      "const": "pass"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "fullResult": {
+      "type": "object",
+      "description": "The success result without --brief.",
+      "properties": {
+        "task": {
+          "type": "object",
+          "properties": {
+            "personalPromptChars": false
+          }
+        },
+        "doctor": {
+          "type": "object",
+          "required": [
+            "task"
+          ],
+          "properties": {
+            "task": true
+          }
+        }
       }
     }
   },

@@ -7,6 +7,7 @@ import type { ProductIdentity } from './identity.js';
 import * as shell from './shell.js';
 import { executeUpdate, scheduleUpdate, shouldScheduleUpdate, updateStatus } from './update.js';
 import { atomicJson, discoverInstallation, initializeUpdateInstallation, readJson, updatePaths, updateRoot, updateSkills, verifyManagedSkills } from './update-store.js';
+import { makeTempDirSync } from './testing/index.js';
 
 // A scoped package under another scope than the default identity's, with the old name still read.
 const SCOPED: ProductIdentity = { name: 'chora', displayName: 'Chora', packageName: '@example/chora', legacyNames: ['old-tool'] };
@@ -23,7 +24,7 @@ function payload(root: string, version: string): void {
   write(path.join(root, 'dist/index.js'), `console.log(${JSON.stringify(version)});\n`);
 }
 function fixture() {
-  const temporary = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'identity-updater-')));
+  const temporary = fs.realpathSync(makeTempDirSync('identity-updater-'));
   temporaries.push(temporary);
   const prefix = path.join(temporary, 'prefix');
   const root = path.join(prefix, 'lib/node_modules/@example/chora');

@@ -1,6 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +12,8 @@ import { rootPaths } from './paths.js';
 import { scanRepos } from './registry.js';
 import { git } from './shell.js';
 import { endTask, startTask } from './task.js';
+import { makeTempDir } from './testing/index.js';
+import { lockedWorktrees } from './worktree.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const schemaDir = path.join(repoRoot, 'docs', 'json-schemas');
@@ -80,8 +81,8 @@ async function startTaskFixture(
   repoBackend?: 'dangerously-cursor-source',
   sourceFiles: Record<string, string> = {}
 ): Promise<TaskFixture> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-teardown-root-'));
-  const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-teardown-src-'));
+  const root = await makeTempDir('chora-teardown-root-');
+  const sources = await makeTempDir('chora-teardown-src-');
   await initRoot(root);
   const source = await makeSourceRepo(sources, 'repo-a', sourceFiles);
   await scanRepos(root, sources, true);
@@ -216,7 +217,7 @@ const archiveExistsHint =
   'An earlier end --execute was interrupted or failed after archiving. Copy anything you still need from it back into the repos, move it out of archive/, then retry.';
 const strandedMessage = 'An earlier end --execute left protected files in a staging directory.';
 const strandedHint =
-  'It was interrupted or failed after moving them out of the task. Copy anything under protected-untracked/<repo>/ that is missing from the repos back to its path, and anything under task-files/ that is missing from the task root back beside it, remove that directory yourself (chora gc would also delete the leftover staging of every other task), then retry.';
+  'It was interrupted or failed after moving them out of the task. `chora gc --dry-run --json` removes nothing and lists every leftover staging directory, with holdsProtectedFiles true for each that still holds protected files. Copy anything under protected-untracked/<repo>/ that is missing from the repos back to its path, and anything under task-files/ that is missing from the task root back beside it, then remove that directory: `chora gc --delete-protected --json` removes it, together with every other staging directory the dry run lists with holdsProtectedFiles true, of any task, so copy those back first too or remove this one yourself. Then retry.';
 const unreadableHint =
   'end could not check this ignored directory for protected files. Make it readable, or remove it yourself if nothing in it is needed, then retry.';
 // Root ignores file modes, so the permission-based failures below cannot be provoked.
@@ -373,7 +374,7 @@ describe('end looks inside ignored directories for protected files', () => {
       'dist/.env': 'build output env\n',
       'vendored/.git/x.pem': 'git internals\n'
     });
-    const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-teardown-outside-'));
+    const outside = await makeTempDir('chora-teardown-outside-');
     await fs.writeFile(path.join(outside, '.env'), 'outside the repo\n');
     await fs.symlink(outside, path.join(secrets, 'link'));
     expect(ignoredStatus(fixture.repoPath)).toBe('!! secrets/\0');
@@ -505,7 +506,8 @@ describe('end looks inside ignored directories for protected files', () => {
     const dry = await endTask(fixture.root, fixture.taskRoot, false);
     expect(read).not.toContain(path.join(newdir, 'secrets'));
     expect(dry).toMatchObject({ hasBlock: false, requiresArchiveUntracked: true });
-    expect(repoPlan(dry)).toEqual({ block: [], archive: ['newdir/'], delete: ['newdir/secrets/'], unpushed: [], errors: [] });
+    // newdir/secrets/ goes into the archive with newdir/, so it is not listed under delete either.
+    expect(repoPlan(dry)).toEqual({ block: [], archive: ['newdir/'], delete: [], unpushed: [], errors: [] });
     vi.restoreAllMocks();
 
     const ended = await endTask(fixture.root, fixture.taskRoot, true, { archiveUntracked: true, reclaim: 'sync' });
@@ -544,6 +546,57 @@ describe('end looks inside ignored directories for protected files', () => {
     const retried = await endTask(fixture.root, fixture.taskRoot, true, options);
     expect(retried).toMatchObject({ dryRun: false, archiveRoot, reclaim: { mode: 'sync', reclaimed: true } });
     expect(await readTree(path.join(archiveRoot, 'protected-untracked', 'repo-a'))).toEqual({ 'secrets/.env.local': 'SECRET=1\n' });
+  });
+});
+
+describe('end treats untracked build output that Git does not ignore as unsaved work', () => {
+  it('archives untracked files under build-output names, deletes dependency and cache directories and ignored build output', async () => {
+    // build/ holds a tracked source, as in a Vue CLI 2 project; dist/ and coverage/ are output the repo forgot to ignore.
+    const fixture = await startTaskFixture('teardown-untracked-build', undefined, {
+      'build/webpack.base.conf.js': 'module.exports = {};\n',
+      'common/config/rush.json': '{}\n',
+      'packages/a/package.json': '{}\n',
+      '.gitignore': 'target/\n*.map\n'
+    });
+    const archived = {
+      'build/webpack.cdn.conf.js': 'module.exports = { cdn: true };\n',
+      'dist/app.js': 'bundle\n',
+      // Ignored, inside the untracked dist/: Git lists it on its own, but it goes into the archive with dist/.
+      'dist/app.js.map': 'map\n',
+      'coverage/lcov.info': 'TN:\n',
+      'packages/a/dist/index.js': 'nested bundle\n'
+    };
+    await writeTree(fixture.repoPath, {
+      ...archived,
+      'node_modules/pkg/index.js': 'installed\n',
+      'common/temp/pnpm-lock.yaml': 'lock\n',
+      'target/debug/app': 'ignored build output\n'
+    });
+    expect(ignoredStatus(fixture.repoPath)).toBe(
+      '?? build/webpack.cdn.conf.js\0?? common/temp/\0?? coverage/\0?? dist/\0?? node_modules/\0?? packages/a/dist/\0!! dist/app.js.map\0!! target/\0'
+    );
+
+    const dry = await endTask(fixture.root, fixture.taskRoot, false);
+    expect(dry).toMatchObject({ hasBlock: false, requiresArchiveUntracked: true, requiresArchiveUnpushed: false });
+    expect(repoPlan(dry)).toEqual({
+      block: [],
+      archive: ['build/webpack.cdn.conf.js', 'coverage/', 'dist/', 'packages/a/dist/'],
+      delete: ['common/temp/', 'node_modules/', 'target/'],
+      unpushed: [],
+      errors: []
+    });
+    expectSchemaValid('end-result.schema.json', 'end dry-run with untracked build output', { ok: true, command: 'end', data: dry });
+
+    const refused = await caughtError(endTask(fixture.root, fixture.taskRoot, true, { reclaim: 'sync' }));
+    expect(refused).toMatchObject({ code: 'BLOCKING_STATE', message: 'Task has protected untracked files.' });
+    expect(repoPlan(refused.details)).toEqual(repoPlan(dry));
+    await expect(fs.access(path.join(fixture.repoPath, 'build', 'webpack.cdn.conf.js'))).resolves.toBeUndefined();
+
+    const ended = await endTask(fixture.root, fixture.taskRoot, true, { archiveUntracked: true, reclaim: 'sync' });
+    const archiveRoot = path.join(rootPaths(fixture.root).archive, fixture.taskId);
+    expect(ended).toMatchObject({ dryRun: false, archiveRoot });
+    expect(await readTree(path.join(archiveRoot, 'protected-untracked', 'repo-a'))).toEqual(archived);
+    await expect(fs.access(fixture.taskRoot)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 });
 
@@ -707,6 +760,11 @@ describe('end --execute when an archive for the task already exists', () => {
     await fs.mkdir(archiveRoot, { recursive: true });
     await fs.writeFile(path.join(archiveRoot, 'marker.txt'), 'left by an interrupted run\n');
 
+    // The dry run announces the refusal of --execute: hasBlock and executeBlockers.
+    const dry = await endTask(fixture.root, fixture.taskRoot, false);
+    expect(dry).toMatchObject({ dryRun: true, hasBlock: true, executeBlockers: [{ reason: 'archive-exists', archiveRoot }] });
+    expectSchemaValid('end-result.schema.json', 'end dry-run with an existing archive', { ok: true, command: 'end', data: dry });
+
     await expect(endTask(fixture.root, fixture.taskRoot, true, { reclaim: 'sync' })).rejects.toMatchObject({
       code: 'BLOCKING_STATE',
       message: 'Task has protected untracked files.'
@@ -736,6 +794,10 @@ describe('end --execute when an earlier run left protected files in a staging di
     await fs.writeFile(path.join(fixture.repoPath, 'later.patch'), 'patch\n');
     const options = { archiveUntracked: true, reclaim: 'sync' as const };
 
+    const dry = await endTask(fixture.root, fixture.taskRoot, false);
+    expect(dry).toMatchObject({ dryRun: true, hasBlock: true, executeBlockers: [{ reason: 'stranded-staging', staging: [stranded] }] });
+    expectSchemaValid('end-result.schema.json', 'end dry-run with a stranded staging directory', { ok: true, command: 'end', data: dry });
+
     await expect(endTask(fixture.root, fixture.taskRoot, true, { reclaim: 'sync' })).rejects.toMatchObject({
       code: 'BLOCKING_STATE',
       message: 'Task has protected untracked files.'
@@ -750,10 +812,27 @@ describe('end --execute when an earlier run left protected files in a staging di
     await expect(fs.access(path.join(fixture.taskRoot, 'context', 'manifest.yaml'))).resolves.toBeUndefined();
     expect(terminatingEntries(rootPaths(fixture.root).tasks)).toEqual([]);
 
+    // The inspection the hint prints runs as printed and names the directory as one that holds protected files.
+    const [inspect, remove] = [...error.hint.matchAll(/`chora ([^`]+)`/g)].map((match) => match[1].split(' '));
+    expect(inspect).toEqual(['gc', '--dry-run', '--json']);
+    expect(remove).toEqual(['gc', '--delete-protected', '--json']);
+    const listed = await runCli(['--root', fixture.root, ...inspect]);
+    expect(listed.exitCode).toBe(0);
+    expect(JSON.parse(listed.stdout).data.sentinels).toEqual([expect.objectContaining({ path: stranded, kind: 'archive-staging', holdsProtectedFiles: true })]);
+    expect(await archiveEntries(fixture.root)).toEqual([path.basename(stranded)]);
+
     await fs.copyFile(path.join(stranded, 'protected-untracked', 'repo-a', '.env.local'), path.join(fixture.repoPath, '.env.local'));
-    const gc = await runCli(['--root', fixture.root, '--json', 'gc']);
+    // A plain gc keeps the directory, which still holds protected files; the command the hint prints removes it.
+    const plain = await runCli(['--root', fixture.root, '--json', 'gc']);
+    expect(plain.exitCode).toBe(0);
+    expect(JSON.parse(plain.stdout).data).toMatchObject({ reaped: [], skipped: [{ path: stranded, reason: 'holds-protected-files', taskId: fixture.taskId }] });
+    expect(await archiveEntries(fixture.root)).toEqual([path.basename(stranded)]);
+    const gc = await runCli(['--root', fixture.root, ...remove]);
     expect(gc.exitCode).toBe(0);
     expect((JSON.parse(gc.stdout) as { data: { reaped: string[] } }).data.reaped).toEqual([stranded]);
+    const clear = await endTask(fixture.root, fixture.taskRoot, false);
+    expect(clear.executeBlockers).toBeUndefined();
+    expect(clear.hasBlock).toBe(false);
 
     const ended = await endTask(fixture.root, fixture.taskRoot, true, options);
     expect(ended).toMatchObject({ dryRun: false, archiveRoot: path.join(archive, fixture.taskId) });
@@ -925,5 +1004,91 @@ describe('end --execute when a final rename fails', () => {
     expect(retried).toMatchObject({ dryRun: false, archiveRoot, reclaim: { mode: 'sync', reclaimed: true }, unpushedBundles: [] });
     await expect(fs.readFile(path.join(archiveRoot, 'protected-untracked', 'repo-a', '.env.local'), 'utf8')).resolves.toBe('SECRET=1\n');
     await expect(fs.access(fixture.taskRoot)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+});
+
+describe('end cleans its branches out of the shared mirror', () => {
+  it('unlocks a checkout that a killed git worktree add left locked, deletes its task branch and lists the quarantine branches it keeps', async () => {
+    const fixture = await startTaskFixture('mirror-cleanup');
+    const manifest = await readManifest(fixture.taskRoot), repo = manifest.repos['repo-a'];
+    // `git worktree add` keeps a new worktree locked "initializing" until its checkout is done; a SIGKILL leaves the lock.
+    git(['--git-dir', repo.cache, 'worktree', 'lock', '--reason', 'initializing', fixture.repoPath]);
+    // A quarantined copy that was deleted by hand leaves its branch in the mirror.
+    const quarantine = `quarantine/${manifest.task.slug}/repo-a/1700000000000-abcdef12`;
+    git(['--git-dir', repo.cache, 'branch', quarantine, repo.task_branch]);
+
+    const ended = await endTask(fixture.root, fixture.taskRoot, true, { reclaim: 'sync' });
+    expect(ended.worktreePrune).toEqual([{
+      mirror: repo.cache, status: 0, stderr: null,
+      taskBranches: [{ branch: repo.task_branch, result: 'deleted', stderr: null }],
+      quarantineBranches: [quarantine]
+    }]);
+    expectSchemaValid('end-result.schema.json', 'end --execute that unlocked a checkout and kept a quarantine branch', { ok: true, command: 'end', data: ended });
+    expect(await fs.readdir(path.join(repo.cache, 'worktrees')).catch(() => [])).toEqual([]);
+    expect(git(['--git-dir', repo.cache, 'for-each-ref', '--format=%(refname)', 'refs/heads/']).stdout).toBe(`refs/heads/main\nrefs/heads/${quarantine}\n`);
+  });
+
+  it('reports a task branch that git branch -D refuses to delete instead of dropping the failure', async () => {
+    const fixture = await startTaskFixture('branch-kept');
+    const repo = (await readManifest(fixture.taskRoot)).repos['repo-a'];
+    // Another worktree of the mirror, outside the task, has the task branch checked out.
+    git(['checkout', '-q', '--detach'], fixture.repoPath);
+    const elsewhere = path.join(await makeTempDir('chora-teardown-elsewhere-'), 'repo-a');
+    git(['--git-dir', repo.cache, 'worktree', 'add', '-q', elsewhere, repo.task_branch]);
+
+    const ended = await endTask(fixture.root, fixture.taskRoot, true, { reclaim: 'sync' });
+    expect(ended.worktreePrune).toEqual([{
+      mirror: repo.cache, status: 0, stderr: null,
+      taskBranches: [{ branch: repo.task_branch, result: 'failed', stderr: expect.stringContaining(repo.task_branch) }],
+      quarantineBranches: []
+    }]);
+    expectSchemaValid('end-result.schema.json', 'end --execute that could not delete the task branch', { ok: true, command: 'end', data: ended });
+    expect(git(['--git-dir', repo.cache, 'rev-parse', '--verify', '--quiet', `refs/heads/${repo.task_branch}`], undefined, true).status).toBe(0);
+  });
+
+  it('unlocks the checkout of a task whose root was reached through a symlink, which Git records under its real path', async () => {
+    const real = await makeTempDir('chora-teardown-real-');
+    const linked = path.join(await makeTempDir('chora-teardown-link-'), 'agent');
+    await fs.symlink(real, linked);
+    const root = path.join(linked, 'root');
+    const sources = await makeTempDir('chora-teardown-src-');
+    await initRoot(root);
+    await makeSourceRepo(sources, 'repo-a');
+    await scanRepos(root, sources, true);
+    const taskRoot = (await startTask(root, 'linked-root', ['repo-a'], {}, { deps: 'off', refreshLocal: false })).taskRoot as string;
+    const repo = (await readManifest(taskRoot)).repos['repo-a'];
+    const repoPath = path.join(taskRoot, repo.path);
+    git(['--git-dir', repo.cache, 'worktree', 'lock', '--reason', 'initializing', repoPath]);
+    // The task root is under the symlink; the path Git recorded is not.
+    expect(taskRoot.startsWith(`${linked}${path.sep}`)).toBe(true);
+    expect(lockedWorktrees(repo.cache)).toEqual([{ path: path.join(real, path.relative(linked, repoPath)), reason: 'initializing' }]);
+
+    const ended = await endTask(root, taskRoot, true, { reclaim: 'sync' });
+    expect(ended.worktreePrune).toEqual([{
+      mirror: repo.cache, status: 0, stderr: null,
+      taskBranches: [{ branch: repo.task_branch, result: 'deleted', stderr: null }],
+      quarantineBranches: []
+    }]);
+    expect(lockedWorktrees(repo.cache)).toEqual([]);
+    expect(await fs.readdir(path.join(repo.cache, 'worktrees')).catch(() => [])).toEqual([]);
+  });
+
+  it('keeps the lock of a worktree outside the ended task root, also of one whose path starts with the task root', async () => {
+    const fixture = await startTaskFixture('mirror-neighbour');
+    const repo = (await readManifest(fixture.taskRoot)).repos['repo-a'];
+    // A sibling whose name extends the task root's (as the terminating sentinel's does) is not under the task root.
+    const neighbour = `${fixture.taskRoot}-neighbour`;
+    git(['--git-dir', repo.cache, 'worktree', 'add', '-q', '--detach', neighbour, repo.task_branch]);
+    git(['--git-dir', repo.cache, 'worktree', 'lock', '--reason', 'initializing', neighbour]);
+    git(['--git-dir', repo.cache, 'worktree', 'lock', '--reason', 'initializing', fixture.repoPath]);
+
+    const ended = await endTask(fixture.root, fixture.taskRoot, true, { reclaim: 'sync' });
+    expect(ended.worktreePrune).toEqual([{
+      mirror: repo.cache, status: 0, stderr: null,
+      taskBranches: [{ branch: repo.task_branch, result: 'deleted', stderr: null }],
+      quarantineBranches: []
+    }]);
+    expect(lockedWorktrees(repo.cache)).toEqual([{ path: neighbour, reason: 'initializing' }]);
+    await expect(fs.readFile(path.join(neighbour, 'README.md'), 'utf8')).resolves.toBe('# repo-a\n');
   });
 });

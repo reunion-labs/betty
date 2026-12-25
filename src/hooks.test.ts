@@ -1,5 +1,4 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Ajv2020 } from 'ajv/dist/2020.js';
@@ -12,6 +11,8 @@ import { HOOK_EVENTS, planHooks, publicHookPlan, readHookConfig, type HookEvent 
 import { dispatchHookEvent, executeHookRun, failureHooks, fireHooks, prepareHookEvent, retryHook, successfulHookResult } from './hooks.js';
 import { assertDurableHookStore, assertNoLiveRepoHooks, claimRun, listHookRuns, newHookId, readRun, recordPath, resolveHookRun, saveRun, waitForHook, type HookRun } from './hooks-store.js';
 import { depsRemoved, dependencyMigration, parseDepsMode } from './deps.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDir } from './testing/index.js';
 
 let base: string;
 let root: string;
@@ -20,7 +21,7 @@ let sources: string;
 let eventLog: string;
 
 beforeEach(async () => {
-  base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-hooks-'));
+  base = await makeTempDir('chora-hooks-');
   root = path.join(base, 'root'); configHome = path.join(base, 'config'); sources = path.join(base, 'sources');
   eventLog = path.join(base, 'events.jsonl');
   await fs.mkdir(configHome); await fs.mkdir(sources);
@@ -224,7 +225,7 @@ describe('workspace lifecycle Hook integration', () => {
     await expect(waitForHook(root, run.id, 0)).rejects.toThrow('not been cancelled');
     await expect(endTask(root, taskRoot, true, { reclaim: 'sync' })).rejects.toThrow('may still be using');
     await fs.writeFile(gate, 'release');
-    expect((await waitForHook(root, run.id, 10)).status).toBe('succeeded');
+    expect((await waitForHook(root, run.id, externalTimeout(10))).status).toBe('succeeded');
     expect((await entries())[0].cwd).toContain('/repos/a');
     await endTask(root, taskRoot, true, { reclaim: 'sync' });
     expect((await readRun(root, run.id)).status).toBe('succeeded');
@@ -243,7 +244,7 @@ describe('workspace lifecycle Hook integration', () => {
     await expect(fs.stat(started.taskRoot as string)).rejects.toMatchObject({ code: 'ENOENT' });
     const run = (await listHookRuns(root)).find((item) => item.hookId === 'after')!;
     await fs.writeFile(gate, 'release');
-    expect((await waitForHook(root, run.id, 10)).status).toBe('succeeded');
+    expect((await waitForHook(root, run.id, externalTimeout(10))).status).toBe('succeeded');
     expect((await entries())[0]).toMatchObject({ workspaceExists: false, repoExists: false, context: { result: { archiveRoot: ended.archiveRoot } } });
     expect(await fs.readFile(run.stdoutPath, 'utf8')).toBe('');
   });
@@ -253,7 +254,8 @@ describe('workspace lifecycle Hook integration', () => {
     const { started } = await single(definition('timeout', ['workspace.create.after'], { timeout_ms: 150 }), script);
     expect(started).toMatchObject({ mainOperation: 'succeeded' });
     const run = (await listHookRuns(root))[0];
-    expect(run).toMatchObject({ status: 'timed-out', exitCode: 124 });
+    // The documented error of a timed-out run is the signal that ended it, not an exit code message.
+    expect(run).toMatchObject({ status: 'timed-out', exitCode: 124, error: 'SIGKILL' });
     expect((await waitForHook(root, run.id, 0)).status).toBe('timed-out');
     await expect(waitForHook(root, run.id, -1)).rejects.toThrow('nonnegative');
   });
@@ -276,7 +278,11 @@ describe('workspace lifecycle Hook integration', () => {
   it('vetoes before timeouts and rechecks tracked changes made by a destruction Hook', async () => {
     await repo('a');
     await writeConfig(configHome, 'global', [definition('timeout', ['workspace.create.before'], { timeout_ms: 80 })], 'setInterval(()=>{},1000);');
-    await expect(startTask(root, 'timed-pre', ['a'], {}, { refreshLocal: false })).rejects.toMatchObject({ code: 'BLOCKING_STATE', details: { hooks: { veto: true, runs: [{ status: 'timed-out' }] } } });
+    const vetoed = await startTask(root, 'timed-pre', ['a'], {}, { refreshLocal: false }).then(() => { throw new Error('Expected a veto'); }, (error) => error);
+    expect(vetoed).toMatchObject({ code: 'BLOCKING_STATE', details: { hooks: { veto: true, runs: [{ status: 'timed-out', exitCode: 124, error: 'SIGKILL' }] } } });
+    const [timedOut] = vetoed.details.hooks.runs;
+    expect(timedOut).toMatchObject({ stdoutPath: expect.stringContaining(timedOut.id), stderrPath: expect.stringContaining(timedOut.id) });
+    expect(vetoed.hint).toContain(`hooks status ${timedOut.id} --json`);
     await fs.unlink(path.join(configHome, 'hooks.json'));
     const source = path.join(sources, 'a');
     await writeConfig(source, 'repo', [definition('change', ['workspace.destroy.before', 'workspace.operation.failed'])],
@@ -425,7 +431,8 @@ describe('Hook persistence and explicit recovery', () => {
     const link = path.join(base, 'interpreter'); await fs.symlink(interpreter, link);
     const cfg = await writeConfig(configHome, 'global', [definition('bad', ['workspace.destroy.after'], { interpreter: link })]);
     expect(cfg).toBeTruthy();
-    await expect(prepareHookEvent(root, taskRoot, manifest, 'workspace.destroy.after', { operation: 'destroy' })).rejects.toThrow('interpreter must live outside');
+    await expect(prepareHookEvent(root, taskRoot, manifest, 'workspace.destroy.after', { operation: 'destroy' })).rejects.toMatchObject({ code: 'VALIDATION_ERROR',
+      message: expect.stringContaining('interpreter must live outside'), details: { interpreterPath: await fs.realpath(interpreter), configPath: cfg.configPath, hookId: 'bad' } });
   });
 
   it('retains the original failure when failure notification configuration itself is invalid', async () => {

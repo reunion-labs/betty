@@ -1,14 +1,14 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readHookConfig } from './hooks-config.js';
 import { run } from './shell.js';
+import { makeTempDir } from './testing/index.js';
 
 const examples = path.join(process.cwd(), 'skills/chora/references/hook-examples');
 let base: string;
-beforeEach(async () => { base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-hook-examples-')); });
+beforeEach(async () => { base = await makeTempDir('chora-hook-examples-'); });
 afterEach(async () => { await fs.rm(base, { recursive: true, force: true }); });
 
 async function place(files: Record<string, string>) {

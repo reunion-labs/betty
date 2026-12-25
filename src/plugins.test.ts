@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
@@ -13,6 +12,7 @@ import {
 } from './plugins.js';
 import { CliError, unexpectedError } from './errors.js';
 import { fakeCheckoutProvider, fakeTerminalLauncher } from './testing/fakes.js';
+import { makeTempDirSync } from './testing/index.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RENAMED: ProductIdentity = { name: 'chora', displayName: 'Chora', packageName: 'chora', legacyNames: ['chora'] };
@@ -20,7 +20,7 @@ const temporaries: string[] = [];
 const fixturePackage = path.join(repoRoot, 'node_modules', `at-test-plugin-${process.pid}`);
 
 function temp(): string {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'plugins-'));
+  const directory = makeTempDirSync('plugins-');
   temporaries.push(directory);
   return directory;
 }

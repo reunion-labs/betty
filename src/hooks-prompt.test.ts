@@ -1,5 +1,4 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -18,6 +17,8 @@ import { resolveAgentRunner } from './agent-runners.js';
 import { createAgentHookRequest } from './hooks-prompt.js';
 import { dispatchHookEvent, executeHookRun, failureHooks, fireHooks, pendingHookResult, prepareHookEvent, retryHook } from './hooks.js';
 import type { Manifest } from './types.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDir } from './testing/index.js';
 
 let base: string, root: string, config: string, source: string, log: string, orderLog: string;
 const runnerScript = `import fs from 'node:fs';
@@ -40,7 +41,7 @@ if (process.argv[3].startsWith('fail-')) process.exit(9);
 `;
 const PROMPT = 'Inspect the task and record the result.';
 beforeEach(async () => {
-  base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-prompt-hook-'));
+  base = await makeTempDir('chora-prompt-hook-');
   root = path.join(base, 'root'); config = path.join(base, 'config'); source = path.join(base, 'sources/one');
   log = path.join(base, 'executions.jsonl'); orderLog = path.join(base, 'order.jsonl');
   await fs.mkdir(config); await fs.mkdir(source, { recursive: true });
@@ -419,14 +420,11 @@ it('no longer offers caller completion, operation continuation, or Hook trust co
     expect(commands.find((command) => command.name() === name)!.options.map((option) => option.long)).not.toContain('--trust-hook');
   }
   for (const name of ['complete', 'continue', 'trust']) {
-    const errors: string[] = [];
     const program = createProgram({ stdout: () => undefined, stderr: () => undefined, setExitCode: () => undefined });
     const hooks = program.commands.find((command) => command.name() === 'hooks')!;
     expect(hooks.commands.map((command) => command.name())).not.toContain(name);
-    hooks.exitOverride().configureOutput({ writeErr: (text) => { errors.push(text); }, writeOut: () => undefined });
     await expect(program.parseAsync(['node', 'chora', '--root', root, '--json', 'hooks', name, 'unused'], { from: 'node' }))
-      .rejects.toMatchObject({ code: 'commander.unknownCommand', exitCode: 1 });
-    expect(errors.join('')).toContain(`unknown command '${name}'`);
+      .rejects.toMatchObject({ code: 'VALIDATION_ERROR', exitCode: 1, message: `unknown command '${name}'`, details: { commanderCode: 'commander.unknownCommand' } });
   }
 });
 
@@ -663,7 +661,7 @@ it('keeps asynchronous runner execution alive after destroy and never overrides 
   const run = (await listHookRuns(root)).find((entry) => entry.context.event === 'workspace.destroy.after')!;
   expect(run.hook).toMatchObject({ executor: 'runner', mode: 'async' });
   await expect(fs.stat(taskRoot)).rejects.toMatchObject({ code: 'ENOENT' });
-  await fs.writeFile(gate, 'go'); expect((await waitForHook(root, run.id, 5)).status).toBe('succeeded');
+  await fs.writeFile(gate, 'go'); expect((await waitForHook(root, run.id, externalTimeout(5))).status).toBe('succeeded');
   expect((await records())[0].request.context.result.archiveRoot).toBe(destroyed.archiveRoot);
 });
 
@@ -737,8 +735,14 @@ it('validates the runner catalog and literal executable definitions before any a
     await expect(startTask(root, 'invalid', ['one'], {}, { refreshLocal: false })).rejects.toMatchObject({ code: 'CONFIG_ERROR' });
   }
   await global([prompt('inactive', ['workspace.create.before'], { enabled: false })]);
-  await expect(startTask(root, 'override', ['one'], {}, { refreshLocal: false, hookExecutor: 'runner' })).rejects.toThrow('runner name');
+  await expect(startTask(root, 'override', ['one'], {}, { refreshLocal: false, hookExecutor: 'runner' })).rejects.toMatchObject({ code: 'CONFIG_ERROR',
+    message: expect.stringContaining('runner name'), details: { configPath: path.join(config, 'hooks.json'), hookId: 'inactive' } });
   expect((await cli('start', 'bad-executor', '--repo', 'one', '--hook-executor', 'auto')).code).toBe(1);
+  // A runner error raised while planning a prompt Hook also names that Hook and its configuration.
+  await fs.writeFile(file, JSON.stringify({ schema_version: 1, runners: {} }));
+  await global([prompt('needs-runner', ['workspace.create.before'], { executor: 'runner', runner: 'fixture' })]);
+  await expect(startTask(root, 'unconfigured', ['one'], {}, { refreshLocal: false })).rejects.toMatchObject({ code: 'CONFIG_ERROR',
+    message: 'Agent runner is not configured.', details: { configPath: file, runner: 'fixture', hookId: 'needs-runner', hookConfigPath: path.join(config, 'hooks.json') } });
 });
 
 it('keeps standalone event dispatch and notifications observable without a lifecycle owner', async () => {

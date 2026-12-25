@@ -1,9 +1,10 @@
 import fs from 'node:fs/promises';
-import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { configError, gitError } from './errors.js';
+import { resolvedGitPath } from './git-state.js';
 import { rewrittenRemoteUrl } from './remote-url.js';
-import { git, run } from './shell.js';
+import { git, lastOutput, run, type RunResult } from './shell.js';
 
 async function realpathOrSelf(value: string): Promise<string> {
   try {
@@ -13,39 +14,43 @@ async function realpathOrSelf(value: string): Promise<string> {
   }
 }
 
-function resolvedGitPath(repoPath: string, value: string): string {
-  return path.isAbsolute(value) ? value : path.resolve(repoPath, value);
+function readCommonDir(repoPath: string): RunResult {
+  return git(['rev-parse', '--git-common-dir'], repoPath, true);
 }
 
-export async function repoCommonDir(repoPath: string): Promise<string | null> {
-  const result = git(['rev-parse', '--git-common-dir'], repoPath, true);
-  if (result.status !== 0 || !result.stdout.trim()) {
-    return null;
-  }
-  return realpathOrSelf(resolvedGitPath(repoPath, result.stdout.trim()));
+function commonDirFrom(repoPath: string, result: RunResult): string | null {
+  return result.status === 0 && result.stdout.trim() ? resolvedGitPath(repoPath, result.stdout.trim()) : null;
+}
+
+// Doctor passes the `git rev-parse --git-common-dir` result it already has as
+// `commonDir`, and the readWorktreeHooksPath and worktreeHooksPath results as
+// `hooksPath` and `expected`; other callers let these helpers ask Git.
+export async function repoCommonDir(repoPath: string, commonDir = readCommonDir(repoPath)): Promise<string | null> {
+  const resolved = commonDirFrom(repoPath, commonDir);
+  return resolved === null ? null : realpathOrSelf(resolved);
 }
 
 export async function worktreeCommonDirMatches(repoPath: string, expectedMirror: string): Promise<boolean> {
   return (await repoCommonDir(repoPath)) === (await realpathOrSelf(expectedMirror));
 }
 
-function gitCommonDirPath(repoPath: string): string {
-  const result = git(['rev-parse', '--git-common-dir'], repoPath, true);
-  return result.status === 0 && result.stdout.trim()
-    ? resolvedGitPath(repoPath, result.stdout.trim())
-    : path.join(repoPath, '.git');
+export function worktreeHooksPath(repoPath: string, commonDir = readCommonDir(repoPath)): string {
+  return path.join(commonDirFrom(repoPath, commonDir) ?? path.join(repoPath, '.git'), 'hooks');
 }
 
-export function worktreeHooksPath(repoPath: string): string {
-  return path.join(gitCommonDirPath(repoPath), 'hooks');
+export function readWorktreeHooksPath(repoPath: string): RunResult {
+  return git(['config', '--worktree', '--get', 'core.hooksPath'], repoPath, true);
 }
 
-export async function worktreeHooksPathMatches(repoPath: string): Promise<boolean> {
-  const hooksPath = git(['config', '--worktree', '--get', 'core.hooksPath'], repoPath, true);
+export async function worktreeHooksPathMatches(
+  repoPath: string,
+  hooksPath = readWorktreeHooksPath(repoPath),
+  expected?: string
+): Promise<boolean> {
   if (hooksPath.status !== 0) {
     return false;
   }
-  return (await realpathOrSelf(hooksPath.stdout.trim())) === (await realpathOrSelf(worktreeHooksPath(repoPath)));
+  return (await realpathOrSelf(hooksPath.stdout.trim())) === (await realpathOrSelf(expected ?? worktreeHooksPath(repoPath)));
 }
 
 export function worktreeIsNotBare(repoPath: string): boolean {
@@ -170,7 +175,8 @@ export function switchWorktreeToBranch(worktreePath: string, branch: string, sha
 // a killed move repairable (`git worktree repair`). The lock reason says whose
 // lock it is: a process killed before the unlock leaves the lock behind, and
 // whoever finds it later can tell from the reason that the owner is gone.
-export function moveWorktree(mirror: string, from: string, to: string, lockReason: string): void {
+// `beforeUnlock` runs once the worktree has moved, still under the lock.
+export function moveWorktree(mirror: string, from: string, to: string, lockReason: string, beforeUnlock?: () => void): void {
   // Like mv, `git worktree move` moves into a directory that exists, which would be the wrong place.
   if (existsSync(to)) {
     throw gitError(`Cannot move a worktree onto a path that exists: ${to}`, undefined, { from, to });
@@ -180,9 +186,83 @@ export function moveWorktree(mirror: string, from: string, to: string, lockReaso
   try {
     git(['--git-dir', mirror, 'worktree', 'move', '-f', '-f', from, to]);
     at = to;
+    beforeUnlock?.();
   } finally {
     unlockWorktree(mirror, at);
   }
+}
+
+export interface WorktreeSubmodules {
+  /** Where Git keeps the submodule repositories of this worktree, `<mirror>/worktrees/<name>/modules`. */
+  modules: string;
+  /** The `git submodule status --recursive` lines of the submodules that are checked out. */
+  checkedOut: string[];
+  /** The gitlinks of the worktree's index that hold a repository, relative to the worktree; Git counts these. */
+  gitlinks: string[];
+}
+
+// Git refuses to move (or remove) a linked worktree that holds submodule repositories, also with `-f -f`: it does
+// when the worktree's own `modules/` directory exists, which `git submodule deinit` leaves behind, or else when a
+// gitlink of its index holds a repository (`<path>/.git` is one, or a gitfile that names one), registered in
+// .gitmodules or not. These are the same two checks, so that a caller can refuse before it starts a move that would
+// fail. A rename and `git worktree repair` instead would break the relative paths that tie each submodule to its
+// repository under `modules/`. Null when neither check finds anything.
+export function worktreeSubmodules(worktreePath: string): WorktreeSubmodules | null {
+  const modules = resolvedGitPath(worktreePath, git(['rev-parse', '--git-path', 'modules'], worktreePath).stdout.trim());
+  const gitlinks = populatedGitlinks(worktreePath);
+  if (!statSync(modules, { throwIfNoEntry: false })?.isDirectory() && gitlinks.length === 0) {
+    return null;
+  }
+  // ' ' and '+' mark a checked-out submodule, '-' one that is not; 'U' marks a conflict whether or not the submodule is
+  // checked out. `git submodule status` fails on a gitlink that .gitmodules does not register.
+  const checkedOut = git(['submodule', 'status', '--recursive'], worktreePath, true)
+    .stdout.split('\n')
+    .filter((line) => /^[ +]/.test(line));
+  return { modules, checkedOut, gitlinks };
+}
+
+// The index of a large repo is far beyond the default output limit.
+const LS_FILES_ARGS = ['ls-files', '--stage', '-z'];
+const LS_FILES_MAX_BUFFER_BYTES = 1024 * 1024 * 1024;
+
+// The gitlinks of a worktree's index (relative paths) whose path holds a repository, registered in .gitmodules or not.
+// A failure throws.
+function populatedGitlinks(worktreePath: string): string[] {
+  return gitlinksHoldingRepository(worktreePath, run('git', LS_FILES_ARGS, { cwd: worktreePath, maxBufferBytes: LS_FILES_MAX_BUFFER_BYTES }).stdout);
+}
+
+// The same gitlinks of a worktree or a clone for end's plan, which reports a failed `git ls-files` as a block instead
+// of failing the plan: thrown from the final check after archival, the failure would leave the moved protected files
+// in the staging directory.
+export function listPopulatedGitlinks(checkoutPath: string): { gitlinks: string[]; error: Record<string, unknown> | null } {
+  const result = run('git', LS_FILES_ARGS, { cwd: checkoutPath, maxBufferBytes: LS_FILES_MAX_BUFFER_BYTES, allowFailure: true });
+  if (result.status !== 0) {
+    // What a failed listing printed may be most of a large index.
+    return {
+      gitlinks: [],
+      error: { command: `git ${LS_FILES_ARGS.join(' ')}`, status: result.status, stderr: lastOutput(result.stderr).text, stdout: lastOutput(result.stdout).text }
+    };
+  }
+  return { gitlinks: gitlinksHoldingRepository(checkoutPath, result.stdout), error: null };
+}
+
+function gitlinksHoldingRepository(checkoutPath: string, index: string): string[] {
+  // Every stage counts, as for Git: a conflicted gitlink has no stage 0.
+  const gitlinks = new Set<string>();
+  for (const record of index.split('\0')) {
+    const gitlink = /^160000 [0-9a-f]+ \d\t(.*)$/s.exec(record);
+    if (gitlink) {
+      gitlinks.add(gitlink[1]);
+    }
+  }
+  return [...gitlinks].filter((gitlink) => holdsRepository(checkoutPath, gitlink));
+}
+
+// Whether the path of a submodule, relative to the checkout, holds a repository as Git tests it: `<path>/.git` is a
+// repository, or a gitfile that names one.
+export function holdsRepository(checkoutPath: string, submodulePath: string): boolean {
+  const dotGit = path.join(checkoutPath, submodulePath, '.git');
+  return existsSync(dotGit) && git(['rev-parse', '--resolve-git-dir', dotGit], checkoutPath, true).status === 0;
 }
 
 export interface LockedWorktree {
@@ -190,22 +270,66 @@ export interface LockedWorktree {
   reason: string;
 }
 
-// The worktrees of a mirror that carry a lock, with the reason each was locked
-// for, read from the mirror's administrative directories (`worktrees/<name>/locked`
-// holds the reason, `worktrees/<name>/gitdir` the path of the worktree's `.git`
-// file; the path is where Git has the worktree registered, which need not
-// exist). Git prints lock reasons in `worktree list --porcelain` only from 2.31.
-export function lockedWorktrees(mirror: string): LockedWorktree[] {
+export interface WorktreeRecord {
+  /** The worktree's administrative directory in the mirror, `<mirror>/worktrees/<name>`. */
+  admin: string;
+  /** Where Git has the worktree registered, which need not exist. */
+  path: string;
+  /** The reason of its lock, or null when it is not locked. */
+  lock: string | null;
+}
+
+// Since Git 2.48 a linked worktree can be recorded with relative paths (`git worktree add --relative-paths`, or the
+// configuration `worktree.useRelativePaths`), in two files: `worktrees/<name>/gitdir` holds the path of the worktree's
+// `.git` file relative to `worktrees/<name>`, and the `gitdir:` line of the worktree's `.git` file holds the path of
+// `worktrees/<name>` relative to the worktree (write_worktree_linking_files in Git's worktree.c; its documentation
+// still says "absolute path" for the first and names no base for either). Git works the path out between the real
+// paths of both directories, so it is resolved against the real path of the directory the file is in, which differs
+// from the path the caller holds when a link on the way changes the depth. An absolute path stays as written.
+function resolveLinkedPath(directory: string, recorded: string): string {
+  if (path.isAbsolute(recorded)) {
+    return recorded;
+  }
+  let real = directory;
+  try {
+    real = realpathSync(directory);
+  } catch {
+    // A directory that is gone has no real path; the lexical one is the best answer left.
+  }
+  return path.resolve(real, recorded);
+}
+
+/** The worktree directory a `worktrees/<name>/gitdir` record names (the content of the file, `<worktree>/.git`). */
+export function recordedWorktreePath(admin: string, gitdir: string): string {
+  return path.dirname(resolveLinkedPath(admin, gitdir.trim()));
+}
+
+/** The administrative directory the `gitdir:` line of a worktree's `.git` file names, or null when there is none. */
+export function gitfileAdminDirectory(worktree: string, gitfile: string): string | null {
+  const recorded = /^gitdir: (.*)$/m.exec(gitfile)?.[1];
+  return recorded === undefined ? null : resolveLinkedPath(worktree, recorded);
+}
+
+// The worktrees a mirror has registered, read from its administrative
+// directories (`worktrees/<name>/gitdir` holds the path of the worktree's `.git`
+// file, `worktrees/<name>/locked` the reason of a lock). Git prints lock reasons
+// in `worktree list --porcelain` only from 2.31.
+export function worktreeRecords(mirror: string): WorktreeRecord[] {
   const administrative = path.join(mirror, 'worktrees');
-  const locked: LockedWorktree[] = [];
+  const records: WorktreeRecord[] = [];
   for (const name of safeReaddir(administrative)) {
-    const reason = safeRead(path.join(administrative, name, 'locked'));
     const gitdir = safeRead(path.join(administrative, name, 'gitdir'));
-    if (reason !== null && gitdir !== null) {
-      locked.push({ path: path.dirname(gitdir.trim()), reason: reason.trim() });
+    if (gitdir !== null) {
+      const admin = path.join(administrative, name);
+      records.push({ admin, path: recordedWorktreePath(admin, gitdir), lock: safeRead(path.join(administrative, name, 'locked'))?.trim() ?? null });
     }
   }
-  return locked;
+  return records;
+}
+
+// The worktrees of a mirror that carry a lock, with the reason each was locked for.
+export function lockedWorktrees(mirror: string): LockedWorktree[] {
+  return worktreeRecords(mirror).flatMap((record) => (record.lock === null ? [] : [{ path: record.path, reason: record.lock }]));
 }
 
 function safeReaddir(dir: string): string[] {

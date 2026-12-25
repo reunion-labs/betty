@@ -52,7 +52,8 @@ export async function runHookProcess(command: string, args: string[], options: {
       child.once('error', (error) => { clearTimeout(timer); resolve({ exitCode: 127, timedOut: false, error: error.message }); });
       child.once('exit', (code, signal) => {
         clearTimeout(timer);
-        resolve({ exitCode: timedOut ? 124 : code ?? 1, timedOut, error: signal });
+        // A timed-out run reports 124 and the timeout's signal, never the code it may have exited with as the timer fired.
+        resolve({ exitCode: timedOut ? 124 : code ?? 1, timedOut, error: signal ?? (code && !timedOut ? `Hook exited with code ${code}.` : null) });
       });
     });
   } finally {

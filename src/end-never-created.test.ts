@@ -1,6 +1,5 @@
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +13,8 @@ import { scanRepos, writeRegistry } from './registry.js';
 import { git } from './shell.js';
 import { endTask, startTask } from './task.js';
 import type { ManifestRepo } from './types.js';
+import { makeTempDir } from './testing/index.js';
+import { lockedWorktrees } from './worktree.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const schemaDir = path.join(repoRoot, 'docs', 'json-schemas');
@@ -54,7 +55,7 @@ let root: string;
 let sources: string;
 
 beforeEach(async () => {
-  base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-never-created-'));
+  base = await makeTempDir('chora-never-created-');
   root = path.join(base, 'root');
   sources = path.join(base, 'sources');
   vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
@@ -229,8 +230,10 @@ describe('end planning for repos whose checkout was never created', () => {
     });
     expect(ended).not.toHaveProperty('maintenanceError');
     expect(ended.worktreePrune).toEqual([
-      { mirror: manifest.repos['repo-a'].cache, status: 0, stderr: null },
-      { mirror: repo.cache, status: expect.any(Number), stderr: expect.any(String) }
+      { mirror: manifest.repos['repo-a'].cache, status: 0, stderr: null,
+        taskBranches: [{ branch: manifest.repos['repo-a'].task_branch, result: 'absent', stderr: null }], quarantineBranches: [] },
+      { mirror: repo.cache, status: expect.any(Number), stderr: expect.any(String),
+        taskBranches: [{ branch: repo.task_branch, result: 'absent', stderr: null }], quarantineBranches: [] }
     ]);
     expect((ended.worktreePrune as Array<{ status: number }>)[1].status).toBeGreaterThan(0);
     expectSchemaValid('end-result.schema.json', 'end --execute with a never-created repo that has no mirror', { ok: true, command: 'end', data: ended });
@@ -257,6 +260,8 @@ describe('end planning for repos whose checkout was never created', () => {
     const ended = await endTask(root, taskRoot, true, { reclaim: 'sync' });
     expect(ended).toMatchObject({ dryRun: false, removedTaskRoot: taskRoot, worktreePrune: [{ mirror: repo.cache, status: 0, stderr: null }] });
     expect(registeredWorktrees(repo.cache)).toEqual(registered);
+    // end unlocks only worktrees registered under the ended task root, never by the lock's text.
+    expect(lockedWorktrees(repo.cache)).toEqual([{ path: await fs.realpath(other), reason: repoPath }]);
     await expect(fs.readFile(path.join(other, 'README.md'), 'utf8')).resolves.toBe('# repo-a\n');
   });
 });

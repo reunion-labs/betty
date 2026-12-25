@@ -1,12 +1,12 @@
 import fs from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { unsupportedNodeError } from './node-version.js';
+import { makeTempDir } from './testing/index.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const packageJson = createRequire(import.meta.url)('../package.json') as { version: string; engines: { node: string } };
@@ -16,7 +16,7 @@ const temporaryDirs: string[] = [];
 type RunCli = (typeof import('./index.js'))['runCli'];
 
 async function temporaryDir(): Promise<string> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-node-guard-'));
+  const dir = await makeTempDir('chora-node-guard-');
   temporaryDirs.push(dir);
   return dir;
 }

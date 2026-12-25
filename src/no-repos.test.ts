@@ -1,6 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +14,7 @@ import { rootPaths } from './paths.js';
 import { scanRepos } from './registry.js';
 import { git } from './shell.js';
 import { addReposToTask, doctorTask, endTask, listTasks, startTask, statusTask } from './task.js';
+import { makeTempDir } from './testing/index.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const schemaDir = path.join(repoRoot, 'docs', 'json-schemas');
@@ -46,14 +46,14 @@ async function makeSourceRepo(parent: string, name: string): Promise<string> {
 }
 
 async function makeEmptyRoot(): Promise<string> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-norepos-root-'));
+  const root = await makeTempDir('chora-norepos-root-');
   await initRoot(root);
   return root;
 }
 
 async function makeRootWithRepos(names: string[]): Promise<{ root: string; sources: string }> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-norepos-root-'));
-  const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-norepos-src-'));
+  const root = await makeTempDir('chora-norepos-root-');
+  const sources = await makeTempDir('chora-norepos-src-');
   await initRoot(root);
   for (const name of names) {
     await makeSourceRepo(sources, name);
@@ -495,7 +495,7 @@ describe('resuming repository-free and repository tasks', () => {
 });
 
 describe('end planning for files at the task root', () => {
-  it('classifies drafts as archive entries, build output as delete, and protects entries whose names contain the terminating infix', async () => {
+  it('classifies drafts and build output as archive entries, dependency directories as delete, and protects entries whose names contain the terminating infix', async () => {
     const root = await makeEmptyRoot();
     const { taskRoot } = await startNoRepo(root, 'end-plan-task-files');
 
@@ -507,6 +507,8 @@ describe('end planning for files at the task root', () => {
     });
     await fs.mkdir(path.join(taskRoot, 'dist'), { recursive: true });
     await fs.writeFile(path.join(taskRoot, 'dist', 'bundle.js'), 'throw 1;\n');
+    // Nothing at the task root is ignored by Git, so build output is unsaved work; a dependency install is not.
+    await writeTree(taskRoot, { 'node_modules/pkg/index.js': 'installed\n' });
 
     const dry = await endTask(root, taskRoot, false);
     expect(dry).toMatchObject({ dryRun: true, hasBlock: false, requiresArchiveUntracked: true, requiresArchiveUnpushed: false });
@@ -515,12 +517,13 @@ describe('end planning for files at the task root', () => {
     expect(plan.unpushed).toEqual([]);
     expect(plan.errors).toEqual([]);
     expect([...plan.archive].sort()).toEqual([
+      'dist',
       'leftover.terminating-1700000000000-deadbeef',
       'prompt-draft.md',
       'prompt.terminating-notes.md',
       'research'
     ]);
-    expect(plan.delete).toEqual(['dist']);
+    expect(plan.delete).toEqual(['node_modules']);
     expect(Object.keys(dry.plan as object)).toEqual(['__task-files__']);
     expectSchemaValid('end-result.schema.json', 'no-repos end dry-run', { ok: true, command: 'end', data: dry });
   });
@@ -563,8 +566,8 @@ describe('end --execute with task-root files', () => {
       'prompt-draft.md': '# Prompt draft\n',
       'research/notes.md': 'research findings\n'
     });
-    await fs.mkdir(path.join(taskRoot, 'dist'), { recursive: true });
-    await fs.writeFile(path.join(taskRoot, 'dist', 'bundle.js'), 'rebuildable\n');
+    await fs.mkdir(path.join(taskRoot, 'node_modules'), { recursive: true });
+    await fs.writeFile(path.join(taskRoot, 'node_modules', 'index.js'), 'rebuildable\n');
 
     const ended = await endTask(root, taskRoot, true, { archiveUntracked: true, reclaim: 'sync' });
     const archiveRoot = path.join(rootPaths(root).archive, id);
@@ -583,7 +586,7 @@ describe('end --execute with task-root files', () => {
       'research/notes.md': 'research findings\n'
     });
     await expect(fs.access(path.join(archiveRoot, 'protected-untracked'))).rejects.toMatchObject({ code: 'ENOENT' });
-    await expect(fs.access(path.join(archiveRoot, 'task-files', 'dist'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(fs.access(path.join(archiveRoot, 'task-files', 'node_modules'))).rejects.toMatchObject({ code: 'ENOENT' });
     // Context and generated surfaces are archived as usual.
     await expect(fs.access(path.join(archiveRoot, 'context', 'manifest.yaml'))).resolves.toBeUndefined();
     await expect(fs.access(path.join(archiveRoot, 'AGENTS.md'))).resolves.toBeUndefined();
@@ -724,7 +727,7 @@ describe('end with a task-root .claude/ left by Claude Code', () => {
   ])('archives .claude whole when it is %s, without looking inside', async (_label, kind) => {
     const root = await makeEmptyRoot();
     const { taskRoot, id } = await startNoRepo(root, `end-claude-${kind}`);
-    const target = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-claude-target-'));
+    const target = await makeTempDir('chora-claude-target-');
     try {
       await writeTree(target, { 'scheduled_tasks.lock': 'lock\n' });
       if (kind === 'symlink') {
@@ -817,7 +820,7 @@ describe('end --execute when an interrupted run left task-files in a staging dir
     expect(readdirSync(rootPaths(root).tasks).filter((entry) => entry.includes('.terminating-'))).toEqual([]);
 
     await fs.copyFile(path.join(stranded, 'task-files', 'prompt-draft.md'), draft);
-    const gc = await runCli(['--root', root, '--json', 'gc']);
+    const gc = await runCli(['--root', root, '--json', 'gc', '--delete-protected']);
     expect(gc.exitCode).toBe(0);
     expect((JSON.parse(gc.stdout) as { data: { reaped: string[] } }).data.reaped).toEqual([stranded]);
 

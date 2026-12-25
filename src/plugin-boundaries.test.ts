@@ -30,7 +30,8 @@ function isScopedOrPlugin(specifier: string): boolean {
 
 /**
  * Violations of the core's boundary: it depends on no plugin and on nothing of a
- * package scope, and its shipped code never imports its own test helpers; `files`
+ * package scope, and its shipped code never imports its own test helpers (the tests
+ * and the test support under test-support/, which the build leaves out, may); `files`
  * maps a path relative to src to its text.
  */
 function boundaryViolations(files: Record<string, string>): string[] {
@@ -39,7 +40,7 @@ function boundaryViolations(files: Record<string, string>): string[] {
     for (const specifier of specifiers(text)) {
       if (isScopedOrPlugin(specifier)) violations.push(`${file} imports ${specifier}; the core depends on no plugin or scoped package`);
       else if (specifier.startsWith('.') && /(^|\/)plugins\//.test(specifier)) violations.push(`${file} imports ${specifier}; the core has no bundled plugin sources`);
-      else if (specifier.startsWith('.') && /(^|\/)testing\//.test(specifier) && !file.startsWith('testing/') && !file.endsWith('.test.ts')) violations.push(`${file} imports test helpers ${specifier}`);
+      else if (specifier.startsWith('.') && /(^|\/)testing\//.test(specifier) && !file.startsWith('testing/') && !file.startsWith('test-support/') && !file.endsWith('.test.ts')) violations.push(`${file} imports test helpers ${specifier}`);
     }
   }
   return violations;
@@ -51,6 +52,12 @@ describe('core import boundaries', () => {
     expect(Object.keys(files)).toContain('plugin-api.ts');
     expect(Object.keys(files)).toContain('testing/index.ts');
     expect(boundaryViolations(files)).toEqual([]);
+  });
+
+  it('builds and measures no test support: test-support/ is left out of the build and of coverage', () => {
+    const build = JSON.parse(fs.readFileSync(path.join(src, '..', 'tsconfig.build.json'), 'utf8')) as { exclude: string[] };
+    expect(build.exclude).toContain('src/test-support/**');
+    expect(fs.readFileSync(path.join(src, '..', 'vitest.config.ts'), 'utf8')).toMatch(/exclude: \[[^\]]*'src\/test-support\/\*\*'/);
   });
 
   it('declares no dependency on a plugin or on a scoped package', () => {
@@ -65,6 +72,7 @@ describe('core import boundaries', () => {
       'c.ts': "const m = await import('@acme/other');",
       'd.ts': "import './testing/fakes.js';",
       'e.test.ts': "import { fakePlugin } from './testing/index.js';",
+      'test-support/f.ts': "import { externalTimeout } from '../testing/external-timeout.js';",
       'testing/index.ts': "import { z } from './fakes.js';\nimport zod from 'zod';\nimport fs from 'node:fs';"
     })).toEqual([
       'task.ts imports @acme/chora-plugin-example; the core depends on no plugin or scoped package',

@@ -6,6 +6,7 @@ import YAML from 'yaml';
 import { z } from 'zod';
 import { currentIdentity } from './distribution.js';
 import { configError } from './errors.js';
+import { schemaIssues } from './fsutil.js';
 import { readEnvVar } from './identity.js';
 import { remoteAppSchema, remoteIdSchema, remoteTargetSchema } from './remote-config.js';
 
@@ -122,19 +123,12 @@ export function defaultLaunchConfig(): LaunchConfig {
   return { schema_version: 1 };
 }
 
-function formatIssues(error: z.ZodError): Array<Record<string, string>> {
-  return error.issues.map((issue) => ({
-    path: issue.path.join('.'),
-    message: issue.message
-  }));
-}
-
 function validateLaunchConfig(value: unknown, filePath: string): LaunchConfig {
   const parsed = launchConfigSchema.safeParse(value);
   if (!parsed.success) {
     throw configError('Launch config schema validation failed.', 'Fix the launch.yaml fields or remove the file to use defaults.', {
       filePath,
-      issues: formatIssues(parsed.error)
+      issues: schemaIssues(parsed.error)
     });
   }
   return parsed.data;

@@ -1,6 +1,5 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { git } from './shell.js';
@@ -33,6 +32,8 @@ import {
   type PoolEntryMeta,
   type PoolPaths
 } from './pool-store.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDir } from './testing/index.js';
 
 const COMMIT = 'a'.repeat(40);
 let base = '';
@@ -69,11 +70,11 @@ async function exists(file: string): Promise<boolean> {
 }
 
 async function waitUntilGone(file: string): Promise<void> {
-  await vi.waitFor(async () => expect(await exists(file)).toBe(false), { timeout: 10_000 });
+  await vi.waitFor(async () => expect(await exists(file)).toBe(false), { timeout: externalTimeout(10_000) });
 }
 
 beforeEach(async () => {
-  base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-pool-store-'));
+  base = await makeTempDir('chora-pool-store-');
   paths = poolPaths(base, 'alpha');
 });
 
@@ -211,7 +212,7 @@ describe('discarding', () => {
     const tree = await makeWorktreeDir('aaaa0001');
     await discardTree(paths, path.join(base, 'no-mirror.git'), tree, 'background');
     expect(await exists(tree)).toBe(false);
-    await vi.waitFor(async () => expect(await fs.readdir(paths.trash)).toEqual([]), { timeout: 10_000 });
+    await vi.waitFor(async () => expect(await fs.readdir(paths.trash)).toEqual([]), { timeout: externalTimeout(10_000) });
   });
 
   it('discards a claim: the tree and the claim file', async () => {
@@ -454,6 +455,49 @@ describe('fill lock', () => {
     await second!.release();
     // No staged file is left behind.
     expect(await fs.readdir(paths.dir)).toEqual([]);
+  });
+
+  it('is renewed by its owner, so that a long fill is not taken over while it works', async () => {
+    const lock = (await acquirePoolLock(paths))!;
+    const acquired = (await readPoolLockOwner(paths))!;
+    expect(acquired).not.toHaveProperty('renewedAt');
+    const later = Date.parse(acquired.startedAt) + POOL_LOCK_STALE_MS + 1000;
+    expect(poolLockLive(acquired, later)).toBe(false);
+    expect(await lock.held()).toBe(true);
+    expect(await lock.renew()).toBe(true);
+    const renewed = (await readPoolLockOwner(paths))!;
+    // The acquisition time and the identity stay; only the renewal moves.
+    expect(renewed).toMatchObject({ pid: acquired.pid, startedAt: acquired.startedAt, nonce: acquired.nonce, renewedAt: expect.any(String) });
+    expect(poolLockLive({ ...renewed, renewedAt: new Date(later - 1000).toISOString() }, later)).toBe(true);
+    expect(poolLockLive({ ...renewed, renewedAt: new Date(later - POOL_LOCK_STALE_MS - 1).toISOString() }, later)).toBe(false);
+    // A renewal that is not a string (another writer) counts as none.
+    expect(poolLockLive({ ...renewed, renewedAt: 5 } as never, later)).toBe(false);
+    expect(await acquirePoolLock(paths)).toBeNull();
+    // A lock that another process took over meanwhile is not renewed, and the owner learns that it lost it.
+    await fs.writeFile(paths.lock, JSON.stringify({ pid: process.pid, startedAt: acquired.startedAt, nonce: 'someone-else' }));
+    expect(await lock.held()).toBe(false);
+    expect(await lock.renew()).toBe(false);
+    expect(await readPoolLockOwner(paths)).toEqual({ pid: process.pid, startedAt: acquired.startedAt, nonce: 'someone-else' });
+    await lock.release();
+    expect(await exists(paths.lock)).toBe(true);
+    expect((await fs.readdir(paths.dir)).filter((name) => name.includes('.tmp'))).toEqual([]);
+  });
+
+  it('leaves a lock its live owner renewed recently, however long ago it was taken, and takes over one renewed too long ago', async () => {
+    await fs.mkdir(paths.dir, { recursive: true });
+    const longAgo = new Date(Date.now() - POOL_LOCK_STALE_MS - 60_000).toISOString();
+    const renewed = { pid: process.pid, startedAt: longAgo, nonce: 'long-fill', renewedAt: new Date().toISOString() };
+    await fs.writeFile(paths.lock, JSON.stringify(renewed));
+    expect(await acquirePoolLock(paths)).toBeNull();
+    expect(await readPoolLockOwner(paths)).toEqual(renewed);
+    // The same fill, silent for longer than the limit: probably a recycled pid, as for an unrenewed lock.
+    await fs.writeFile(paths.lock, JSON.stringify({ ...renewed, renewedAt: longAgo }));
+    const lock = (await acquirePoolLock(paths))!;
+    expect(lock).not.toBeNull();
+    expect(await readPoolLockOwner(paths)).toMatchObject({ pid: process.pid });
+    expect((await readPoolLockOwner(paths))?.nonce).not.toBe('long-fill');
+    await lock.release();
+    expect(await exists(paths.lock)).toBe(false);
   });
 
   it('does not remove a lock that another process took over meanwhile', async () => {

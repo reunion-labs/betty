@@ -1,5 +1,4 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
@@ -9,6 +8,7 @@ import type { ValidateFunction } from 'ajv';
 import { runCli } from './index.js';
 import { writeManifest } from './manifest.js';
 import { workspaceFileName } from './templates.js';
+import { makeTempDir } from './testing/index.js';
 
 type ManifestInput = Parameters<typeof writeManifest>[1];
 
@@ -18,7 +18,7 @@ const examplesDir = path.join(repoRoot, 'examples', 'ide-open');
 const tempDirs: string[] = [];
 
 async function tempDir(prefix: string): Promise<string> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  const dir = await makeTempDir(prefix);
   tempDirs.push(dir);
   return dir;
 }
@@ -103,9 +103,16 @@ describe('chora open --ide CLI wiring', () => {
       command: 'open',
       error: {
         code: 'VALIDATION_ERROR',
-        message: 'IDE open rejects --target, --app, --agent, --terminal and --mode.'
+        message: 'IDE open rejects --target, --app, --agent, --terminal and --mode.',
+        hint: expect.stringContaining('--ide alone'),
+        details: { conflicting: [_flag] }
       }
     });
+  });
+
+  it('lists every conflicting flag in the order of the message', async () => {
+    const result = await cli(['--json', 'open', 'demo', '--mode', 'tab', '--ide', 'cursor', '--app', 'client', '--target', 'dev'], noIpcEnv());
+    expect(JSON.parse(result.stderr)).toMatchObject({ error: { details: { conflicting: ['--target', '--app', '--mode'] } } });
   });
 
   it('rejects an unsupported IDE name with the supported list', async () => {

@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ChoraRepoListCommandResult",
+  "description": "`repo ls`: the registered repos, sorted by name, as repos.yaml holds them with the defaults filled in. Read-only: it writes no run record and runs no Git. An empty registry gives an empty array.",
+  "type": "object",
+  "required": [
+    "ok",
+    "command",
+    "data"
+  ],
+  "properties": {
+    "ok": {
+      "const": true
+    },
+    "command": {
+      "const": "repo ls"
+    },
+    "data": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "repo",
+          "git_url",
+          "local_path",
+          "source_preference",
+          "base_ref",
+          "read_only",
+          "hooks",
+          "mirror",
+          "pool"
+        ],
+        "properties": {
+          "repo": {
+            "type": "string",
+            "minLength": 1
+          },
+          "git_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As registered in repos.yaml; null when the entry has only a local_path."
+          },
+          "local_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As registered in repos.yaml; null when the entry has only a git_url."
+          },
+          "source_preference": {
+            "enum": [
+              "local-first",
+              "git-url-first"
+            ]
+          },
+          "base_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The registered base_ref; null when the entry has none (start then falls back to main)."
+          },
+          "read_only": {
+            "type": "boolean"
+          },
+          "hooks": {
+            "type": "boolean",
+            "description": "False when the entry has `hooks: false`: no lifecycle Hook of the repo runs."
+          },
+          "mirror": {
+            "type": "boolean",
+            "description": "Whether the repo's mirror exists under cache/mirrors."
+          },
+          "pool": {
+            "type": "boolean",
+            "description": "Whether the repo has a worktree pool: a pool.yaml entry with a depth above 0."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "loggedAt": {
+      "type": "string"
+    },
+    "logDir": {
+      "type": "string"
+    },
+    "startedAt": { "type": "string" },
+    "durationMs": { "type": "integer", "minimum": 0 },
+    "version": { "type": "string" }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "repo-scan-result.schema.json",
+  "title": "Chora repo scan result",
+  "description": "The data of `repo scan <dir> [--write] [--replace]`. `scanned` is always the raw detection. `registry` and `actions` are present only with --write.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["scanned"],
+  "properties": {
+    "scanned": {
+      "description": "Every immediate child Git repository of the directory, by name, as the scan detects it (what --replace would write).",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/entry" }
+    },
+    "registry": {
+      "description": "The registry after the merge: with --write, a registered repo keeps its read_only, source_preference, base_ref, git_url and hooks and takes the scanned local_path (and the scanned git_url only when it had none); with --replace it takes the whole detection (keeping hooks: false).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repos"],
+      "properties": {
+        "repos": { "type": "object", "additionalProperties": { "$ref": "#/$defs/entry" } }
+      }
+    },
+    "actions": {
+      "description": "Per scanned repo: added (not registered before), updated (its entry changed) or unchanged (the entry already said what the merge gives; nothing is written when every repo is unchanged).",
+      "type": "object",
+      "additionalProperties": { "enum": ["added", "updated", "unchanged"] }
+    }
+  },
+  "$defs": {
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_preference", "read_only"],
+      "properties": {
+        "git_url": { "type": "string", "minLength": 1 },
+        "local_path": { "type": "string", "minLength": 1 },
+        "source_preference": { "enum": ["local-first", "git-url-first"] },
+        "base_ref": { "type": "string", "minLength": 1 },
+        "read_only": { "type": "boolean" },
+        "hooks": { "type": "boolean", "description": "false turns off the repo's lifecycle Hooks. A scan writes only false, but an entry that was registered with true keeps it." }
+      }
+    }
+  }
+}

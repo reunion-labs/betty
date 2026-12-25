@@ -1,5 +1,4 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import * as cache from './cache.js';
@@ -8,6 +7,8 @@ import { rootPaths } from './paths.js';
 import { addRepo, readRegistry, writeRegistry } from './registry.js';
 import { pullRegisteredRepos } from './repo-pull.js';
 import { git } from './shell.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDir } from './testing/index.js';
 
 async function makeUpstreamRepo(parent: string, name: string): Promise<string> {
   const repo = path.join(parent, `${name}.git`);
@@ -41,7 +42,7 @@ async function commitAndPushFromAnotherClone(parent: string, upstream: string, l
 }
 
 async function makeWorkspaceRoot(): Promise<string> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-repo-pull-root-'));
+  const root = await makeTempDir('chora-repo-pull-root-');
   await initRoot(root);
   return root;
 }
@@ -49,8 +50,8 @@ async function makeWorkspaceRoot(): Promise<string> {
 describe('pullRegisteredRepos', () => {
   it('classifies every documented local-pull outcome and refreshes mirrors', async () => {
     const root = await makeWorkspaceRoot();
-    const upstreams = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-repo-pull-upstream-'));
-    const workdirs = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-repo-pull-local-'));
+    const upstreams = await makeTempDir('chora-repo-pull-upstream-');
+    const workdirs = await makeTempDir('chora-repo-pull-local-');
 
     // happy: clean worktree with a new upstream commit -> pulled with before != after
     const happyUpstream = await makeUpstreamRepo(upstreams, 'happy');
@@ -185,12 +186,12 @@ describe('pullRegisteredRepos', () => {
       mirrorFailed: 1
     });
     expect(result.summary.mirrorFetched + result.summary.mirrorFailed).toBe(result.summary.total);
-  }, 90_000);
+  }, externalTimeout(90_000));
 
   it('filters by name and rejects unknown repos', async () => {
     const root = await makeWorkspaceRoot();
-    const upstreams = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-repo-pull-upstream-'));
-    const workdirs = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-repo-pull-local-'));
+    const upstreams = await makeTempDir('chora-repo-pull-upstream-');
+    const workdirs = await makeTempDir('chora-repo-pull-local-');
     const alphaUpstream = await makeUpstreamRepo(upstreams, 'alpha');
     const alphaLocal = await cloneFromUpstream(workdirs, alphaUpstream, 'alpha');
     const bravoUpstream = await makeUpstreamRepo(upstreams, 'bravo');
@@ -229,15 +230,15 @@ describe('pullRegisteredRepos', () => {
 
   it('demotes unexpected non-CliError throws from ensureMirror to a failed entry', async () => {
     const root = await makeWorkspaceRoot();
-    const upstreams = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-repo-pull-upstream-'));
-    const workdirs = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-repo-pull-local-'));
+    const upstreams = await makeTempDir('chora-repo-pull-upstream-');
+    const workdirs = await makeTempDir('chora-repo-pull-local-');
     const upstream = await makeUpstreamRepo(upstreams, 'unexpected');
     const local = await cloneFromUpstream(workdirs, upstream, 'unexpected');
     await addRepo(root, 'unexpected', { localPath: local });
 
-    // Stage an unparseable mirror metadata file: readLastFetch parses it lazily,
-    // so the throw escapes ensureMirror unwrapped.
-    await fs.writeFile(rootPaths(root).lastFetch, 'not-json');
+    // A directory where the mirror metadata file belongs: recording the fetch fails
+    // with a plain filesystem error, which escapes ensureMirror unwrapped.
+    await fs.mkdir(rootPaths(root).lastFetch, { recursive: true });
 
     const result = await pullRegisteredRepos(root);
     const entry = result.repos.find((repoEntry) => repoEntry.repo === 'unexpected');
@@ -249,8 +250,8 @@ describe('pullRegisteredRepos', () => {
     // A git_url-only entry exercises the git-url-first branch of resolveRepoSource
     // through the batch path so mirror initialization without local_path is covered.
     const root = await makeWorkspaceRoot();
-    const upstreams = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-repo-pull-upstream-'));
-    const workdirs = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-repo-pull-local-'));
+    const upstreams = await makeTempDir('chora-repo-pull-upstream-');
+    const workdirs = await makeTempDir('chora-repo-pull-local-');
     const upstream = await makeUpstreamRepo(upstreams, 'remote-pref');
     await cloneFromUpstream(workdirs, upstream, 'remote-pref-seed');
 

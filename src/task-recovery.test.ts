@@ -1,21 +1,26 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
-import os from 'node:os';
+import { createRequire } from 'node:module';
 import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { initRoot } from './init.js';
 import { scanRepos } from './registry.js';
 import { readManifest, writeManifest } from './manifest.js';
 import { addReposToTask, endTask, startTask } from './task.js';
-import { git } from './shell.js';
+import { git, run } from './shell.js';
 import { newHookId, saveRun, type HookRun } from './hooks-store.js';
 import { listHookLocks } from './hooks-lock.js';
 import { processAlive } from './hooks-process.js';
+import { lockedWorktrees } from './worktree.js';
+import { mirrorPath } from './cache.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDir } from './testing/index.js';
 
 let base: string, root: string, taskRoot: string;
 beforeEach(async () => {
-  base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-add-recovery-')); root = path.join(base, 'root');
+  base = await makeTempDir('chora-add-recovery-'); root = path.join(base, 'root');
   vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
   for (const name of ['one', 'two', 'three']) {
     const dir = path.join(base, 'sources', name); await fs.mkdir(dir, { recursive: true }); await fs.writeFile(path.join(dir, 'README.md'), name);
@@ -101,7 +106,7 @@ it('keeps the dead teardown lock and fails end --execute while a task Hook run i
   await saveRun(root, { id, taskId: task.id, status: 'prepared', pid: null, createdAt: now, heartbeatAt: null, hook: { timeout_ms: 1000, cwd: 'snapshot' },
     context: { workspace: { taskRoot }, execution: { cwd: path.join(root, 'hook-runs', 'artifacts', id) } } } as HookRun);
   await expect(endTask(root, taskRoot, true, { reclaim: 'sync' })).rejects.toMatchObject({
-    code: 'BLOCKING_STATE', message: 'Workspace Hook execution or teardown is locked.', details: { owner, taskId: task.id }
+    code: 'BLOCKING_STATE', message: 'Workspace Hook execution or teardown is locked.', details: { owner, taskId: task.id, recovery: { declined: true, runIds: [id] } }
   });
   expect(JSON.parse(await fs.readFile(target, 'utf8'))).toEqual(owner);
   await expect(fs.stat(evidence)).rejects.toMatchObject({ code: 'ENOENT' });
@@ -154,4 +159,42 @@ it('records the fetched base when a preserved task branch shares no history with
   expect((await readManifest(taskRoot)).repos.two.base_ref_resolved_sha).toBe(advanced);
   expect(result).toMatchObject({ addedRepos: ['two'], doctor: { operational: true, ok: false, health: 'degraded', summary: { drift: 1, repairable: 0, error: 0 } } });
   expect((result.doctor as { checks: unknown[] }).checks).toContainEqual(expect.objectContaining({ repo: 'two', check: 'base-ancestor', expected: advanced, ok: false, state: 'drift' }));
+});
+
+it('quarantines and recreates a checkout that a start killed in its git worktree add left locked', async () => {
+  const mirror = mirrorPath(root, 'one'), REAL_GIT = run('sh', ['-c', 'command -v git']).stdout.trim();
+  // `git worktree add` keeps the new worktree locked "initializing" until its checkout is done. This `git` lets the add
+  // finish, puts the lock of the new task's worktree back and kills the start, as a SIGKILL during the checkout leaves it.
+  const bin = path.join(base, 'kill-in-add'); await fs.mkdir(bin);
+  await fs.writeFile(path.join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" worktree add "*) '${REAL_GIT}' "$@"; status=$?; for d in '${mirror}'/worktrees/*; do case "$(cat "$d/gitdir")" in *task-killed-*) printf initializing > "$d/locked";; esac; done; kill -9 $PPID; exit $status;; esac\nexec '${REAL_GIT}' "$@"\n`);
+  await fs.chmod(path.join(bin, 'git'), 0o755);
+  const coreRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const script = `const [moduleUrl, root] = process.argv.slice(1); const { startTask } = await import(moduleUrl); await startTask(root, 'killed', ['one'], {}, { refreshLocal: false });`;
+  const child = spawn(process.execPath, ['--import', createRequire(import.meta.url).resolve('tsx'), '--input-type=module', '-e', script, '--', pathToFileURL(path.join(coreRoot, 'src', 'task.ts')).href, root], {
+    cwd: coreRoot, env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}` }
+  });
+  expect(await new Promise((resolve) => child.on('close', (_code, signal) => resolve(signal)))).toBe('SIGKILL');
+  expect(lockedWorktrees(mirror)).toEqual([expect.objectContaining({ path: expect.stringContaining('task-killed-'), reason: 'initializing' })]);
+
+  const resumed = await startTask(root, 'killed', ['one'], {}, { refreshLocal: false });
+  const killedRoot = resumed.taskRoot as string, repo = (await readManifest(killedRoot)).repos.one;
+  expect(resumed).toMatchObject({ resumed: true, doctor: { ok: true } });
+  expect(await fs.readdir(path.join(killedRoot, 'quarantine'))).toEqual([expect.stringMatching(/^one-/)]);
+  expect(git(['branch', '--show-current'], path.join(killedRoot, repo.path)).stdout.trim()).toBe(repo.task_branch);
+  expect(lockedWorktrees(mirror)).toEqual([]);
+}, externalTimeout(90_000));
+
+it('unlocks an unhealthy checkout of the task whatever its lock before resume moves it into quarantine', async () => {
+  const manifest = await readManifest(taskRoot), repo = manifest.repos.one, directory = path.join(taskRoot, repo.path);
+  // Off its task branch the checkout is unhealthy; a lock with a reason no sweep knows used to make every resume fail
+  // with 'cannot move a locked working tree'.
+  git(['checkout', '-q', '--detach'], directory);
+  git(['--git-dir', repo.cache, 'worktree', 'lock', '--reason', 'held by a person', directory]);
+  const resumed = await startTask(root, 'recovery', ['one', 'two', 'three'], {}, { refreshLocal: false });
+  expect(resumed).toMatchObject({ resumed: true, doctor: { ok: true } });
+  const quarantined = await fs.readdir(path.join(taskRoot, 'quarantine'));
+  expect(quarantined).toEqual([expect.stringMatching(/^one-/)]);
+  expect(git(['branch', '--show-current'], path.join(taskRoot, 'quarantine', quarantined[0])).stdout.trim()).toBe('');
+  expect(git(['branch', '--show-current'], directory).stdout.trim()).toBe(repo.task_branch);
+  expect(lockedWorktrees(repo.cache)).toEqual([]);
 });

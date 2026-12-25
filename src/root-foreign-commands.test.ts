@@ -1,12 +1,11 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import type { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { resetDistribution, setDistribution } from './distribution.js';
 import { createProgram } from './index.js';
-import { runCli } from './testing/index.js';
+import { runCli, makeTempDir } from './testing/index.js';
 
 // Every command, and every Hook subcommand, against a root that belongs to another product: the core identity
 // against a root of the fixture profile `other`, and the profile against a root of the core. The foreign tree must
@@ -23,6 +22,8 @@ const ROOT_COMMANDS: Record<string, string[]> = {
   'prompt set': ['--text', 'hello'],
   'prompt clear': [],
   'repo scan': ['/nonexistent-scan-dir'],
+  'repo ls': [],
+  'repo show': ['some-repo'],
   'repo pull': [],
   'repo add': ['some-repo', '--local-path', '/nonexistent-repo'],
   'business add': ['some-business', '--repo', 'some-repo', '--checkout', 'full'],
@@ -101,7 +102,7 @@ function leafCommands(command: Command, prefix = ''): string[] {
 
 const temporaries: string[] = [];
 async function temp(): Promise<string> {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'root-foreign-commands-'));
+  const directory = await makeTempDir('root-foreign-commands-');
   temporaries.push(directory);
   return directory;
 }

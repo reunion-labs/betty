@@ -17,11 +17,13 @@ In Plato's *Timaeus*, *chora* is the receptacle that gives everything that comes
 Requires Node.js 22 or newer. Chora does not install a runtime; on an older Node.js every command exits 1 with `NODE_UNSUPPORTED`.
 
 ```bash
-npm install -g @reunion-labs/chora
+npm install -g --allow-scripts=@reunion-labs/chora @reunion-labs/chora
 chora --version
 ```
 
-A global install also installs the bundled `chora` skill for supported coding agents. Set `CHORA_SKIP_AUTO_SKILL_INSTALL=1` to skip that, and run `chora skill install --json` later. The skill is also what teaches a coding agent the workflow, so most users keep it.
+A global install also installs the bundled `chora` skill for supported coding agents and enables automatic updates. Both happen in the package's install script, which npm 12 and later run only when `--allow-scripts` names the package. If you installed without the flag, run the same command again; `chora skill install --json` adds the skill but not the updates.
+
+The skill teaches a coding agent the workflow, so most users keep it. To install only the CLI, set `CHORA_SKIP_AUTO_SKILL_INSTALL=1` for the install command, and run `chora skill install --json` later if you want the skill.
 
 ## Quick start
 

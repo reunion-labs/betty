@@ -1,6 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +11,7 @@ import { readManifest } from './manifest.js';
 import { scanRepos } from './registry.js';
 import { git } from './shell.js';
 import { addReposToTask, startTask } from './task.js';
+import { makeTempDir } from './testing/index.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const schemaDir = path.join(repoRoot, 'docs', 'json-schemas');
@@ -39,13 +39,9 @@ let root = '';
 let sources = '';
 
 beforeEach(async () => {
-  base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-remove-cli-'));
+  base = await makeTempDir('chora-remove-cli-');
   root = path.join(base, 'root');
   sources = path.join(base, 'sources');
-  const gitconfig = path.join(base, 'user.gitconfig');
-  await fs.writeFile(gitconfig, '');
-  vi.stubEnv('GIT_CONFIG_GLOBAL', gitconfig);
-  vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
   vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
   vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
   await initRoot(root);
@@ -161,6 +157,11 @@ describe('remove-repo and restore-repo through the CLI', () => {
       expect(result.code).toBe(3);
       expectSchemaValid('command-result.schema.json', `${command} missing --repo`, result.err);
       expect(result.err).toMatchObject({ ok: false, command, error: { code: 'CONFIG_ERROR', message: `At least one --repo is required for ${command}.` } });
+      expect(result.err.error.hint).toBe(
+        command === 'remove-repo'
+          ? 'Pass --repo <name>, repeated for more repos; `chora status <task> --json` lists the repos of the task.'
+          : 'Pass --repo <name>, repeated for more repos: the repos whose newest restore point is removed (context/restore-points/<repo>/ in the task).'
+      );
       expect(await runLogs(taskRoot, command)).toHaveLength(1);
     }
     // Without --json the error is printed as text.

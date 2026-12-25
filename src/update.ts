@@ -3,7 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import semver from 'semver';
-import { runBounded, spawnDetached } from './shell.js';
+import { run, runBounded, spawnDetached } from './shell.js';
 import { workerCommand } from './worker-command.js';
 import { unsupportedNodeError } from './node-version.js';
 import { cliName, currentNames, installationEnv, productEnv, readInstallationEnv, readProductEnv } from './distribution.js';
@@ -40,6 +40,68 @@ function alive(pid: number): boolean {
   try { process.kill(pid, 0); return true; }
   catch (error) { return (error as NodeJS.ErrnoException).code !== 'ESRCH'; }
 }
+const BOOT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// An identifier that changes on every boot: the kernel's random boot ID on Linux,
+// the boot session UUID on macOS; undefined where neither can be read. A wall-clock
+// start time is not used, because the clock can move after boot.
+function currentBootId(): string | undefined {
+  try {
+    const value = process.platform === 'darwin'
+      ? run('/usr/sbin/sysctl', ['-n', 'kern.bootsessionuuid'], { allowFailure: true, timeoutMs: 2000 }).stdout
+      : fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8');
+    return BOOT_ID.test(value.trim()) ? value.trim() : undefined;
+  } catch { return undefined; }
+}
+// The PID namespace of this process on Linux (`pid:[4026531836]`); undefined where
+// /proc does not say. Containers that share the host network (and so its host name)
+// but not its PIDs differ here.
+function currentPidNamespace(): string | undefined {
+  try { return fs.readlinkSync('/proc/self/ns/pid'); } catch { return undefined; }
+}
+// Where and in which boot the owner of a lock runs, recorded next to its PID.
+function ownerIdentity(): { host?: string; bootId?: string; pidNamespace?: string } {
+  const host = os.hostname(), bootId = currentBootId(), pidNamespace = currentPidNamespace();
+  return { ...(host ? { host } : {}), ...(bootId ? { bootId } : {}), ...(pidNamespace ? { pidNamespace } : {}) };
+}
+interface LockOwner { pid?: unknown; bootId?: unknown; host?: unknown; pidNamespace?: unknown }
+// Whether the owner's PID means anything here. An installation can be shared with
+// another host or kernel (a network home, a container that mounts the prefix), or
+// with a container that has this host's name but its own PID namespace, whose PIDs
+// and boot IDs prove nothing. Only an owner that recorded this host is local. One
+// that recorded no host is not: an earlier release wrote it (or a process that
+// could not read its host name), and it may still run on such a host or in such a
+// container. Of this host's owners, one that recorded another PID namespace (or
+// one this process cannot read to compare) is not local either; one that recorded
+// none (macOS, or /proc unreadable when it was written) is.
+function localOwner(owner: LockOwner): boolean {
+  if (typeof owner.host !== 'string' || owner.host !== os.hostname()) return false;
+  return typeof owner.pidNamespace !== 'string' || owner.pidNamespace === currentPidNamespace();
+}
+// The owner recorded in a lock still runs: its PID answers a probe (EPERM counts),
+// unless it is local (see localOwner) and recorded a boot ID other than this
+// boot's, which means the PID was reused after a restart. An owner that is not
+// local or recorded no boot ID, and every owner while no boot ID can be read
+// here, is judged by the PID alone.
+function ownerAlive(owner: LockOwner): boolean {
+  if (typeof owner.bootId === 'string' && localOwner(owner)) {
+    const boot = currentBootId();
+    if (boot && boot !== owner.bootId) return false;
+  }
+  return alive(owner.pid as number);
+}
+function validPid(pid: unknown): pid is number {
+  return Number.isSafeInteger(pid) && (pid as number) > 0;
+}
+// An ordinary caller (not `update recover`) takes over a lock, or its recovery
+// lock, only when the owner file names a valid PID of a local owner (see
+// localOwner) whose process is gone; anything else is plain contention and left
+// to `update recover`: unreadable files, owners of another host or PID namespace,
+// and owners that recorded no host, which earlier releases wrote.
+function ownerGone(file: string): boolean {
+  let owner: LockOwner | null;
+  try { owner = readJson<LockOwner>(file); } catch { return false; }
+  return typeof owner === 'object' && owner !== null && validPid(owner.pid) && localOwner(owner) && !ownerAlive(owner);
+}
 function removeEmptyRecoveryLock(directory: string): boolean {
   try { fs.rmdirSync(directory); return true; }
   catch (error) {
@@ -54,15 +116,18 @@ function removeRecoveryOwner(directory: string, filename: string): boolean {
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error; }
   return removeEmptyRecoveryLock(directory);
 }
-function acquireRecoveryLock(lock: string, now: number): (() => void) | null {
+function acquireRecoveryLock(lock: string, now: number, recover: boolean): (() => void) | null {
   const repair = `${lock}.recovery`;
   let entries: string[] | undefined;
   try { entries = fs.readdirSync(repair); }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
   if (entries) {
     if (entries.length === 1 && /^owner-[a-f0-9-]+\.json$/.test(entries[0])) {
-      const owner = readJson<{ pid: number }>(path.join(repair, entries[0]));
-      if (!owner || !Number.isSafeInteger(owner.pid) || owner.pid <= 0 || alive(owner.pid)) return null;
+      const file = path.join(repair, entries[0]);
+      if (recover) {
+        const owner = readJson<LockOwner>(file);
+        if (!owner || !validPid(owner.pid) || ownerAlive(owner)) return null;
+      } else if (!ownerGone(file)) return null;
       // Unique filenames and nonrecursive removal cannot erase a replacement owner.
       if (!removeRecoveryOwner(repair, entries[0])) return null;
     } else {
@@ -75,7 +140,7 @@ function acquireRecoveryLock(lock: string, now: number): (() => void) | null {
   const candidate = fs.mkdtempSync(`${repair}-`), filename = `owner-${randomUUID()}.json`;
   let published = false;
   try {
-    fs.writeFileSync(path.join(candidate, filename), JSON.stringify({ pid: process.pid, startedAt: now }), { mode: 0o600 });
+    fs.writeFileSync(path.join(candidate, filename), JSON.stringify({ pid: process.pid, startedAt: now, ...ownerIdentity() }), { mode: 0o600 });
     // Publish a populated directory so a stale contender cannot replace a live owner.
     try { fs.renameSync(candidate, repair); published = true; }
     catch (error) {
@@ -95,21 +160,33 @@ export function acquireUpdateLock(root: string, recover = false, now = Date.now(
     if (owner?.token === token) fs.rmSync(lock, { recursive: true });
   };
   const recordOwner = () => {
-    try { atomicJson(path.join(lock, 'owner.json'), { pid: process.pid, token, startedAt: now }); }
+    try { atomicJson(path.join(lock, 'owner.json'), { pid: process.pid, token, startedAt: now, ...ownerIdentity() }); }
     catch (error) { fs.rmSync(lock, { recursive: true }); throw error; }
   };
   try { fs.mkdirSync(lock); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-    if (!recover) return null;
-    const releaseRecovery = acquireRecoveryLock(lock, now);
+    // Every caller takes over a lock whose local owner (see localOwner) is gone (a
+    // crashed or interrupted worker, apply or Skill command); only recover also
+    // takes over a lock without an owner file, after the grace below, or one whose
+    // owner is not local (another host's or PID namespace's, or one that recorded
+    // no host), by its PID alone.
+    const ownerFile = path.join(lock, 'owner.json');
+    if (!recover && !ownerGone(ownerFile)) return null;
+    const releaseRecovery = acquireRecoveryLock(lock, now, recover);
     if (!releaseRecovery) return null;
     let acquired = false;
     try {
       try {
-        const owner = readJson<{ pid: number }>(path.join(lock, 'owner.json'));
-        if (owner ? alive(owner.pid) : now - fs.statSync(lock).mtimeMs < UPDATE_TIMEOUT_MS) return null;
-        fs.renameSync(lock, path.join(path.dirname(lock), `abandoned-lock-${randomUUID()}`));
+        // Again under the recovery lock: another caller may have taken over meanwhile.
+        if (recover) {
+          const owner = readJson<LockOwner>(ownerFile);
+          if (owner ? ownerAlive(owner) : now - fs.statSync(lock).mtimeMs < UPDATE_TIMEOUT_MS) return null;
+        } else if (!ownerGone(ownerFile)) return null;
+        const abandoned = path.join(path.dirname(lock), `abandoned-lock-${randomUUID()}`);
+        fs.renameSync(lock, abandoned);
+        // Only this recovery knows the new name; a leftover directory is inert.
+        try { fs.rmSync(abandoned, { recursive: true, force: true }); } catch { /* best effort */ }
       } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
       try { fs.mkdirSync(lock); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'EEXIST') return null; throw error; }
       recordOwner();

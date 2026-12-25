@@ -1,12 +1,13 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { run } from './shell.js';
 import { initializeUpdateInstallation } from './update-store.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDirSync } from './testing/index.js';
 
 // Real launcher scheduling boundary for fixed remote discovery. A complete
 // installed-package layout is built in a temp npm-global prefix (real receipt,
@@ -18,7 +19,7 @@ import { initializeUpdateInstallation } from './update-store.js';
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 async function buildInstalledLayout() {
-  const temporary = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'agent-remote-schedule-')));
+  const temporary = fs.realpathSync(makeTempDirSync('agent-remote-schedule-'));
   const home = path.join(temporary, 'home');
   fs.mkdirSync(home, { recursive: true });
   const prefix = path.join(temporary, 'prefix');
@@ -62,7 +63,7 @@ async function buildInstalledLayout() {
     DISABLE_TELEMETRY: '1', DO_NOT_TRACK: '1', npm_config_registry: 'http://127.0.0.1:9/'
   };
   const launch = (args: string[], extraEnv: NodeJS.ProcessEnv = {}) => run(process.execPath, [path.join(root, 'dist', 'launcher.js'), ...args], {
-    cwd: home, env: { ...baseEnv, ...extraEnv }, allowFailure: true, timeoutMs: 30000
+    cwd: home, env: { ...baseEnv, ...extraEnv }, allowFailure: true, timeoutMs: externalTimeout(30000)
   });
   return { temporary, launch, agentRoot };
 }
@@ -84,7 +85,7 @@ describe('remote discovery scheduling boundary through the real launcher', () =>
       // Sanity: the fixture really does schedule on an ordinary invocation.
       const scheduled = marker('scheduled');
       layout.launch(['--version'], { FIXTURE_REMOTE_WORKER: scheduled });
-      expect(await waitForMarker(scheduled, 5000)).toBe(true);
+      expect(await waitForMarker(scheduled, externalTimeout(5000))).toBe(true);
 
       // Fixed remote locate argv (explicit flag) over non-interactive SSH.
       const locateFlag = marker('locate-flag');
@@ -111,5 +112,5 @@ describe('remote discovery scheduling boundary through the real launcher', () =>
     } finally {
       await fsp.rm(layout.temporary, { recursive: true, force: true });
     }
-  }, 30000);
+  }, externalTimeout(30000));
 });

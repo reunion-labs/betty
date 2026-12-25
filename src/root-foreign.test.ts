@@ -1,17 +1,16 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { resetDistribution, setDistribution } from './distribution.js';
 import { DEFAULT_IDENTITY, type ProductIdentity } from './identity.js';
 import { hookStore, listHookRuns } from './hooks-store.js';
 import { guardedRoot, rootPaths, rootStorage } from './paths.js';
-import { runCli } from './testing/index.js';
+import { runCli, makeTempDir } from './testing/index.js';
 
 // A root that belongs to another product (here `old-tool`) must not be taken over: the core refuses it.
 const temporaries: string[] = [];
 async function temp(): Promise<string> {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'root-foreign-'));
+  const directory = await makeTempDir('root-foreign-');
   temporaries.push(directory);
   return directory;
 }

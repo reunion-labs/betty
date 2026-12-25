@@ -1,8 +1,9 @@
 import os from 'node:os';
 import { z } from 'zod';
-import { configError, validationError } from './errors.js';
-import { ensureDir, readYaml, writeYaml } from './fsutil.js';
+import { validationError } from './errors.js';
+import { ensureDir, exists, parseSchema, readValidatedYaml, writeYaml, type YamlFile } from './fsutil.js';
 import { rootPaths } from './paths.js';
+import { withRootFileLock } from './registry.js';
 import type { RootConfig, RepoBackend } from './types.js';
 import { cliName } from './distribution.js';
 
@@ -45,22 +46,14 @@ export function defaultConfig(): RootConfig {
   };
 }
 
-function formatIssues(error: z.ZodError): Array<Record<string, string>> {
-  return error.issues.map((issue) => ({
-    path: issue.path.join('.'),
-    message: issue.message
-  }));
-}
+const CONFIG_LABEL = 'Agent task config';
 
-function validateConfig(value: unknown, filePath: string): RootConfig {
-  const parsed = configSchema.safeParse(value);
-  if (!parsed.success) {
-    throw configError('Agent task config schema validation failed.', undefined, {
-      filePath,
-      issues: formatIssues(parsed.error)
-    });
-  }
-  return parsed.data;
+// What a reader of config.yaml says about a file it cannot use: the same hint for a syntax error and a schema error.
+function configFile(root: string): YamlFile {
+  return {
+    label: CONFIG_LABEL,
+    hint: `Fix <agent-root>/${rootPaths(root).storage.configDirName}/config.yaml (details.line and details.column, or details.issues, say where), or run \`${cliName()} init --repo-backend worktree --json\`, which replaces a config that does not parse or validate.`
+  };
 }
 
 export function parseRepoBackend(value: unknown): RepoBackend {
@@ -98,8 +91,7 @@ export function effectiveCheckoutWorkers(config: RootConfig): number {
 }
 
 export async function readConfig(root: string): Promise<RootConfig> {
-  const filePath = rootPaths(root).config;
-  return validateConfig(await readYaml<unknown>(filePath, defaultConfig()), filePath);
+  return readValidatedYaml(rootPaths(root).config, configSchema, defaultConfig(), configFile(root));
 }
 
 // The Git parallel checkout worker count for task worktrees under this root.
@@ -110,7 +102,7 @@ export async function readCheckoutWorkers(root: string): Promise<number> {
 export async function writeConfig(root: string, config: RootConfig): Promise<void> {
   const paths = rootPaths(root);
   await ensureDir(paths.configDir);
-  await writeYaml(paths.config, validateConfig(config, paths.config));
+  await writeYaml(paths.config, parseSchema(configSchema, config, paths.config, { label: CONFIG_LABEL }));
 }
 
 // An explicit backend replaces an unreadable config but keeps the other
@@ -121,10 +113,20 @@ async function configWithBackend(root: string, backend: RepoBackend): Promise<Ro
   return { ...current, workspace: { ...current.workspace, repo_backend: repoBackend } };
 }
 
+function withConfigLock<T>(root: string, work: () => Promise<T>): Promise<T> {
+  return withRootFileLock(root, 'config.lock', 'config', 'the config', work);
+}
+
+// Writes only when the file is missing or a backend was passed, so a re-run of `init` cannot overwrite a
+// concurrent `config set`; an existing file is validated but not rewritten.
 export async function ensureConfig(root: string, backend?: RepoBackend): Promise<RootConfig> {
-  const config = backend ? await configWithBackend(root, backend) : await readConfig(root);
-  await writeConfig(root, config);
-  return config;
+  return withConfigLock(root, async () => {
+    const config = backend ? await configWithBackend(root, backend) : await readConfig(root);
+    if (backend || !(await exists(rootPaths(root).config))) {
+      await writeConfig(root, config);
+    }
+    return config;
+  });
 }
 
 export interface ConfigResult {
@@ -138,22 +140,26 @@ function configResult(root: string, config: RootConfig): ConfigResult {
 }
 
 export async function setRepoBackend(root: string, backend: RepoBackend): Promise<ConfigResult> {
-  const config = await readConfig(root);
-  config.workspace.repo_backend = parseRepoBackend(backend);
-  await writeConfig(root, config);
-  return configResult(root, config);
+  return withConfigLock(root, async () => {
+    const config = await readConfig(root);
+    config.workspace.repo_backend = parseRepoBackend(backend);
+    await writeConfig(root, config);
+    return configResult(root, config);
+  });
 }
 
 // A null count removes the setting; it is never written as a null value.
 export async function setCheckoutWorkers(root: string, workers: number | null): Promise<ConfigResult> {
-  const config = await readConfig(root);
-  if (workers === null) {
-    delete config.workspace.checkout_workers;
-  } else {
-    config.workspace.checkout_workers = workers;
-  }
-  await writeConfig(root, config);
-  return configResult(root, config);
+  return withConfigLock(root, async () => {
+    const config = await readConfig(root);
+    if (workers === null) {
+      delete config.workspace.checkout_workers;
+    } else {
+      config.workspace.checkout_workers = workers;
+    }
+    await writeConfig(root, config);
+    return configResult(root, config);
+  });
 }
 
 export async function showConfig(root: string): Promise<ConfigResult> {

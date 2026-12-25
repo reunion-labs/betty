@@ -1,15 +1,40 @@
+import { Ajv2020 } from 'ajv/dist/2020.js';
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
+import { acquireHookWorkspaceLock } from './hooks-lock.js';
+import { hookStore } from './hooks-store.js';
 import { runCli as runCliEntrypoint } from './index.js';
 import { initRoot } from './init.js';
+import { readManifest } from './manifest.js';
 import { rootPaths } from './paths.js';
-import { reapTerminating } from './reclaim.js';
+import { holdsProtectedFiles, previewTerminating, reapTerminating } from './reclaim.js';
 import { scanRepos } from './registry.js';
 import { git } from './shell.js';
 import { endTask, startTask } from './task.js';
+import { stagingWithProtectedFiles } from './task-end-archive.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { jsonSchemaDirectory, makeTempDir } from './testing/index.js';
+
+const validateGcResult = new Ajv2020({ allErrors: true, strict: false }).compile(
+  JSON.parse(readFileSync(path.join(jsonSchemaDirectory(), 'gc-result.schema.json'), 'utf8'))
+);
+
+function expectGcSchemaValid(data: unknown): void {
+  if (!validateGcResult(data)) {
+    throw new Error(`gc-result.schema.json rejected ${JSON.stringify(data)}: ${JSON.stringify(validateGcResult.errors, null, 2)}`);
+  }
+}
+
+async function tree(dir: string, files: Record<string, string>): Promise<void> {
+  for (const [file, content] of Object.entries(files)) {
+    await fs.mkdir(path.dirname(path.join(dir, file)), { recursive: true });
+    await fs.writeFile(path.join(dir, file), content);
+  }
+}
 
 async function makeSourceRepo(parent: string, name: string): Promise<string> {
   const repo = path.join(parent, name);
@@ -46,7 +71,7 @@ async function gone(target: string): Promise<boolean> {
 }
 
 async function waitUntilGone(target: string): Promise<void> {
-  const deadline = Date.now() + 5000;
+  const deadline = Date.now() + externalTimeout(5000);
   while (Date.now() < deadline) {
     if (await gone(target)) {
       return;
@@ -58,8 +83,8 @@ async function waitUntilGone(target: string): Promise<void> {
 
 describe('task workspace reclamation', () => {
   it('reclaims synchronously when reclaim mode is sync', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-reclaim-sync-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-reclaim-src-'));
+    const root = await makeTempDir('chora-reclaim-sync-');
+    const sources = await makeTempDir('chora-reclaim-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -77,8 +102,8 @@ describe('task workspace reclamation', () => {
   });
 
   it('returns before reclamation finishes when reclaim mode defaults to background', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-reclaim-bg-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-reclaim-src-'));
+    const root = await makeTempDir('chora-reclaim-bg-');
+    const sources = await makeTempDir('chora-reclaim-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -99,10 +124,10 @@ describe('task workspace reclamation', () => {
   });
 
   it('reaps leftover sentinels from tasks/ and archive/ while ignoring live entries', async () => {
-    const emptyRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-reap-empty-'));
-    expect(await reapTerminating(emptyRoot)).toEqual({ reaped: [] });
+    const emptyRoot = await makeTempDir('chora-reap-empty-');
+    expect(await reapTerminating(emptyRoot)).toEqual({ reaped: [], skipped: [] });
 
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-reap-'));
+    const root = await makeTempDir('chora-reap-');
     const { tasks, archive } = rootPaths(root);
     await fs.mkdir(tasks, { recursive: true });
     await fs.mkdir(archive, { recursive: true });
@@ -124,12 +149,12 @@ describe('task workspace reclamation', () => {
     expect(await gone(liveArchive)).toBe(false);
 
     // Idempotent: a second pass over the now-clean root reaps nothing.
-    expect(await reapTerminating(root)).toEqual({ reaped: [] });
+    expect(await reapTerminating(root)).toEqual({ reaped: [], skipped: [] });
   });
 
   // Root ignores directory modes, so the read-only directory would not stop removal.
   it.skipIf(process.getuid?.() === 0)('gc reaps a sentinel holding a read-only directory and goes on to the next sentinel', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-reap-read-only-'));
+    const root = await makeTempDir('chora-reap-read-only-');
     await initRoot(root);
     const { tasks, archive } = rootPaths(root);
     const taskSentinel = path.join(tasks, 'task-old-abcd1234.terminating-1700000000000-deadbeef');
@@ -152,8 +177,8 @@ describe('task workspace reclamation', () => {
   });
 
   it('exposes gc and end --reclaim-sync through the CLI', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-reclaim-cli-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-reclaim-src-'));
+    const root = await makeTempDir('chora-reclaim-cli-');
+    const sources = await makeTempDir('chora-reclaim-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -200,5 +225,323 @@ describe('task workspace reclamation', () => {
     expect(gcPayload.command).toBe('gc');
     expect(gcPayload.data.reaped).toContain(straggler);
     expect(await gone(straggler)).toBe(true);
+    expectGcSchemaValid(gcPayload.data);
   });
 });
+
+describe('gc --dry-run', () => {
+  it('lists every sentinel gc would remove, says which staging still holds protected files, and removes nothing', async () => {
+    const emptyRoot = await makeTempDir('chora-gc-preview-empty-');
+    expect(await previewTerminating(emptyRoot)).toEqual({ dryRun: true, sentinels: [] });
+    expect(await previewTerminating(emptyRoot, { deleteProtected: true })).toEqual({ dryRun: true, sentinels: [] });
+
+    const root = await makeTempDir('chora-gc-preview-');
+    const { tasks, archive } = rootPaths(root);
+    const taskSentinel = path.join(tasks, 'task-old-abcd1234.terminating-1700000000000-deadbeef');
+    const untracked = path.join(archive, 'aaaa1111.terminating-1700000000000-cafef00d');
+    const drafts = path.join(archive, 'bbbb2222.terminating-1700000000001-cafef00d');
+    const bare = path.join(archive, 'cccc3333.terminating-1700000000002-cafef00d');
+    await tree(taskSentinel, { 'repos/repo-a/.env.local': 'SECRET=1\n' });
+    await tree(untracked, { 'protected-untracked/repo-a/.env.local': 'SECRET=1\n', 'context/manifest.yaml': 'x' });
+    await tree(drafts, { 'task-files/draft.md': 'draft\n' });
+    await tree(bare, { 'context/manifest.yaml': 'x' });
+    await tree(path.join(tasks, 'task-live-abcd1234'), { 'context/manifest.yaml': 'x' });
+    await tree(path.join(archive, 'abcd1234'), { 'protected-untracked/repo-a/.env.local': 'SECRET=1\n' });
+
+    const preview = await previewTerminating(root);
+    expect(preview).toEqual({
+      dryRun: true,
+      sentinels: expect.arrayContaining([
+        { path: taskSentinel, kind: 'task', holdsProtectedFiles: false, skipReason: null },
+        { path: untracked, kind: 'archive-staging', holdsProtectedFiles: true, taskId: 'aaaa1111', taskLocked: false, skipReason: 'holds-protected-files' },
+        { path: drafts, kind: 'archive-staging', holdsProtectedFiles: true, taskId: 'bbbb2222', taskLocked: false, skipReason: 'holds-protected-files' },
+        { path: bare, kind: 'archive-staging', holdsProtectedFiles: false, taskId: 'cccc3333', taskLocked: false, skipReason: null }
+      ])
+    });
+    expect(preview.sentinels).toHaveLength(4);
+    expectGcSchemaValid(preview);
+    for (const target of [taskSentinel, untracked, drafts, bare]) {
+      expect(await gone(target)).toBe(false);
+    }
+
+    // gc removes the sentinels without a skipReason and skips the others, each in the order of the preview.
+    const reaped = await reapTerminating(root);
+    expect(reaped.reaped).toEqual(preview.sentinels.filter((sentinel) => sentinel.skipReason === null).map((sentinel) => sentinel.path));
+    expect(reaped.skipped.map((entry) => entry.path)).toEqual(preview.sentinels.filter((sentinel) => sentinel.skipReason !== null).map((sentinel) => sentinel.path));
+    // With --delete-protected, the preview and the run agree too.
+    const withDelete = await previewTerminating(root, { deleteProtected: true });
+    expect(withDelete.sentinels.map((sentinel) => sentinel.path).sort()).toEqual([untracked, drafts].sort());
+    expect(withDelete.sentinels.every((sentinel) => sentinel.skipReason === null && sentinel.holdsProtectedFiles)).toBe(true);
+    expect((await reapTerminating(root, { deleteProtected: true })).reaped).toEqual(withDelete.sentinels.map((sentinel) => sentinel.path));
+    expect(await previewTerminating(root)).toEqual({ dryRun: true, sentinels: [] });
+  });
+
+  it('holdsProtectedFiles counts either directory, also when it is empty', async () => {
+    const dir = await makeTempDir('chora-gc-holds-');
+    expect(await holdsProtectedFiles(dir)).toBe(false);
+    await fs.mkdir(path.join(dir, 'task-files'));
+    expect(await holdsProtectedFiles(dir)).toBe(true);
+    await fs.rmdir(path.join(dir, 'task-files'));
+    await fs.mkdir(path.join(dir, 'protected-untracked'));
+    expect(await holdsProtectedFiles(dir)).toBe(true);
+    // A staging path that is not a directory (ENOTDIR) holds nothing.
+    const file = path.join(dir, 'not-a-directory');
+    await fs.writeFile(file, '');
+    expect(await holdsProtectedFiles(file)).toBe(false);
+  });
+
+  it('marks the staging of a task whose workspace lock a live process holds, and only that one', async () => {
+    const root = await makeTempDir('chora-gc-preview-locked-');
+    const sources = await makeTempDir('chora-reclaim-src-');
+    await initRoot(root);
+    await makeSourceRepo(sources, 'repo-a');
+    await scanRepos(root, sources, true);
+    const live = await startTask(root, 'gc-live-end', ['repo-a'], {});
+    const liveRoot = live.taskRoot as string;
+    const liveId = (await readManifest(liveRoot)).task.id;
+    const archive = rootPaths(root).archive;
+    const inFlight = path.join(archive, `${liveId}.terminating-1700000000000-cafef00d`);
+    const deadOwner = path.join(archive, 'dddd4444.terminating-1700000000000-cafef00d');
+    const runLock = path.join(archive, 'eeee5555.terminating-1700000000000-cafef00d');
+    await tree(inFlight, { 'protected-untracked/repo-a/.env.local': 'SECRET=1\n' });
+    await tree(deadOwner, { 'protected-untracked/repo-a/.env.local': 'SECRET=1\n' });
+    await tree(runLock, { 'task-files/draft.md': 'draft\n' });
+    // A dead owner's workspace lock and a live process's run lock do not mark their staging.
+    const locks = path.join(hookStore(root), 'workspace-locks');
+    await fs.mkdir(locks, { recursive: true });
+    const deadPid = spawnSync(process.execPath, ['-e', '0']).pid;
+    await fs.writeFile(path.join(locks, 'dead.json'), JSON.stringify({ id: 'dead', taskId: 'dddd4444', runId: null, pid: deadPid, createdAt: new Date().toISOString() }));
+    await fs.writeFile(path.join(locks, 'run.json'), JSON.stringify({ id: 'run', taskId: 'eeee5555', runId: 'r', pid: process.pid, createdAt: new Date().toISOString() }));
+
+    // The lock an end --execute of the task holds while it stages.
+    const release = await acquireHookWorkspaceLock(root, liveId, liveRoot);
+    try {
+      const preview = await previewTerminating(root);
+      expect(preview.sentinels).toHaveLength(3);
+      expect(preview.sentinels).toEqual(expect.arrayContaining([
+        { path: deadOwner, kind: 'archive-staging', holdsProtectedFiles: true, taskId: 'dddd4444', taskLocked: false, skipReason: 'holds-protected-files' },
+        { path: runLock, kind: 'archive-staging', holdsProtectedFiles: true, taskId: 'eeee5555', taskLocked: false, skipReason: 'holds-protected-files' },
+        { path: inFlight, kind: 'archive-staging', holdsProtectedFiles: true, taskId: liveId, taskLocked: true, skipReason: 'task-locked' }
+      ]));
+      expectGcSchemaValid(preview);
+    } finally {
+      await release();
+    }
+    expect((await previewTerminating(root)).sentinels.find((sentinel) => sentinel.path === inFlight)).toMatchObject({ taskLocked: false });
+  });
+
+  it('gc --dry-run --json names the staging that end --dry-run reports as stranded, gc skips it and gc --delete-protected removes it', async () => {
+    const root = await makeTempDir('chora-gc-preview-cli-');
+    const sources = await makeTempDir('chora-reclaim-src-');
+    await initRoot(root);
+    await makeSourceRepo(sources, 'repo-a');
+    await scanRepos(root, sources, true);
+    const started = await startTask(root, 'gc-preview-cli', ['repo-a'], {});
+    const taskRoot = started.taskRoot as string;
+    const taskId = (await readManifest(taskRoot)).task.id;
+    const stranded = path.join(rootPaths(root).archive, `${taskId}.terminating-1700000000000-deadbeef`);
+    const other = path.join(rootPaths(root).archive, `${taskId}.terminating-1700000000001-deadbeef`);
+    await tree(stranded, { 'protected-untracked/repo-a/.env.local': 'SECRET=1\n' });
+    await tree(other, { 'context/manifest.yaml': 'x' });
+
+    const end = await runCli(['--root', root, '--json', 'end', path.basename(taskRoot), '--dry-run']);
+    expect(JSON.parse(end.stdout).data.executeBlockers).toEqual([{ reason: 'stranded-staging', staging: [stranded] }]);
+    const dry = await runCli(['--root', root, '--json', 'gc', '--dry-run']);
+    expect(dry.exitCode).toBe(0);
+    const payload = JSON.parse(dry.stdout) as { command: string; data: { dryRun: true; sentinels: Array<{ path: string; holdsProtectedFiles: boolean }> } };
+    expect(payload.command).toBe('gc');
+    expect(payload.data.sentinels.filter((sentinel) => sentinel.holdsProtectedFiles).map((sentinel) => sentinel.path)).toEqual([stranded]);
+    expect(payload.data.sentinels.map((sentinel) => sentinel.path).sort()).toEqual([stranded, other]);
+    expectGcSchemaValid(payload.data);
+    expect(await gone(stranded)).toBe(false);
+    expect(await gone(other)).toBe(false);
+
+    const gc = await runCli(['--root', root, '--json', 'gc']);
+    expect(JSON.parse(gc.stdout).data).toMatchObject({
+      reaped: [other],
+      skipped: [{ path: stranded, kind: 'archive-staging', reason: 'holds-protected-files', taskId }]
+    });
+    expect(await gone(stranded)).toBe(false);
+    const forced = await runCli(['--root', root, '--json', 'gc', '--delete-protected']);
+    expect(JSON.parse(forced.stdout).data).toEqual({ reaped: [stranded], skipped: [] });
+    expect(await gone(stranded)).toBe(true);
+  });
+});
+
+describe('gc keeps the staging directories that hold protected files', () => {
+  const holdsHint = 'gc left the staging directories that hold protected files: they may be the only copy of files that an interrupted end --execute moved out of its task. `chora gc --dry-run --json` lists them with holdsProtectedFiles true. For each, copy anything under protected-untracked/<repo>/ that is missing from that task\'s repos back to its path and anything under task-files/ that is missing from the task root back beside it, or confirm that it is not needed, then run `chora gc --delete-protected --json`.';
+  const lockedHint = 'A directory skipped as task-locked belongs to a task whose workspace lock a live process holds, such as an end --execute that is still running: it is left until that process has finished, and `chora gc --dry-run --json` then shows what is left.';
+
+  it('plain gc skips them and those of a locked task, gc --delete-protected removes them but not those of a locked task, each run idempotent', async () => {
+    const root = await makeTempDir('chora-gc-skip-');
+    const sources = await makeTempDir('chora-reclaim-src-');
+    await initRoot(root);
+    await makeSourceRepo(sources, 'repo-a');
+    await scanRepos(root, sources, true);
+    const live = await startTask(root, 'gc-skip-live', ['repo-a'], {});
+    const liveRoot = live.taskRoot as string;
+    const liveId = (await readManifest(liveRoot)).task.id;
+    const { tasks, archive } = rootPaths(root);
+    const taskSentinel = path.join(tasks, 'task-old-abcd1234.terminating-1700000000000-deadbeef');
+    const empty = path.join(archive, 'aaaa1111.terminating-1700000000000-cafef00d');
+    const untracked = path.join(archive, 'bbbb2222.terminating-1700000000000-cafef00d');
+    const drafts = path.join(archive, 'cccc3333.terminating-1700000000000-cafef00d');
+    const lockedWithFiles = path.join(archive, `${liveId}.terminating-1700000000000-cafef00d`);
+    const lockedEmpty = path.join(archive, `${liveId}.terminating-1700000000001-cafef00d`);
+    await tree(taskSentinel, { 'repos/repo-a/.env.local': 'SECRET=1\n' });
+    await fs.mkdir(empty, { recursive: true });
+    await tree(untracked, { 'protected-untracked/repo-a/.env.local': 'SECRET=1\n', 'context/manifest.yaml': 'x' });
+    await tree(drafts, { 'task-files/draft.md': 'draft\n' });
+    await tree(lockedWithFiles, { 'protected-untracked/repo-a/.env.local': 'SECRET=1\n' });
+    await tree(lockedEmpty, { 'context/manifest.yaml': 'x' });
+    const sortByPath = <T extends { path: string }>(entries: T[]): T[] => [...entries].sort((a, b) => a.path.localeCompare(b.path));
+    const gcData = async (...flags: string[]) => {
+      const result = await runCli(['--root', root, '--json', 'gc', ...flags]);
+      expect(result.exitCode).toBe(0);
+      const payload = JSON.parse(result.stdout) as { command: string; data: { reaped: string[]; skipped: Array<{ path: string }>; hint?: string } };
+      expect(payload.command).toBe('gc');
+      expectGcSchemaValid(payload.data);
+      return { ...payload.data, skipped: sortByPath(payload.data.skipped) };
+    };
+    const lockedSkips = sortByPath([
+      { path: lockedWithFiles, kind: 'archive-staging', reason: 'task-locked', taskId: liveId },
+      { path: lockedEmpty, kind: 'archive-staging', reason: 'task-locked', taskId: liveId }
+    ]);
+
+    // The lock an end --execute of the task holds while it stages, taken by this live process.
+    const release = await acquireHookWorkspaceLock(root, liveId, liveRoot);
+    try {
+      // The dry run says what each run would skip, with the same classification.
+      const dry = await runCli(['--root', root, '--json', 'gc', '--dry-run']);
+      const sentinels = (JSON.parse(dry.stdout).data.sentinels as Array<{ path: string; skipReason: string | null }>).map((entry) => [entry.path, entry.skipReason]);
+      expect(sentinels.sort()).toEqual([
+        [taskSentinel, null], [empty, null], [untracked, 'holds-protected-files'], [drafts, 'holds-protected-files'],
+        [lockedWithFiles, 'task-locked'], [lockedEmpty, 'task-locked']
+      ].sort());
+      const dryDelete = await runCli(['--root', root, '--json', 'gc', '--dry-run', '--delete-protected']);
+      expect(dryDelete.exitCode).toBe(0);
+      const dryDeleteData = JSON.parse(dryDelete.stdout).data;
+      expectGcSchemaValid(dryDeleteData);
+      expect(dryDeleteData.dryRun).toBe(true);
+      expect((dryDeleteData.sentinels as Array<{ path: string; skipReason: string | null }>).map((entry) => [entry.path, entry.skipReason]).sort()).toEqual([
+        [taskSentinel, null], [empty, null], [untracked, null], [drafts, null], [lockedWithFiles, 'task-locked'], [lockedEmpty, 'task-locked']
+      ].sort());
+      for (const target of [taskSentinel, empty, untracked, drafts, lockedWithFiles, lockedEmpty]) {
+        expect(await gone(target)).toBe(false);
+      }
+
+      const plain = await gcData();
+      expect(plain.reaped).toEqual([taskSentinel, empty]);
+      expect(plain.skipped).toEqual(sortByPath([
+        { path: untracked, kind: 'archive-staging', reason: 'holds-protected-files', taskId: 'bbbb2222' },
+        { path: drafts, kind: 'archive-staging', reason: 'holds-protected-files', taskId: 'cccc3333' },
+        ...lockedSkips
+      ]));
+      expect(plain.hint).toBe(`${holdsHint} ${lockedHint}`);
+      expect(await readdirSorted(archive)).toEqual([untracked, drafts, lockedWithFiles, lockedEmpty].map((dir) => path.basename(dir)).sort());
+      expect(await fs.readFile(path.join(untracked, 'protected-untracked', 'repo-a', '.env.local'), 'utf8')).toBe('SECRET=1\n');
+      const plainAgain = await gcData();
+      expect(plainAgain).toEqual({ ...plain, reaped: [] });
+
+      const forced = await gcData('--delete-protected');
+      expect(forced.reaped.sort()).toEqual([untracked, drafts].sort());
+      expect(forced.skipped).toEqual(lockedSkips);
+      expect(forced.hint).toBe(lockedHint);
+      expect(await gone(untracked)).toBe(true);
+      expect(await gone(drafts)).toBe(true);
+      expect(await gone(lockedWithFiles)).toBe(false);
+      expect(await gone(lockedEmpty)).toBe(false);
+      expect(await gcData('--delete-protected')).toEqual({ ...forced, reaped: [] });
+    } finally {
+      await release();
+    }
+
+    // Once the lock is released, the empty staging goes with a plain gc and the one with protected files is kept.
+    const unlocked = await gcData();
+    expect(unlocked.reaped).toEqual([lockedEmpty]);
+    expect(unlocked.skipped).toEqual([{ path: lockedWithFiles, kind: 'archive-staging', reason: 'holds-protected-files', taskId: liveId }]);
+    expect(unlocked.hint).toBe(holdsHint);
+    // Every command the hint prints runs as printed: the dry run lists the directory, --delete-protected removes it.
+    const printed = [...unlocked.hint!.matchAll(/`chora ([^`]+)`/g)].map((match) => match[1].split(' '));
+    expect(printed).toEqual([['gc', '--dry-run', '--json'], ['gc', '--delete-protected', '--json']]);
+    const listed = await runCli(['--root', root, ...printed[0]!]);
+    expect(JSON.parse(listed.stdout).data.sentinels).toEqual([expect.objectContaining({ path: lockedWithFiles, holdsProtectedFiles: true, skipReason: 'holds-protected-files' })]);
+    const removed = await runCli(['--root', root, ...printed[1]!]);
+    expect(JSON.parse(removed.stdout).data).toEqual({ reaped: [lockedWithFiles], skipped: [] });
+    // Nothing left: no hint at all.
+    expect(await gcData()).toEqual({ reaped: [], skipped: [] });
+    expect(await gone(liveRoot)).toBe(false);
+  }, externalTimeout(60_000));
+});
+
+describe('gc and the locks that do not belong to a running end --execute', () => {
+  it('a dead owner or a run lock does not make a staging task-locked: gc still keeps what holds protected files and removes the rest, --delete-protected removes both', async () => {
+    const root = await makeTempDir('chora-gc-stale-locks-');
+    const archive = rootPaths(root).archive;
+    const deadWithFiles = path.join(archive, 'dddd4444.terminating-1700000000000-cafef00d');
+    const deadEmpty = path.join(archive, 'dddd4444.terminating-1700000000001-cafef00d');
+    const runLockWithFiles = path.join(archive, 'eeee5555.terminating-1700000000000-cafef00d');
+    const runLockEmpty = path.join(archive, 'eeee5555.terminating-1700000000001-cafef00d');
+    await tree(deadWithFiles, { 'task-files/draft.md': 'draft\n' });
+    await tree(deadEmpty, { 'context/manifest.yaml': 'x' });
+    await tree(runLockWithFiles, { 'protected-untracked/repo-a/.env.local': 'SECRET=1\n' });
+    await tree(runLockEmpty, { 'context/manifest.yaml': 'x' });
+    // The owner of the workspace lock of dddd4444 died in the middle of its end --execute; a live process holds only a
+    // run lock of eeee5555, which is not the lock of an end --execute.
+    const locks = path.join(hookStore(root), 'workspace-locks');
+    await fs.mkdir(locks, { recursive: true });
+    const deadPid = spawnSync(process.execPath, ['-e', '0']).pid;
+    await fs.writeFile(path.join(locks, 'dead.json'), JSON.stringify({ id: 'dead', taskId: 'dddd4444', runId: null, pid: deadPid, createdAt: new Date().toISOString() }));
+    await fs.writeFile(path.join(locks, 'run.json'), JSON.stringify({ id: 'run', taskId: 'eeee5555', runId: 'r', pid: process.pid, createdAt: new Date().toISOString() }));
+
+    const plain = await reapTerminating(root);
+    expectGcSchemaValid(plain);
+    expect(plain.reaped.sort()).toEqual([deadEmpty, runLockEmpty].sort());
+    expect(plain.skipped.map((entry) => [entry.path, entry.reason]).sort()).toEqual([[deadWithFiles, 'holds-protected-files'], [runLockWithFiles, 'holds-protected-files']].sort());
+    expect(await gone(deadWithFiles)).toBe(false);
+    expect(await gone(runLockWithFiles)).toBe(false);
+    // The locks stay as they were: gc takes none and releases none.
+    expect((await fs.readdir(locks)).sort()).toEqual(['dead.json', 'run.json']);
+
+    const forced = await reapTerminating(root, { deleteProtected: true });
+    expectGcSchemaValid(forced);
+    expect(forced.reaped.sort()).toEqual([deadWithFiles, runLockWithFiles].sort());
+    expect(forced.skipped).toEqual([]);
+    expect('hint' in forced).toBe(false);
+  });
+});
+
+describe('gc and a staging directory it cannot look into', () => {
+  // holdsProtectedFiles fails closed: a staging directory without search permission (EACCES) counts as holding
+  // protected files, so plain gc leaves it (and end refuses on it), and only --delete-protected removes it.
+  // Root ignores modes, so the test is skipped there.
+  (process.getuid?.() === 0 ? it.skip : it)('skips a staging directory that holds protected files but cannot be searched', async () => {
+    const root = await makeTempDir('chora-gc-unsearchable-');
+    const staging = path.join(rootPaths(root).archive, 'ffff6666.terminating-1700000000000-cafef00d');
+    await tree(staging, { 'protected-untracked/repo-a/.env.local': 'SECRET=1\n' });
+    await fs.chmod(staging, 0o600);
+    try {
+      expect(await holdsProtectedFiles(staging)).toBe(true);
+      expect(await stagingWithProtectedFiles(rootPaths(root).archive, 'ffff6666')).toEqual([staging]);
+      expect((await previewTerminating(root)).sentinels).toEqual([
+        { path: staging, kind: 'archive-staging', holdsProtectedFiles: true, taskId: 'ffff6666', taskLocked: false, skipReason: 'holds-protected-files' }
+      ]);
+      const result = await reapTerminating(root);
+      expectGcSchemaValid(result);
+      expect(result.reaped).toEqual([]);
+      expect(result.skipped).toEqual([{ path: staging, kind: 'archive-staging', reason: 'holds-protected-files', taskId: 'ffff6666' }]);
+      expect(await readdirSorted(rootPaths(root).archive)).toEqual([path.basename(staging)]);
+    } finally {
+      await fs.chmod(staging, 0o755).catch(() => undefined);
+    }
+    await fs.chmod(staging, 0o600);
+    const forced = await reapTerminating(root, { deleteProtected: true });
+    expect(forced.reaped).toEqual([staging]);
+    expect(forced.skipped).toEqual([]);
+    expect(await readdirSorted(rootPaths(root).archive)).toEqual([]);
+  });
+});
+
+async function readdirSorted(dir: string): Promise<string[]> {
+  return (await fs.readdir(dir)).sort();
+}

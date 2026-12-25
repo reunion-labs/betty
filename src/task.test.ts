@@ -1,5 +1,4 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -14,7 +13,11 @@ import { initRoot } from './init.js';
 import { readManifest, writeManifest } from './manifest.js';
 import { scanRepos, writeRegistry } from './registry.js';
 import { addReposToTask, startTask, doctorTask, endTask, expectedOrigin, listTasks, statusTask } from './task.js';
+import { removeReposFromTask } from './repo-removal.js';
 import { git } from './shell.js';
+import { taskSurfaceContents } from './templates.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDir } from './testing/index.js';
 
 async function makeSourceRepo(parent: string, name: string): Promise<string> {
   const repo = path.join(parent, name);
@@ -84,8 +87,8 @@ async function expectNoActiveTaskRoot(root: string, slug: string): Promise<void>
 
 describe('task lifecycle', () => {
   it('uses worktree materialization by default and keeps lifecycle commands consistent', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-src-'));
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -166,11 +169,11 @@ describe('task lifecycle', () => {
       git(['-C', mirrorPath(root, 'repo-a'), 'rev-parse', '--verify', `refs/heads/${worktreeTaskBranch}`], undefined, true).status
     ).not.toBe(0);
     await expect(fs.access(taskRoot)).rejects.toBeTruthy();
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('provisions worktrees with non-destructive remote config (push/fetch/pull are safe)', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-src-'));
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
     await initRoot(root);
     const { remote } = await makeRemoteBackedRepo(sources, 'repo-a');
     // A branch that lives only on the real remote, never in the local mirror. A
@@ -214,8 +217,8 @@ describe('task lifecycle', () => {
   });
 
   it('keeps active task branches when the shared mirror re-fetches and prunes', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-src-'));
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -237,8 +240,8 @@ describe('task lifecycle', () => {
   });
 
   it('moves unhealthy worktrees into quarantine and frees the task branch on resume', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-src-'));
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -263,8 +266,8 @@ describe('task lifecycle', () => {
   });
 
   it('quarantines a valid checkout when a worktree repo has the wrong common directory', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-src-'));
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
     await initRoot(root);
     const source = await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -294,8 +297,8 @@ describe('task lifecycle', () => {
   });
 
   it('resolves worktree base refs through default branch fallback', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-src-'));
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
     await initRoot(root);
     const source = await makeSourceRepo(sources, 'repo-a');
     git(['branch', '-m', 'master'], source);
@@ -316,7 +319,7 @@ describe('task lifecycle', () => {
     expect(manifest.repos['repo-a'].base_ref).toBe('master');
     expect(manifest.repos['repo-a'].runtime.materialization).toEqual({ type: 'worktree' });
 
-    const aliasFailureRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
+    const aliasFailureRoot = await makeTempDir('chora-root-');
     const aliasFailureSource = await makeSourceRepo(sources, 'repo-alias-failure');
     git(['branch', '-m', 'develop'], aliasFailureSource);
     await initRoot(aliasFailureRoot);
@@ -334,7 +337,7 @@ describe('task lifecycle', () => {
       code: 'GIT_CACHE_ERROR'
     });
 
-    const missingRefRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
+    const missingRefRoot = await makeTempDir('chora-root-');
     const missingRefSource = await makeSourceRepo(sources, 'repo-missing-ref');
     await initRoot(missingRefRoot);
     await writeRegistry(missingRefRoot, {
@@ -353,7 +356,7 @@ describe('task lifecycle', () => {
   });
 
   it('starts a repository-free workspace when no repo selection flags are provided', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
+    const root = await makeTempDir('chora-root-');
     await initRoot(root);
 
     const started = await startTask(root, 'empty-selection', [], {});
@@ -362,8 +365,8 @@ describe('task lifecycle', () => {
   });
 
   it('adds registered repos to an existing task and is idempotent for compatible selections', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-src-'));
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await makeSourceRepo(sources, 'repo-b');
@@ -375,7 +378,8 @@ describe('task lifecycle', () => {
 
     await expect(addReposToTask(root, taskRoot, [], {}, { deps: 'off' })).rejects.toMatchObject({
       code: 'CONFIG_ERROR',
-      message: 'At least one --repo, --business-repo, or --business-all is required for add-repo.'
+      message: 'At least one --repo, --business-repo, or --business-all is required for add-repo.',
+      hint: 'Pass --repo <name>, repeated for more repos; `chora repo ls --json` lists the registered names.'
     });
 
     const added = await addReposToTask(root, taskRoot, ['repo-a', 'repo-b'], {}, { deps: 'off' });
@@ -438,8 +442,8 @@ describe('task lifecycle', () => {
   });
 
   it('starts a Cursor-only source backend task without cloning business repos', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-src-'));
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
     await initRoot(root, { repoBackend: 'dangerously-cursor-source' });
     const { source, remote, remoteSha } = await makeRemoteBackedRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -525,8 +529,8 @@ describe('task lifecycle', () => {
   });
 
   it('reports source backend local-only status and infers an omitted optional branch status', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-src-'));
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
     await initRoot(root, { repoBackend: 'dangerously-cursor-source' });
     const source = await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -540,7 +544,7 @@ describe('task lifecycle', () => {
       materialization: 'dangerously-cursor-source',
       sourceBranch: {
         status: 'switched',
-        currentBranch: expect.stringContaining('task/source-local-only/repo-a/'),
+        currentBranch: expect.stringMatching(/^task\/source-local-only\/[0-9a-f]{8}$/),
         message: 'Source repo checked out to the task branch.'
       }
     });
@@ -563,8 +567,8 @@ describe('task lifecycle', () => {
 
   it('rejects source backend resume when registry or manifest source fields drift', async () => {
     async function startSourceFixture(label: string): Promise<{ root: string; sources: string; source: string; taskRoot: string }> {
-      const root = await fs.mkdtemp(path.join(os.tmpdir(), `chora-${label}-root-`));
-      const sources = await fs.mkdtemp(path.join(os.tmpdir(), `chora-${label}-src-`));
+      const root = await makeTempDir(`chora-${label}-root-`);
+      const sources = await makeTempDir(`chora-${label}-src-`);
       await initRoot(root, { repoBackend: 'dangerously-cursor-source' });
       const source = await makeSourceRepo(sources, 'repo-a');
       await scanRepos(root, sources, true);
@@ -628,8 +632,8 @@ describe('task lifecycle', () => {
   });
 
   it('keeps dirty source backend repos in Cursor workspace without switching branches', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-src-'));
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
     await initRoot(root, { repoBackend: 'dangerously-cursor-source' });
     const source = await makeSourceRepo(sources, 'repo-a');
     await fs.writeFile(path.join(source, 'scratch.txt'), 'dirty\n');
@@ -703,8 +707,8 @@ describe('task lifecycle', () => {
   });
 
   it('adds dirty source backend repos without switching branches', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-src-'));
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     const sourceB = await makeSourceRepo(sources, 'repo-b');
@@ -748,8 +752,8 @@ describe('task lifecycle', () => {
   });
 
   it('reports dirty detached source backend repos without switching branches', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-src-'));
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
     await initRoot(root, { repoBackend: 'dangerously-cursor-source' });
     const source = await makeSourceRepo(sources, 'repo-a');
     git(['checkout', '--detach', 'HEAD'], source);
@@ -794,8 +798,8 @@ describe('task lifecycle', () => {
   });
 
   it('keeps the manifest backend on implicit resume and rejects an explicit backend change', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-src-'));
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -820,8 +824,8 @@ describe('task lifecycle', () => {
   });
 
   it('keeps source repos out of local refresh when an implicit resume preserves their backend', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-src-'));
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
     await initRoot(root, { repoBackend: 'dangerously-cursor-source' });
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -840,8 +844,8 @@ describe('task lifecycle', () => {
   });
 
   it('refreshes only mirror-backed repos when resuming a mixed-backend task', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-src-'));
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
     await initRoot(root, { repoBackend: 'dangerously-cursor-source' });
     await makeSourceRepo(sources, 'repo-a');
     await makeSourceRepo(sources, 'repo-b');
@@ -871,9 +875,9 @@ describe('task lifecycle', () => {
   });
 
   it('returns repo-level source backend preparation failures', async () => {
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-src-'));
+    const sources = await makeTempDir('chora-src-');
 
-    const missingLocalRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
+    const missingLocalRoot = await makeTempDir('chora-root-');
     await initRoot(missingLocalRoot, { repoBackend: 'dangerously-cursor-source' });
     await writeRegistry(missingLocalRoot, {
       repos: {
@@ -891,7 +895,7 @@ describe('task lifecycle', () => {
     });
     await expectNoActiveTaskRoot(missingLocalRoot, 'missing-local');
 
-    const notGitRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
+    const notGitRoot = await makeTempDir('chora-root-');
     await initRoot(notGitRoot, { repoBackend: 'dangerously-cursor-source' });
     const notGitPath = path.join(sources, 'not-git');
     await fs.mkdir(notGitPath);
@@ -906,7 +910,7 @@ describe('task lifecycle', () => {
     });
     await expectNoActiveTaskRoot(notGitRoot, 'not-git');
 
-    const statusFailRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
+    const statusFailRoot = await makeTempDir('chora-root-');
     await initRoot(statusFailRoot, { repoBackend: 'dangerously-cursor-source' });
     const statusFailSource = await makeSourceRepo(sources, 'status-fail');
     await fs.writeFile(path.join(statusFailSource, '.git', 'index'), 'not a git index');
@@ -921,7 +925,7 @@ describe('task lifecycle', () => {
     });
     await expectNoActiveTaskRoot(statusFailRoot, 'status-fail');
 
-    const fetchFailRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
+    const fetchFailRoot = await makeTempDir('chora-root-');
     await initRoot(fetchFailRoot, { repoBackend: 'dangerously-cursor-source' });
     const fetchFailSource = await makeSourceRepo(sources, 'fetch-fail');
     const missingRemote = path.join(sources, 'missing-remote.git');
@@ -942,7 +946,7 @@ describe('task lifecycle', () => {
     });
     await expectNoActiveTaskRoot(fetchFailRoot, 'fetch-fail');
 
-    const baseFailRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
+    const baseFailRoot = await makeTempDir('chora-root-');
     await initRoot(baseFailRoot, { repoBackend: 'dangerously-cursor-source' });
     const baseFailSource = await makeSourceRepo(sources, 'base-fail');
     await writeRegistry(baseFailRoot, {
@@ -956,7 +960,7 @@ describe('task lifecycle', () => {
     });
     await expectNoActiveTaskRoot(baseFailRoot, 'base-fail');
 
-    const checkoutFailRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
+    const checkoutFailRoot = await makeTempDir('chora-root-');
     await initRoot(checkoutFailRoot, { repoBackend: 'dangerously-cursor-source' });
     const checkoutFailSource = await makeSourceRepo(sources, 'checkout-fail');
     const currentSha = git(['rev-parse', 'HEAD'], checkoutFailSource).stdout.trim();
@@ -974,8 +978,8 @@ describe('task lifecycle', () => {
   });
 
   it('rejects add-repo when the existing workspace fails doctor after provisioning', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-src-'));
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await makeSourceRepo(sources, 'repo-b');
@@ -984,19 +988,77 @@ describe('task lifecycle', () => {
     const taskRoot = started.taskRoot as string;
     git(['remote', 'set-url', 'origin', path.join(sources, 'wrong-origin')], path.join(taskRoot, 'repos', 'repo-a'));
 
+    const task = path.basename(taskRoot);
     await expect(addReposToTask(root, taskRoot, ['repo-b'], {}, { deps: 'off', refreshLocal: false })).rejects.toMatchObject({
       code: 'VALIDATION_ERROR',
       message: 'Task doctor failed after add-repo.',
+      hint: `Fix the repairable checks with \`chora doctor ${task} --repair --execute --json\`. Run \`chora doctor ${task} --json\` for details before using this workspace.`,
       details: {
         taskRoot,
-        doctor: expect.objectContaining({ ok: false })
+        doctor: expect.objectContaining({ ok: false }),
+        incompleteRepos: []
       }
     });
   });
 
+  it('names the repos a failed add-repo left without a checkout when a later add-repo fails doctor, and remove-repo takes them out', async () => {
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
+    await initRoot(root);
+    for (const name of ['repo-a', 'repo-b', 'repo-c', 'repo-d']) {
+      await makeSourceRepo(sources, name);
+    }
+    await scanRepos(root, sources, true);
+    const options = { deps: 'off' as const, refreshLocal: false };
+    const taskRoot = (await startTask(root, 'add-incomplete', ['repo-a'], {}, options)).taskRoot as string;
+    // The manifest is written before provisioning, so a base ref that does not exist leaves both entries behind.
+    await expect(addReposToTask(root, taskRoot, ['repo-b', 'repo-c'], { baseRefs: { 'repo-b': 'missing', 'repo-c': 'missing' } }, options)).rejects.toMatchObject({
+      code: 'GIT_CACHE_ERROR'
+    });
+    expect(Object.keys((await readManifest(taskRoot)).repos)).toEqual(['repo-a', 'repo-b', 'repo-c']);
+
+    const task = path.basename(taskRoot);
+    const flags = '--repo repo-b --repo repo-c';
+    await expect(addReposToTask(root, taskRoot, ['repo-d'], {}, options)).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'Task doctor failed after add-repo.',
+      hint: `These repos have no finished checkout: repo-b, repo-c. Finish them with \`chora add-repo ${task} ${flags} --json\`, or take them out of the task with \`chora remove-repo ${task} ${flags} --json\`. Run \`chora doctor ${task} --json\` for details before using this workspace.`,
+      details: { taskRoot, incompleteRepos: ['repo-b', 'repo-c'] }
+    });
+
+    await expect(removeReposFromTask(root, taskRoot, ['repo-b', 'repo-c'])).resolves.toMatchObject({ removedRepos: ['repo-b', 'repo-c'], doctor: { operational: true } });
+    expect(Object.keys((await readManifest(taskRoot)).repos)).toEqual(['repo-a', 'repo-d']);
+  });
+
+  it('finishes the repos a failed add-repo left with the add-repo command of the doctor failure hint once the cause is fixed', async () => {
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
+    await initRoot(root);
+    for (const name of ['repo-a', 'repo-b', 'repo-c']) {
+      await makeSourceRepo(sources, name);
+    }
+    await scanRepos(root, sources, true);
+    const options = { deps: 'off' as const, refreshLocal: false };
+    const taskRoot = (await startTask(root, 'add-finish', ['repo-a'], {}, options)).taskRoot as string;
+    await expect(addReposToTask(root, taskRoot, ['repo-b'], { baseRefs: { 'repo-b': 'release' } }, options)).rejects.toMatchObject({ code: 'GIT_CACHE_ERROR' });
+    const failed = await addReposToTask(root, taskRoot, ['repo-c'], {}, options).catch((error: unknown) => error) as { hint: string; details: unknown };
+    expect(failed.details).toMatchObject({ incompleteRepos: ['repo-b'] });
+    const hinted = (/Finish them with `chora (add-repo [^`]+)`/.exec(failed.hint) as RegExpExecArray)[1];
+    expect(hinted).toBe(`add-repo ${path.basename(taskRoot)} --repo repo-b --json`);
+
+    // The base ref the entry records now exists, and the command finishes the repo from it without naming it again.
+    git(['branch', 'release'], path.join(sources, 'repo-b'));
+    const finished = await runCli(['--root', root, ...hinted.split(' ')]);
+    expect(finished.exitCode === 0 ? null : JSON.parse(finished.stderr).error).toBeNull();
+    expect(JSON.parse(finished.stdout).data).toMatchObject({ addedRepos: ['repo-b'], alreadyPresentRepos: [], doctor: { operational: true } });
+    const repo = (await readManifest(taskRoot)).repos['repo-b'];
+    expect(repo).toMatchObject({ base_ref: 'release', base_ref_resolved_sha: git(['rev-parse', 'release'], path.join(sources, 'repo-b')).stdout.trim() });
+    expect(git(['branch', '--show-current'], path.join(taskRoot, 'repos', 'repo-b')).stdout.trim()).toBe(repo.task_branch);
+  });
+
   it('refreshes local sources before maintained worktree materialization and reflects the result on start', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-src-'));
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
     await initRoot(root);
 
     // upstream-tracked: local clone of a bare remote so refreshLocal has work to do.
@@ -1097,8 +1159,8 @@ describe('task lifecycle', () => {
   });
 
   it('keeps a worktree origin on git_url while using the local mirror as its common Git directory', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-src-'));
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
     await initRoot(root);
     const { source, remote, remoteSha, localSha } = await makeRemoteBackedRepo(sources, 'repo-a');
     expect(remoteSha).not.toBe(localSha);
@@ -1128,8 +1190,8 @@ describe('task lifecycle', () => {
   });
 
   it('starts only selected business repos and expands all business repos explicitly', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-src-'));
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
     await initRoot(root);
     const liveSource = await makeSourceRepo(sources, 'gateway_app');
     const serviceSource = await makeSourceRepo(sources, 'service_api');
@@ -1207,8 +1269,8 @@ describe('task lifecycle', () => {
   });
 
   it('rejects resume when business membership changes for the same repo checkout', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-src-'));
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
     await initRoot(root);
     const serviceSource = await makeSourceRepo(sources, 'service_api');
     await writeRegistry(root, {
@@ -1239,8 +1301,8 @@ describe('task lifecycle', () => {
   });
 
   it('fails doctor and restores the authoritative origin when worktree config drifts', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-src-'));
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
     await initRoot(root);
     const { source, remote } = await makeRemoteBackedRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -1265,8 +1327,8 @@ describe('task lifecycle', () => {
   });
 
   it('doctors the display-name workspace file instead of a slug-derived decoy', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-src-'));
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -1288,8 +1350,8 @@ describe('task lifecycle', () => {
   });
 
   it('resumes an existing task for the same slug and repo set', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-src-'));
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -1315,8 +1377,8 @@ describe('task lifecycle', () => {
   });
 
   it('quarantines unhealthy repos on resume and blocks teardown until quarantine is inspected', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-src-'));
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -1343,8 +1405,8 @@ describe('task lifecycle', () => {
   });
 
   it('blocks end --execute when git status cannot be read', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-src-'));
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -1361,8 +1423,8 @@ describe('task lifecycle', () => {
   });
 
   it('requires --archive-untracked before archiving protected untracked files', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-src-'));
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -1380,8 +1442,8 @@ describe('task lifecycle', () => {
   });
 
   it('folds ignored build dirs to delete, rescues protected and untracked, discards plain ignored', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-src-'));
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -1467,7 +1529,7 @@ describe('task lifecycle', () => {
   });
 
   it('rejects pre-2.0 manifest schema before use', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
+    const root = await makeTempDir('chora-root-');
     const taskRoot = path.join(root, 'tasks', 'task-bad-1234');
     await fs.mkdir(path.join(taskRoot, 'context'), { recursive: true });
     await fs.writeFile(path.join(taskRoot, 'context', 'manifest.yaml'), 'schema_version: 2\nrepos: []\n');
@@ -1476,7 +1538,7 @@ describe('task lifecycle', () => {
   });
 
   it('rejects manifest repo paths outside repos/<name>', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
+    const root = await makeTempDir('chora-root-');
     const taskRoot = path.join(root, 'tasks', 'task-bad-path-1234');
     await fs.mkdir(path.join(taskRoot, 'context'), { recursive: true });
     await fs.writeFile(
@@ -1519,7 +1581,7 @@ repos:
   });
 
   it('rejects unsafe manifest repo names before path resolution', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
+    const root = await makeTempDir('chora-root-');
     const taskRoot = path.join(root, 'tasks', 'task-bad-name-1234');
     await fs.mkdir(path.join(taskRoot, 'context'), { recursive: true });
     await fs.writeFile(
@@ -1562,8 +1624,8 @@ repos:
   });
 
   it('refuses to reuse a mirror when the registry source changes', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-src-'));
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
     await initRoot(root);
     const sourceA = await makeSourceRepo(sources, 'repo-a');
     const sourceB = await makeSourceRepo(sources, 'repo-b');
@@ -1577,7 +1639,7 @@ repos:
   });
 
   it('evaluates acceptance output structurally and rejects wrong root causes', async () => {
-    const runDir = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-run-'));
+    const runDir = await makeTempDir('chora-run-');
     const answer = {
       entry_request: 'gateway_app gateway logid SMOKE-SSR-042',
       chain: [
@@ -1609,8 +1671,8 @@ repos:
   });
 
   it('returns CLI failures for conflicting end flags and unhealthy doctor results', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-src-'));
+    const root = await makeTempDir('chora-root-');
+    const sources = await makeTempDir('chora-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await scanRepos(root, sources, true);
@@ -1629,6 +1691,265 @@ repos:
   });
 });
 
+describe('task branch naming', () => {
+  async function branchFixture(prefix: string, repos: string[]): Promise<string> {
+    const root = await makeTempDir(`chora-${prefix}-root-`);
+    const sources = await makeTempDir(`chora-${prefix}-src-`);
+    await initRoot(root);
+    for (const repo of repos) {
+      await makeSourceRepo(sources, repo);
+    }
+    await scanRepos(root, sources, true);
+    return root;
+  }
+
+  async function cliJson(root: string, args: string[]): Promise<{ ok: boolean; command: string; data: Record<string, any> }> {
+    const result = await runCli(['--root', root, '--json', ...args]);
+    expect(result.exitCode, `${args.join(' ')}: ${result.stderr}`).toBe(0);
+    return JSON.parse(result.stdout);
+  }
+
+  function checkedOut(taskRoot: string, repo: string): string {
+    return git(['branch', '--show-current'], path.join(taskRoot, 'repos', repo)).stdout.trim();
+  }
+
+  function mirrorHasBranch(root: string, repo: string, branch: string): boolean {
+    return git(['--git-dir', mirrorPath(root, repo), 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], undefined, true).status === 0;
+  }
+
+  function commitIn(taskRoot: string, repo: string, file: string): string {
+    const repoPath = path.join(taskRoot, 'repos', repo);
+    git(['-c', 'user.email=t@e.local', '-c', 'user.name=T', 'commit', '--allow-empty', '-q', '-m', file], repoPath);
+    return git(['rev-parse', 'HEAD'], repoPath).stdout.trim();
+  }
+
+  // Turn a repo of a task this version created into one an earlier version created:
+  // the checkout and the mirror carry `task/<slug>/<repo>/<id>`, and so does the manifest.
+  async function useLegacyBranch(taskRoot: string, repo: string): Promise<string> {
+    const manifest = await readManifest(taskRoot);
+    const legacy = `task/${manifest.task.slug}/${repo}/${manifest.task.id}`;
+    git(['branch', '-m', manifest.repos[repo].task_branch, legacy], path.join(taskRoot, 'repos', repo));
+    manifest.repos[repo].task_branch = legacy;
+    await writeManifest(taskRoot, manifest);
+    // That version rendered the legacy name into AGENTS.md and the other task surfaces too.
+    for (const [file, content] of Object.entries(taskSurfaceContents(taskRoot, manifest))) {
+      await fs.writeFile(path.join(taskRoot, file), content);
+    }
+    return legacy;
+  }
+
+  it('gives every repo of a new task the same task/<slug>/<id> branch, from start and from add-repo', async () => {
+    const root = await branchFixture('shared-branch', ['repo-a', 'repo-b', 'repo-c']);
+
+    const started = await cliJson(root, ['start', 'shared-branch', '--repo', 'repo-a', '--repo', 'repo-b', '--no-refresh-local']);
+    const taskRoot = started.data.taskRoot as string;
+    const taskName = path.basename(taskRoot);
+    const manifest = await readManifest(taskRoot);
+    expect(manifest.task.id).toMatch(/^[0-9a-f]{8}$/);
+    const branch = `task/shared-branch/${manifest.task.id}`;
+    for (const repo of ['repo-a', 'repo-b']) {
+      expect(manifest.repos[repo].task_branch).toBe(branch);
+      expect(checkedOut(taskRoot, repo)).toBe(branch);
+      // Each repo has its own mirror, so the shared name is one branch per mirror, and the per-repo name is never made.
+      expect(mirrorHasBranch(root, repo, branch)).toBe(true);
+      expect(mirrorHasBranch(root, repo, `task/shared-branch/${repo}/${manifest.task.id}`)).toBe(false);
+    }
+    const agents = await fs.readFile(path.join(taskRoot, 'AGENTS.md'), 'utf8');
+    expect(agents.split(`  - Task Branch: ${branch}\n`)).toHaveLength(3);
+    expect((await cliJson(root, ['doctor', taskName])).data).toMatchObject({ ok: true });
+
+    const resumed = await cliJson(root, ['start', 'shared-branch', '--repo', 'repo-a', '--repo', 'repo-b', '--no-refresh-local']);
+    expect(resumed.data).toMatchObject({ resumed: true, taskRoot });
+
+    const added = await cliJson(root, ['add-repo', taskName, '--repo', 'repo-c', '--no-refresh-local']);
+    expect(added.data).toMatchObject({ addedRepos: ['repo-c'], alreadyPresentRepos: [], doctor: { ok: true } });
+    const grown = await readManifest(taskRoot);
+    expect(Object.fromEntries(Object.entries(grown.repos).map(([repo, entry]) => [repo, entry.task_branch]))).toEqual({
+      'repo-a': branch,
+      'repo-b': branch,
+      'repo-c': branch
+    });
+    expect(checkedOut(taskRoot, 'repo-c')).toBe(branch);
+    expect(mirrorHasBranch(root, 'repo-c', branch)).toBe(true);
+    expect((await fs.readFile(path.join(taskRoot, 'AGENTS.md'), 'utf8')).split(`  - Task Branch: ${branch}\n`)).toHaveLength(4);
+
+    // The same branch name in three repos stays three independent branches through teardown.
+    const commits = Object.fromEntries(['repo-a', 'repo-b'].map((repo) => [repo, commitIn(taskRoot, repo, `${repo} work`)]));
+    const dry = await endTask(root, taskRoot, false);
+    expect(dry).toMatchObject({ dryRun: true, hasBlock: false, requiresArchiveUnpushed: true });
+    const plan = dry.plan as Record<string, { unpushed: Array<{ sha: string }> }>;
+    expect(plan['repo-a'].unpushed).toEqual([{ sha: commits['repo-a'], subject: 'repo-a work' }]);
+    expect(plan['repo-b'].unpushed).toEqual([{ sha: commits['repo-b'], subject: 'repo-b work' }]);
+    expect(plan['repo-c'].unpushed).toEqual([]);
+    const ended = await endTask(root, taskRoot, true, { archiveUnpushed: true, reclaim: 'sync' });
+    expect(ended.unpushedBundles).toEqual([
+      expect.objectContaining({ repo: 'repo-a', refs: ['HEAD', `refs/heads/${branch}`], commits: [commits['repo-a']] }),
+      expect.objectContaining({ repo: 'repo-b', refs: ['HEAD', `refs/heads/${branch}`], commits: [commits['repo-b']] })
+    ]);
+    for (const repo of ['repo-a', 'repo-b', 'repo-c']) {
+      expect(mirrorHasBranch(root, repo, branch)).toBe(false);
+    }
+  }, externalTimeout(120_000));
+
+  it('resumes, doctors, extends and ends a task whose repos keep the legacy per-repo branch', async () => {
+    const root = await branchFixture('legacy-branch', ['repo-a', 'repo-b', 'repo-c']);
+    const started = await startTask(root, 'legacy-branch', ['repo-a', 'repo-b'], {}, { deps: 'off', refreshLocal: false });
+    const taskRoot = started.taskRoot as string;
+    const id = (started.task as { id: string }).id;
+    const shared = `task/legacy-branch/${id}`;
+    const legacyA = await useLegacyBranch(taskRoot, 'repo-a');
+    const legacyB = await useLegacyBranch(taskRoot, 'repo-b');
+    expect([legacyA, legacyB]).toEqual([`task/legacy-branch/repo-a/${id}`, `task/legacy-branch/repo-b/${id}`]);
+    const legacy: Record<string, string> = { 'repo-a': legacyA, 'repo-b': legacyB };
+    for (const repo of ['repo-a', 'repo-b']) {
+      expect(checkedOut(taskRoot, repo)).toBe(legacy[repo]);
+      expect(mirrorHasBranch(root, repo, legacy[repo]!)).toBe(true);
+      expect(mirrorHasBranch(root, repo, shared)).toBe(false);
+    }
+    const branchCheck = (repo: string, branch: string) =>
+      expect.objectContaining({ repo, check: 'branch', ok: true, expected: branch, actual: branch, taskBranch: branch });
+
+    const doctor = await doctorTask(taskRoot);
+    expect((doctor.checks as Array<{ ok: boolean }>).filter((check) => !check.ok)).toEqual([]);
+    expect(doctor.ok).toBe(true);
+    expect(doctor.checks).toEqual(expect.arrayContaining([branchCheck('repo-a', legacyA), branchCheck('repo-b', legacyB)]));
+
+    // Resume accepts the legacy name and changes nothing: no rename, no repair, no quarantine.
+    const resumed = await startTask(root, 'legacy-branch', ['repo-a', 'repo-b'], {}, { deps: 'off', refreshLocal: false });
+    expect(resumed).toMatchObject({ resumed: true, taskRoot });
+    const afterResume = await readManifest(taskRoot);
+    expect(afterResume.repos['repo-a'].task_branch).toBe(legacyA);
+    expect(afterResume.repos['repo-b'].task_branch).toBe(legacyB);
+    for (const repo of ['repo-a', 'repo-b']) {
+      expect(checkedOut(taskRoot, repo)).toBe(legacy[repo]);
+      expect(mirrorHasBranch(root, repo, shared)).toBe(false);
+    }
+    expect(await fs.readdir(path.join(taskRoot, 'quarantine'))).toEqual([]);
+    const agents = await fs.readFile(path.join(taskRoot, 'AGENTS.md'), 'utf8');
+    expect(agents).toContain(`  - Task Branch: ${legacyA}\n`);
+    expect(agents).toContain(`  - Task Branch: ${legacyB}\n`);
+
+    // A repo added to the old task gets the shared name; the old repos keep theirs.
+    const added = await addReposToTask(root, taskRoot, ['repo-c'], {}, { deps: 'off', refreshLocal: false });
+    expect(added).toMatchObject({ addedRepos: ['repo-c'], alreadyPresentRepos: [], doctor: { ok: true } });
+    const mixed = await readManifest(taskRoot);
+    expect(Object.fromEntries(Object.entries(mixed.repos).map(([repo, entry]) => [repo, entry.task_branch]))).toEqual({
+      'repo-a': legacyA,
+      'repo-b': legacyB,
+      'repo-c': shared
+    });
+    expect(checkedOut(taskRoot, 'repo-a')).toBe(legacyA);
+    expect(checkedOut(taskRoot, 'repo-b')).toBe(legacyB);
+    expect(checkedOut(taskRoot, 'repo-c')).toBe(shared);
+    expect(await fs.readFile(path.join(taskRoot, 'AGENTS.md'), 'utf8')).toContain(`- repo-c\n`);
+    expect(await fs.readFile(path.join(taskRoot, 'AGENTS.md'), 'utf8')).toContain(`  - Task Branch: ${shared}\n`);
+
+    // The mixed task resumes with its whole repo set, also through the CLI, and still passes doctor.
+    const cliResumed = await cliJson(root, ['start', 'legacy-branch', '--repo', 'repo-a', '--repo', 'repo-b', '--repo', 'repo-c', '--no-refresh-local']);
+    expect(cliResumed.data).toMatchObject({ resumed: true, taskRoot });
+    expect(Object.fromEntries(Object.entries((await readManifest(taskRoot)).repos).map(([repo, entry]) => [repo, entry.task_branch]))).toEqual({
+      'repo-a': legacyA,
+      'repo-b': legacyB,
+      'repo-c': shared
+    });
+    expect([checkedOut(taskRoot, 'repo-a'), checkedOut(taskRoot, 'repo-b'), checkedOut(taskRoot, 'repo-c')]).toEqual([legacyA, legacyB, shared]);
+    const mixedDoctor = await cliJson(root, ['doctor', path.basename(taskRoot)]);
+    expect(mixedDoctor.data.ok).toBe(true);
+    expect(mixedDoctor.data.checks).toEqual(
+      expect.arrayContaining([branchCheck('repo-a', legacyA), branchCheck('repo-b', legacyB), branchCheck('repo-c', shared)])
+    );
+
+    // remove-repo and restore-repo bring a legacy repo back on its recorded branch, with its work.
+    const kept = commitIn(taskRoot, 'repo-b', 'legacy repo-b work');
+    const removed = await cliJson(root, ['remove-repo', path.basename(taskRoot), '--repo', 'repo-b', '--force']);
+    expect(removed.data).toMatchObject({ removedRepos: ['repo-b'] });
+    expect(mirrorHasBranch(root, 'repo-b', legacyB)).toBe(true);
+    const restored = await cliJson(root, ['restore-repo', path.basename(taskRoot), '--repo', 'repo-b']);
+    expect(restored.data).toMatchObject({ restoredRepos: ['repo-b'] });
+    expect((await readManifest(taskRoot)).repos['repo-b'].task_branch).toBe(legacyB);
+    expect(checkedOut(taskRoot, 'repo-b')).toBe(legacyB);
+    expect(git(['rev-parse', 'HEAD'], path.join(taskRoot, 'repos', 'repo-b')).stdout.trim()).toBe(kept);
+    expect(mirrorHasBranch(root, 'repo-b', shared)).toBe(false);
+    expect((await doctorTask(taskRoot)).ok).toBe(true);
+
+    // end plans and tears down the recorded branch of each repo, legacy or not.
+    const work = commitIn(taskRoot, 'repo-a', 'legacy work');
+    const dry = await cliJson(root, ['end', path.basename(taskRoot), '--dry-run']);
+    expect(dry.data).toMatchObject({ dryRun: true, hasBlock: false, requiresArchiveUnpushed: true });
+    expect(dry.data.plan['repo-a'].unpushed).toEqual([{ sha: work, subject: 'legacy work' }]);
+    expect(dry.data.plan['repo-b'].unpushed).toEqual([{ sha: kept, subject: 'legacy repo-b work' }]);
+    expect(dry.data.plan['repo-c'].unpushed).toEqual([]);
+    expect(checkedOut(taskRoot, 'repo-a')).toBe(legacyA);
+    const ended = await endTask(root, taskRoot, true, { archiveUnpushed: true, reclaim: 'sync' });
+    expect([...(ended.unpushedBundles as Array<{ repo: string }>)].sort((a, b) => a.repo.localeCompare(b.repo))).toEqual([
+      expect.objectContaining({ repo: 'repo-a', refs: ['HEAD', `refs/heads/${legacyA}`], commits: [work] }),
+      expect.objectContaining({ repo: 'repo-b', refs: ['HEAD', `refs/heads/${legacyB}`], commits: [kept] })
+    ]);
+    expect(mirrorHasBranch(root, 'repo-a', legacyA)).toBe(false);
+    expect(mirrorHasBranch(root, 'repo-b', legacyB)).toBe(false);
+    expect(mirrorHasBranch(root, 'repo-c', shared)).toBe(false);
+    await expect(fs.access(taskRoot)).rejects.toMatchObject({ code: 'ENOENT' });
+  }, externalTimeout(120_000));
+
+  it('rejects a resume whose recorded branch is neither the shared nor the legacy name, without changing the task', async () => {
+    const root = await branchFixture('branch-drift', ['repo-a', 'repo-b']);
+    const started = await startTask(root, 'branch-drift', ['repo-a', 'repo-b'], {}, { deps: 'off', refreshLocal: false });
+    const taskRoot = started.taskRoot as string;
+    const id = (started.task as { id: string }).id;
+    const shared = `task/branch-drift/${id}`;
+    // repo-a is a legacy repo, so the check is per repo: a valid legacy repo does not let repo-b through.
+    const legacyA = await useLegacyBranch(taskRoot, 'repo-a');
+    const manifestFile = path.join(taskRoot, 'context', 'manifest.yaml');
+    const runsBefore = await fs.readdir(path.join(taskRoot, 'context', 'runs')).catch(() => []);
+
+    for (const actualBranch of [
+      `task/branch-drift/00000000`,
+      `task/branch-drift/repo-a/${id}`,
+      `task/other-slug/${id}`,
+      `task/branch-drift/repo-b/00000000`,
+      `task/branch-drift/repo-b/${id}/extra`,
+      'feature/hand-made'
+    ]) {
+      const manifest = await readManifest(taskRoot);
+      manifest.repos['repo-b'].task_branch = actualBranch;
+      await writeManifest(taskRoot, manifest);
+      const before = await fs.readFile(manifestFile, 'utf8');
+
+      const error = await startTask(root, 'branch-drift', ['repo-a', 'repo-b'], {}, { deps: 'off', refreshLocal: false }).then(
+        () => null,
+        (caught: unknown) => caught as { code: string; message: string; details: Record<string, unknown> }
+      );
+      expect(error).toMatchObject({ code: 'VALIDATION_ERROR', message: 'Existing task branch does not match the expected naming.' });
+      expect(error!.details).toEqual({
+        repo: 'repo-b',
+        expectedBranch: shared,
+        legacyBranch: `task/branch-drift/repo-b/${id}`,
+        actualBranch
+      });
+      expect(await fs.readFile(manifestFile, 'utf8')).toBe(before);
+      expect(checkedOut(taskRoot, 'repo-a')).toBe(legacyA);
+      expect(checkedOut(taskRoot, 'repo-b')).toBe(shared);
+    }
+
+    const cli = await runCli(['--root', root, '--json', 'start', 'branch-drift', '--repo', 'repo-a', '--repo', 'repo-b', '--no-refresh-local']);
+    expect(cli.exitCode).toBe(1);
+    expect(cli.stdout).toBe('');
+    expect(JSON.parse(cli.stderr)).toMatchObject({
+      ok: false,
+      command: 'start',
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'Existing task branch does not match the expected naming.',
+        details: { repo: 'repo-b', expectedBranch: shared, legacyBranch: `task/branch-drift/repo-b/${id}`, actualBranch: 'feature/hand-made' }
+      }
+    });
+    // The compatibility check runs before anything is written, so the failure is not logged into the task.
+    expect(await fs.readdir(path.join(taskRoot, 'context', 'runs')).catch(() => [])).toEqual(runsBefore);
+    expect(await fs.readdir(path.join(taskRoot, 'quarantine'))).toEqual([]);
+    expect(checkedOut(taskRoot, 'repo-b')).toBe(shared);
+  }, externalTimeout(120_000));
+});
+
 describe('deprecated dangerously-cursor-source backend warning', () => {
   const schemaDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'json-schemas');
   const ajv = new Ajv2020({ allErrors: true, strict: true });
@@ -1637,7 +1958,7 @@ describe('deprecated dangerously-cursor-source backend warning', () => {
   let sources: string;
 
   beforeEach(async () => {
-    base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-source-deprecation-'));
+    base = await makeTempDir('chora-source-deprecation-');
     root = path.join(base, 'root');
     sources = path.join(base, 'sources');
     await fs.mkdir(sources);

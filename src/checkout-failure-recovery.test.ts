@@ -1,6 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +13,8 @@ import { scanRepos } from './registry.js';
 import { git } from './shell.js';
 import { addReposToTask, doctorTask, endTask, startTask } from './task.js';
 import type { Manifest } from './types.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDir } from './testing/index.js';
 
 // A checkout that fails inside `git worktree add -B` (a smudge or LFS filter, a
 // full disk) used to leave the task branch it had just created in the shared
@@ -50,7 +51,7 @@ let sources = '';
 let gitconfig = '';
 
 beforeEach(async () => {
-  base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-checkout-failure-'));
+  base = await makeTempDir('chora-checkout-failure-');
   root = path.join(base, 'root');
   sources = path.join(base, 'sources');
   gitconfig = path.join(base, 'user.gitconfig');
@@ -177,7 +178,7 @@ describe('a child whose checkout fails inside git worktree add', () => {
       command: 'child create',
       error: {
         code: 'GIT_CACHE_ERROR',
-        message: expect.stringMatching(/worktree add -B task\/kid\/alpha\/[0-9a-f]{8} .* failed$/),
+        message: expect.stringMatching(/worktree add -B task\/kid\/[0-9a-f]{8} .* failed$/),
         details: { taskRoot: expect.stringMatching(/\/tasks\/task-kid-[0-9a-f]{8}$/), operationId: expect.any(String) }
       }
     });
@@ -229,7 +230,7 @@ describe('a child whose checkout fails inside git worktree add', () => {
       expect({ ...after, mirrorRefs: withoutTask(after.mirrorRefs, 'kid') }).toEqual(before);
     }
     expect((await doctorTask(parentRoot)).ok).toBe(true);
-  }, 90_000);
+  }, externalTimeout(90_000));
 
   it('ends a child whose checkout succeeded but whose origin check failed, and the same child create then succeeds', async () => {
     const created = await startTask(root, 'parent', ['alpha'], {}, startOptions);
@@ -269,7 +270,7 @@ describe('a child whose checkout fails inside git worktree add', () => {
     const after = await parentState(parentRoot);
     const alphaAfter = after.alpha as { mirrorRefs: Record<string, string> };
     expect({ ...alphaAfter, mirrorRefs: withoutTask(alphaAfter.mirrorRefs, 'kid') }).toEqual(parentBefore.alpha);
-  }, 90_000);
+  }, externalTimeout(90_000));
 });
 
 describe('a start or add-repo whose checkout fails inside git worktree add', () => {
@@ -303,5 +304,5 @@ describe('a start or add-repo whose checkout fails inside git worktree add', () 
     const added = await addReposToTask(root, taskRoot, ['beta'], {}, startOptions);
     expect(added).toMatchObject({ doctor: { ok: true } });
     expect(taskBranches(beta.cache, 'starting')).toEqual([`refs/heads/${beta.task_branch}`]);
-  }, 90_000);
+  }, externalTimeout(90_000));
 });

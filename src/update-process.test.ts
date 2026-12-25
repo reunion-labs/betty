@@ -1,9 +1,10 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runBounded, spawnDetached } from './shell.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDirSync } from './testing/index.js';
 
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); vi.doUnmock('node:child_process'); vi.resetModules(); });
 
@@ -11,8 +12,8 @@ describe('bounded and detached update subprocesses', () => {
   it('captures output and exit codes while forwarding only explicitly supplied environment additions', async () => {
     const result = await runBounded(process.execPath, ['-e', 'process.stdout.write(process.env.AGENT_TEST_UPDATE_VALUE); process.stderr.write("diagnostic"); process.exit(7)'], { env: { AGENT_TEST_UPDATE_VALUE: 'value' }, timeoutMs: 2000 });
     expect(result).toEqual({ stdout: 'value', stderr: 'diagnostic', status: 7 });
-    expect(await runBounded(process.execPath, ['-e', 'process.kill(process.pid,"SIGTERM")'], { timeoutMs: 2000 })).toMatchObject({ status: 1 });
-    const missing = await runBounded('__missing_update_command__', [], { timeoutMs: 2000 });
+    expect(await runBounded(process.execPath, ['-e', 'process.kill(process.pid,"SIGTERM")'], { timeoutMs: externalTimeout(2000) })).toMatchObject({ status: 1 });
+    const missing = await runBounded('__missing_update_command__', [], { timeoutMs: externalTimeout(2000) });
     expect(missing.status).toBe(127);
     expect(missing.stderr).toContain('ENOENT');
   });
@@ -37,10 +38,10 @@ describe('bounded and detached update subprocesses', () => {
   });
 
   it('detaches without stdout and tolerates failure to spawn', async () => {
-    const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-detached-'));
+    const temporary = makeTempDirSync('agent-detached-');
     const file = path.join(temporary, 'result');
     spawnDetached(process.execPath, ['-e', `require('node:fs').writeFileSync(${JSON.stringify(file)}, process.env.AGENT_TEST_UPDATE_VALUE)`], { cwd: temporary, env: { AGENT_TEST_UPDATE_VALUE: 'detached' } });
-    await vi.waitFor(() => expect(fs.readFileSync(file, 'utf8')).toBe('detached'), { timeout: 2000 });
+    await vi.waitFor(() => expect(fs.readFileSync(file, 'utf8')).toBe('detached'), { timeout: externalTimeout(2000) });
     spawnDetached('__missing_detached_update_command__', []);
     await new Promise((resolve) => setTimeout(resolve, 10));
   });

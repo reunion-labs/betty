@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Ajv2020 } from 'ajv/dist/2020.js';
@@ -16,6 +15,8 @@ import { removeReposFromTask, restoreReposToTask } from './repo-removal.js';
 import { readRegistry, scanRepos } from './registry.js';
 import { git } from './shell.js';
 import { addReposToTask, doctorTask, endTask, startTask, statusTask } from './task.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDir } from './testing/index.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const schemaDir = path.join(repoRoot, 'docs', 'json-schemas');
@@ -56,13 +57,9 @@ async function makeSource(name: string): Promise<string> {
 }
 
 beforeEach(async () => {
-  base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-remove-repo-'));
+  base = await makeTempDir('chora-remove-repo-');
   root = path.join(base, 'root');
   sources = path.join(base, 'sources');
-  const gitconfig = path.join(base, 'user.gitconfig');
-  await fs.writeFile(gitconfig, '');
-  vi.stubEnv('GIT_CONFIG_GLOBAL', gitconfig);
-  vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
   vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
   vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
   await initRoot(root);
@@ -263,7 +260,7 @@ describe('remove-repo on a worktree checkout', () => {
     expect(point.removedAt).toBeTruthy();
     // No trash left in the task, and no staging directory.
     // The trash is deleted by a background process.
-    await vi.waitFor(async () => expect(await fs.readdir(path.join(fixture.taskRoot, 'archive')).catch(() => [])).toEqual([]), { timeout: 15000 });
+    await vi.waitFor(async () => expect(await fs.readdir(path.join(fixture.taskRoot, 'archive')).catch(() => [])).toEqual([]), { timeout: externalTimeout(15000) });
     expect((await fs.readdir(path.join(fixture.taskRoot, 'context', 'restore-points', 'repo-a'))).filter((name) => name.startsWith('.staging-'))).toEqual([]);
   });
 
@@ -453,6 +450,31 @@ describe('remove-repo on a worktree checkout', () => {
     expect(existsSync(fixture.repoPath)).toBe(false);
   });
 
+  it('blocks on untracked files under a build-output name that Git does not ignore, and discards untracked dependency directories', async () => {
+    const fixture = await startTaskWith('untracked-build');
+    // dist/ is ignored here; build/ and coverage/ are not, and neither is the virtualenv.
+    await write(path.join(fixture.repoPath, 'build', 'webpack.cdn.conf.js'), 'module.exports = {};\n');
+    await write(path.join(fixture.repoPath, 'coverage', 'lcov.info'), 'TN:\n');
+    await write(path.join(fixture.repoPath, '.venv', 'lib', 'python3.11', 'site-packages', 'x.py'), 'x\n');
+    await write(path.join(fixture.repoPath, 'dist', 'out.js'), 'x\n');
+    // Ignored, inside the untracked build/: Git lists it on its own, but the snapshot of build/ keeps it.
+    await write(path.join(fixture.repoPath, 'build', 'dist', 'cdn.js'), 'cdn\n');
+    expect(git(['status', '--porcelain=v1', '--ignored=matching', '--untracked-files=normal'], fixture.repoPath).stdout).toContain('!! build/dist/\n');
+    const dry = await removeReposFromTask(root, fixture.taskRoot, ['repo-a'], { dryRun: true });
+    expect(dry).toMatchObject({ hasBlock: true, requiresForce: true });
+    const plan = (dry.plan as any)['repo-a'];
+    expect(plan.dirty.untracked).toEqual(['build/', 'coverage/']);
+    expect(plan.discarded.sort()).toEqual(['.venv/', 'dist/']);
+    expect(plan.blockers).toEqual([{ reason: 'untracked-files', forceable: true, count: 2 }]);
+
+    await removeReposFromTask(root, fixture.taskRoot, ['repo-a'], { force: true });
+    const point = await pointOf(fixture.taskRoot, 'repo-a');
+    expect(point.snapshot.files.sort()).toEqual(['build/', 'coverage/']);
+    expect(point.discarded.sort()).toEqual(['.venv/', 'dist/']);
+    expect(await fs.readFile(path.join(point.dir, 'snapshot', 'files', 'build', 'dist', 'cdn.js'), 'utf8')).toBe('cdn\n');
+    expect(existsSync(fixture.repoPath)).toBe(false);
+  });
+
   it('reports a repo that never belonged to the workspace, and treats a repeat as a no-op', async () => {
     const fixture = await startTaskWith('idempotent', ['repo-a', 'repo-b']);
     const unknown = await caught(removeReposFromTask(root, fixture.taskRoot, ['repo-z']));
@@ -517,7 +539,7 @@ describe('remove-repo on a worktree checkout', () => {
 
     const removed = await removeReposFromTask(root, fixture.taskRoot, ['repo-a']);
     expect(removed.repos).toEqual([]);
-    await vi.waitFor(async () => expect(await fs.readdir(path.join(fixture.taskRoot, 'archive'))).toEqual([]), { timeout: 15000 });
+    await vi.waitFor(async () => expect(await fs.readdir(path.join(fixture.taskRoot, 'archive'))).toEqual([]), { timeout: externalTimeout(15000) });
 
     const normalize = (text: string, taskRoot: string, manifestId: string, slugDir: string): string =>
       text
@@ -714,7 +736,7 @@ describe('remove-repo on a worktree checkout', () => {
     expect(JSON.parse(await fs.readFile(archivedPoint, 'utf8'))).toMatchObject({ state: 'removed', taskId: manifest.task.id });
     // The removed repo's task branch is not deleted by end: remove-repo promised to keep it.
     expect(git(['--git-dir', fixture.mirror, 'rev-parse', '--verify', `refs/heads/${fixture.taskBranch}`]).stdout.trim()).toBeTruthy();
-  }, 60_000);
+  }, externalTimeout(60_000));
 });
 
 describe('restore-repo on a worktree checkout', () => {
@@ -815,7 +837,7 @@ describe('restore-repo refusals and no-ops', () => {
         restorePointId: point.id,
         removedAt: point.removedAt,
         path: `context/restore-points/repo-a/${point.id}`,
-        hint: expect.stringContaining(`remove-repo --repo repo-a for the new checkout, then restore-repo --repo repo-a --restore-point ${point.id}`)
+        hint: expect.stringContaining(`run \`chora remove-repo ${path.basename(fixture.taskRoot)} --repo repo-a\` for the new checkout, then \`chora restore-repo ${path.basename(fixture.taskRoot)} --repo repo-a --restore-point ${point.id}\``)
       }
     ]);
     expect(existsSync(fixture.repoPath)).toBe(false);
@@ -830,8 +852,8 @@ describe('restore-repo refusals and no-ops', () => {
     for (const dryRun of [true, false]) {
       const error = await caught(restoreReposToTask(root, fixture.taskRoot, ['repo-a'], { dryRun }));
       expect(error).toMatchObject({ code: 'BLOCKING_STATE', details: { repo: 'repo-a', inManifest: true } });
-      expect(error.hint).toContain(`Run remove-repo --repo repo-a for it`);
-      expect(error.hint).toContain(`restore-repo --repo repo-a --restore-point ${point.id}`);
+      expect(error.hint).toContain(`Run \`chora remove-repo ${path.basename(fixture.taskRoot)} --repo repo-a\` for it`);
+      expect(error.hint).toContain(`\`chora restore-repo ${path.basename(fixture.taskRoot)} --repo repo-a --restore-point ${point.id}\``);
     }
 
     // Remove the new checkout (new point), then restore the original one by id.

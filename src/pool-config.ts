@@ -1,7 +1,9 @@
 import { z } from 'zod';
+import { cliName } from './distribution.js';
 import { configError, validationError } from './errors.js';
-import { readYaml, writeYaml } from './fsutil.js';
+import { readValidatedYaml, writeYaml } from './fsutil.js';
 import { rootPaths } from './paths.js';
+import { withRootFileLock } from './registry.js';
 import type { RepoRegistryEntry } from './types.js';
 
 export const MAX_POOL_DEPTH = 8;
@@ -54,15 +56,10 @@ export function assertPoolRepoName(name: string): void {
 }
 
 export async function readPoolConfig(root: string): Promise<PoolConfig> {
-  const filePath = rootPaths(root).poolConfig;
-  const parsed = poolConfigSchema.safeParse(await readYaml<unknown>(filePath, { schema_version: 1, repos: {} }));
-  if (!parsed.success) {
-    throw configError('Pool config schema validation failed.', `Fix or delete <agent-root>/${rootPaths(root).storage.configDirName}/pool.yaml.`, {
-      filePath,
-      issues: parsed.error.issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message }))
-    });
-  }
-  return parsed.data;
+  return readValidatedYaml(rootPaths(root).poolConfig, poolConfigSchema, { schema_version: 1, repos: {} }, {
+    label: 'Pool config',
+    hint: `Fix or delete <agent-root>/${rootPaths(root).storage.configDirName}/pool.yaml (details.line and details.column, or details.issues, say where).`
+  });
 }
 
 async function writePoolConfig(root: string, config: PoolConfig): Promise<void> {
@@ -120,32 +117,34 @@ export async function setPoolRepo(root: string, repo: string, input: PoolSetInpu
   if (input.depth === undefined && input.baseRef === undefined && input.maxSize === undefined && input.maxDrift === undefined) {
     throw validationError('pool set needs at least one of --depth, --base-ref, --max-size or --max-drift.');
   }
-  const config = await readPoolConfig(root);
-  const next: PoolRepoConfig = { ...(config.repos[repo] ?? { depth: 0 }) };
-  if (input.depth !== undefined) {
-    next.depth = parseWholeNumber(input.depth, 'depth', 0, MAX_POOL_DEPTH);
-  }
-  if (input.baseRef !== undefined) {
-    if (input.baseRef === 'default') {
-      delete next.base_ref;
-    } else {
-      next.base_ref = input.baseRef;
+  return withRootFileLock(root, 'pool.lock', 'pool config', 'the pool config', async () => {
+    const config = await readPoolConfig(root);
+    const next: PoolRepoConfig = { ...(config.repos[repo] ?? { depth: 0 }) };
+    if (input.depth !== undefined) {
+      next.depth = parseWholeNumber(input.depth, 'depth', 0, MAX_POOL_DEPTH);
     }
-  }
-  if (input.maxSize !== undefined) {
-    next.max_bytes = parsePoolSize(input.maxSize);
-  }
-  if (input.maxDrift !== undefined) {
-    if (input.maxDrift === 'default') {
-      delete next.max_drift_percent;
-    } else {
-      next.max_drift_percent = parseWholeNumber(input.maxDrift, 'drift limit', 1, 100);
+    if (input.baseRef !== undefined) {
+      if (input.baseRef === 'default') {
+        delete next.base_ref;
+      } else {
+        next.base_ref = input.baseRef;
+      }
     }
-  }
-  if (next.depth > 0 && next.max_bytes === undefined) {
-    throw validationError('A pool with a depth above 0 needs a disk cap.', 'Pass --max-size <n>[k|m|g|t], for example --max-size 80g.', { repo, depth: next.depth });
-  }
-  config.repos[repo] = next;
-  await writePoolConfig(root, config);
-  return { configPath: rootPaths(root).poolConfig, config: next };
+    if (input.maxSize !== undefined) {
+      next.max_bytes = parsePoolSize(input.maxSize);
+    }
+    if (input.maxDrift !== undefined) {
+      if (input.maxDrift === 'default') {
+        delete next.max_drift_percent;
+      } else {
+        next.max_drift_percent = parseWholeNumber(input.maxDrift, 'drift limit', 1, 100);
+      }
+    }
+    if (next.depth > 0 && next.max_bytes === undefined) {
+      throw validationError('A pool with a depth above 0 needs a disk cap.', `Run \`${cliName()} pool set ${repo} --depth ${next.depth} --max-size 80g --json\`: --max-size takes <n>[k|m|g|t].`, { repo, depth: next.depth });
+    }
+    config.repos[repo] = next;
+    await writePoolConfig(root, config);
+    return { configPath: rootPaths(root).poolConfig, config: next };
+  });
 }

@@ -1,16 +1,18 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { checkoutType, findCheckoutProvider } from './checkout-providers.js';
+import { cliName } from './distribution.js';
 import { ensureDir, exists } from './fsutil.js';
-import { hasMidGitState } from './git-state.js';
+import { probeRepoGit } from './git-state.js';
 import { assertRepoPathsUsable, readManifest, repoWorkingPath } from './manifest.js';
 import { expectedOrigin, materializationType, sourceMaterializationPath } from './materialization.js';
 import { getPluginRegistry } from './plugins.js';
 import { rewrittenRemoteUrl } from './remote-url.js';
 import { git } from './shell.js';
-import { taskSurfaceContents } from './templates.js';
+import { repoSelectionFlags } from './task-common.js';
+import { replaceTaskFile, taskSurfaceContents } from './templates.js';
 import type { Manifest, ManifestRepo } from './types.js';
-import { repoCommonDir, worktreeHooksPath, worktreeHooksPathMatches } from './worktree.js';
+import { readWorktreeHooksPath, repoCommonDir, worktreeHooksPath, worktreeHooksPathMatches } from './worktree.js';
 
 type DoctorState = 'pass' | 'drift' | 'repairable' | 'error';
 type DoctorRepairMode = 'dry-run' | 'execute';
@@ -111,6 +113,80 @@ function doctorCheck(
   };
 }
 
+const MANIFEST_HINT =
+  'No repair rewrites the manifest. `actual` says what is wrong: undo the edit that broke `context/manifest.yaml`, or make it valid manifest schema v3 again, then run doctor again.';
+
+// What to do about a failing check that no repair action fixes, keyed by `<check>/<state>` (every `plugin:<name>`
+// check as `plugin/error`); a check of a checkout provider gets none. The advice depends on the kind of task: a
+// child task is never resumed and refuses add-repo, and a dangerously-cursor-source repo is the user's own checkout,
+// which the CLI never moves or recreates; a resume moves any other checkout that fails its health check into
+// quarantine/ (task-provision.ts), so the hints warn about that where it would take a checkout away. `missingRepos`
+// are the task-local repos whose checkout is missing: one add-repo recreates them all, and one that names only some
+// of them fails its doctor gate on the rest.
+function recoveryHints(taskRoot: string, manifest: Manifest, missingRepos: string[], check: Record<string, unknown>): Record<string, string> {
+  const task = path.basename(taskRoot);
+  const repoName = String(check.repo);
+  const repo = manifest.repos[repoName];
+  const kind = manifest.task.parent_id ? 'child' : repo && materializationType(repo) === 'dangerously-cursor-source' ? 'source' : 'task';
+  const missingFlags = missingRepos.flatMap((name) => repoSelectionFlags(name, manifest.repos[name])).join(' ');
+  const addMissing = `\`${cliName()} add-repo ${task} ${missingFlags} --json\``;
+  const expected = String(check.expected);
+  const child = `A child task cannot recreate a checkout, because it is never resumed and refuses add-repo: end it (\`${cliName()} end ${task} --dry-run --json\` shows what it keeps) and create it again from the parent with child create.`;
+  const source = 'This repo is the registered source checkout itself (dangerously-cursor-source), which the CLI never moves or recreates: repair or restore it at its path yourself, then run doctor again.';
+  const allRepos = Object.entries(manifest.repos).flatMap(([name, entry]) => repoSelectionFlags(name, entry)).join(' ');
+  const resumeEffect = 'the resume moves this checkout into quarantine/, where its files stay for you to inspect, and checks the repo out again; end refuses the task until quarantine/ is empty.';
+  // `start` resumes the task whose slug is its argument exactly, before it derives a slug: this command reaches the task
+  // also when its slug ends in `-`, which slugify would not give back.
+  const resumeTask = `Resume the task with \`${cliName()} start ${manifest.task.slug} ${allRepos} --json\`: ${resumeEffect}`;
+  const resume = {
+    task: resumeTask,
+    child,
+    source
+  }[kind];
+  const quarantineWarning = { task: ' A resumed start would move this checkout into quarantine/.', child: '', source: '' }[kind];
+  return {
+    'file:context/current-task.md/error':
+      "`context/current-task.md` is missing. No repair writes it, because the file belongs to the task's users once it exists: recreate it with the task's current state.",
+    'repo-path/error': {
+      task: missingRepos.length === 1
+        ? `The checkout is missing. Check it out again with ${addMissing}, which recreates the missing checkout of a repo the manifest lists and leaves the other repos alone.`
+        : `The checkouts of ${missingRepos.slice(0, -1).join(', ')} and ${missingRepos.at(-1)} are missing. Check them all out again with one ${addMissing}, which recreates the missing checkouts of repos the manifest lists and leaves the other repos alone.`,
+      child,
+      source
+    }[kind],
+    'git-dir/error': `The checkout is not a readable Git checkout of this task. ${resume}`,
+    'worktree-not-bare/error': `The checkout has become a bare repository. ${resume}`,
+    'worktree-common-dir/error': `The checkout does not use the mirror the manifest records as its Git common-dir. ${resume}`,
+    'source-materialization/error': source,
+    'no-mid-git-state/error': `A merge, rebase, cherry-pick, revert or bisect is in progress in this checkout: finish or abort it there (for example \`git rebase --continue\` or \`git merge --abort\`); no repair touches it.${quarantineWarning}`,
+    // A source checkout that start found dirty keeps the branch it was on, and one it found on a detached HEAD
+    // expects none (`expected` is empty).
+    'branch/drift': expected === ''
+      ? 'This source checkout was on a detached HEAD with uncommitted changes when the task started, so start left it there and the task expects no branch; no repair changes a branch. If switching to a branch was not intended, detach again with `git switch --detach`.'
+      : `The checkout is not on \`${expected}\`, the branch the task expects. If that was not intended, switch back with \`git switch ${expected}\`; no repair changes a branch.${quarantineWarning}`,
+    'dirty/drift': 'Uncommitted changes, the normal state while work is in progress. No repair applies and the workspace stays usable; do not discard work to clear this check.',
+    'dirty/error': '`git status` failed in this checkout; run it there to see why.',
+    'base-ancestor/drift': `HEAD no longer contains the commit the task started from (\`${expected}\`), as after a reset or a rebase onto another base; no repair changes it.${quarantineWarning}`,
+    'origin/drift': `The origin of this source checkout is not the registered remote. No repair changes the remotes of a source checkout; if the registry is right, run \`git remote set-url origin ${expected}\` there.`,
+    'checkout-provider/error': `No loaded plugin provides the checkout type \`${String(check.checkoutType)}\`, so its checks cannot run. \`${cliName()} plugins list --json\` shows which plugins loaded and why one failed.`,
+    'plugin/error': `This plugin did not load; \`actual\` gives the error, and \`${cliName()} plugins list --json\` shows the plugin's module.`
+  };
+}
+
+// Adds the recovery hint to each failing check that carries no repair action.
+function withRecoveryHints(taskRoot: string, manifest: Manifest, checks: Array<Record<string, unknown>>): Array<Record<string, unknown>> {
+  const missingRepos = checks
+    .filter((check) => check.check === 'repo-path' && !check.ok && materializationType(manifest.repos[String(check.repo)]) !== 'dangerously-cursor-source')
+    .map((check) => String(check.repo));
+  return checks.map((check) => {
+    if (check.ok || check.repairAction) {
+      return check;
+    }
+    const hint: string | undefined = recoveryHints(taskRoot, manifest, missingRepos, check)[`${String(check.check).replace(/^plugin:.*/s, 'plugin')}/${String(check.state)}`];
+    return hint === undefined ? check : { ...check, hint };
+  });
+}
+
 function doctorAssessment(task: unknown, checks: Array<Record<string, unknown>>): Record<string, unknown> {
   const summary: Record<DoctorState, number> = { pass: 0, drift: 0, repairable: 0, error: 0 };
   for (const check of checks) {
@@ -134,7 +210,7 @@ async function inspectTask(taskRoot: string): Promise<{ result: Record<string, u
   } catch (error) {
     const checks = [
       doctorCheck(
-        { check: 'file:context/manifest.yaml', actual: error instanceof Error ? error.message : String(error) },
+        { check: 'file:context/manifest.yaml', actual: error instanceof Error ? error.message : String(error), hint: MANIFEST_HINT },
         false,
         'error',
         'task-structure'
@@ -187,8 +263,10 @@ async function inspectTask(taskRoot: string): Promise<{ result: Record<string, u
     if (materialization === 'dangerously-cursor-source') {
       checks.push(doctorCheck({ repo: name, check: 'source-path', actual: repoPath }, true, 'error', 'git-structure'));
     }
-    const gitDir = git(['rev-parse', '--git-dir'], repoPath, true);
-    const topLevel = git(['rev-parse', '--show-toplevel'], repoPath, true);
+    // One `git rev-parse` answers the repository queries and the mid-state check below.
+    const probe = probeRepoGit(repoPath);
+    const gitDir = probe.revParse('--git-dir');
+    const topLevel = probe.revParse('--show-toplevel');
     const normalizedRepoPath = await fs.realpath(repoPath).catch(() => path.resolve(repoPath));
     const normalizedTopLevel = topLevel.status === 0
       ? await fs.realpath(topLevel.stdout.trim()).catch(() => path.resolve(topLevel.stdout.trim()))
@@ -255,15 +333,17 @@ async function inspectTask(taskRoot: string): Promise<{ result: Record<string, u
       );
     }
 
-    const midState = hasMidGitState(repoPath);
+    const midState = probe.midGitState();
     checks.push(doctorCheck({ repo: name, check: 'no-mid-git-state' }, !midState, 'error', 'git-structure'));
 
     if (materialization === 'worktree') {
-      const commonDir = await repoCommonDir(repoPath);
+      const commonDirResult = probe.revParse('--git-common-dir');
+      const commonDir = await repoCommonDir(repoPath, commonDirResult);
       const normalizedExpected = await fs.realpath(repo.cache).catch(() => repo.cache);
-      const hooksPath = git(['config', '--worktree', '--get', 'core.hooksPath'], repoPath, true).stdout.trim();
-      const bare = git(['rev-parse', '--is-bare-repository'], repoPath, true).stdout.trim();
-      const expectedHooks = worktreeHooksPath(repoPath);
+      const hooksPathResult = readWorktreeHooksPath(repoPath);
+      const hooksPath = hooksPathResult.stdout.trim();
+      const bare = probe.revParse('--is-bare-repository').stdout.trim();
+      const expectedHooks = worktreeHooksPath(repoPath, commonDirResult);
       checks.push(
         doctorCheck(
           { repo: name, check: 'worktree-not-bare', expected: 'false', actual: bare || null },
@@ -280,7 +360,7 @@ async function inspectTask(taskRoot: string): Promise<{ result: Record<string, u
           'git-structure'
         )
       );
-      const hooksMatch = await worktreeHooksPathMatches(repoPath);
+      const hooksMatch = await worktreeHooksPathMatches(repoPath, hooksPathResult, expectedHooks);
       checks.push(
         doctorCheck(
           { repo: name, check: 'worktree-hooks-path', expected: expectedHooks, actual: hooksPath || null },
@@ -307,7 +387,8 @@ async function inspectTask(taskRoot: string): Promise<{ result: Record<string, u
     }
 
     const dirty = git(['status', '--porcelain'], repoPath, true);
-    const dirtyLines = dirty.stdout.trim() ? dirty.stdout.trim().split('\n') : [];
+    const dirtyOutput = dirty.stdout.trimEnd();
+    const dirtyLines = dirtyOutput ? dirtyOutput.split('\n') : [];
     const dirtyAllowedByBranchSkip = skippedSourceBranch && sourceBranch?.reason === 'dirty-source-repo';
     checks.push(
       doctorCheck(
@@ -359,7 +440,10 @@ async function inspectTask(taskRoot: string): Promise<{ result: Record<string, u
       )
     );
   }
-  return { result: doctorAssessment(manifest.task, checks), manifest };
+  return {
+    result: doctorAssessment(manifest.task, withRecoveryHints(taskRoot, manifest, checks)),
+    manifest
+  };
 }
 
 async function applyDoctorRepair(
@@ -371,7 +455,7 @@ async function applyDoctorRepair(
     if (action.type === 'write-generated-file' && action.file) {
       const content = taskSurfaceContents(taskRoot, manifest)[action.file];
       await ensureDir(path.dirname(path.join(taskRoot, action.file)));
-      await fs.writeFile(path.join(taskRoot, action.file), content);
+      await replaceTaskFile(taskRoot, path.join(taskRoot, action.file), content);
     } else if (action.type === 'set-origin' && action.repo && action.value) {
       const repo = manifest.repos[action.repo];
       const repoPath = repoWorkingPath(taskRoot, repo);

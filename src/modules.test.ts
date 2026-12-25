@@ -7,7 +7,7 @@ import { unexpectedError } from './errors.js';
 import { copyInto, dirSize, readJson, readYaml, removePath, removeTree, writeJson, writeYaml } from './fsutil.js';
 import { initRoot } from './init.js';
 import { resetDistribution } from './distribution.js';
-import { useFakeCheckoutProvider } from './testing/index.js';
+import { useFakeCheckoutProvider, makeTempDir } from './testing/index.js';
 import { readManifest, resolveRepoPath, taskBranch, writeManifest } from './manifest.js';
 import { defaultRoot, expandHome, resolveRoot, rootPaths, slugify } from './paths.js';
 import { addRepo, readRegistry, requireRepo, resolveRepoSource, scanRepos, writeRegistry } from './registry.js';
@@ -64,7 +64,7 @@ function manifestFor(_taskRoot: string, id: string, repoNames: string[] = []): M
           path: `repos/${name}`,
           base_ref: 'main',
           base_ref_resolved_sha: null,
-          task_branch: taskBranch('slug', name, id),
+          task_branch: taskBranch('slug', id),
           read_only: false,
           runtime: {
             checkout: { type: 'full' },
@@ -85,7 +85,7 @@ const runningAsRoot = process.getuid?.() === 0;
 
 describe('filesystem, path, and shell utilities', () => {
   it('handles fallback reads, directory sizing, copying, and removal', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-modules-'));
+    const root = await makeTempDir('chora-modules-');
     const missingJson = await readJson(path.join(root, 'missing.json'), { fallback: true });
     const missingYaml = await readYaml(path.join(root, 'missing.yaml'), { fallback: true });
     expect(missingJson).toEqual({ fallback: true });
@@ -112,7 +112,7 @@ describe('filesystem, path, and shell utilities', () => {
   });
 
   it.skipIf(runningAsRoot)('removeTree removes nested read-only directories without following a symlink out of the tree', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-remove-tree-'));
+    const root = await makeTempDir('chora-remove-tree-');
     const outside = path.join(root, 'outside');
     const tree = path.join(root, 'tree');
     const locked = path.join(tree, 'locked');
@@ -145,7 +145,7 @@ describe('filesystem, path, and shell utilities', () => {
   });
 
   it('removeTree retries after EACCES by making each directory owner-writable and skipping files and symlinks', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-remove-tree-'));
+    const root = await makeTempDir('chora-remove-tree-');
     const outside = path.join(root, 'outside');
     const tree = path.join(root, 'tree');
     const sticky = path.join(tree, 'sticky');
@@ -180,7 +180,7 @@ describe('filesystem, path, and shell utilities', () => {
   });
 
   it('removeTree rethrows a failure other than EACCES without chmodding or retrying', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-remove-tree-'));
+    const root = await makeTempDir('chora-remove-tree-');
     const tree = path.join(root, 'tree');
     await fs.mkdir(tree);
     await fs.writeFile(path.join(tree, 'file.txt'), 'file');
@@ -199,7 +199,7 @@ describe('filesystem, path, and shell utilities', () => {
   });
 
   it.skipIf(runningAsRoot)('removeTree rethrows EACCES for a file in a read-only directory and leaves that directory unchanged', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-remove-tree-'));
+    const root = await makeTempDir('chora-remove-tree-');
     const parent = path.join(root, 'locked');
     const file = path.join(parent, 'file.txt');
     await fs.mkdir(parent);
@@ -221,7 +221,7 @@ describe('filesystem, path, and shell utilities', () => {
   });
 
   it('counts a hard-linked file once across dirSize calls that share a seen set', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-modules-'));
+    const root = await makeTempDir('chora-modules-');
     await fs.mkdir(path.join(root, 'tree', 'nested'), { recursive: true });
     await fs.writeFile(path.join(root, 'tree', 'data.txt'), '12345');
     await fs.writeFile(path.join(root, 'tree', 'other.txt'), 'abc');
@@ -280,7 +280,7 @@ describe('manifest and registry boundaries', () => {
   afterEach(() => resetDistribution());
 
   it('validates manifest paths and resolves repo paths safely', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-manifest-'));
+    const root = await makeTempDir('chora-manifest-');
     const taskRoot = path.join(root, 'tasks', 'task-demo-1');
     const manifest = manifestFor(taskRoot, 'demo', ['repo-a']);
 
@@ -307,8 +307,8 @@ describe('manifest and registry boundaries', () => {
   });
 
   it('reads, writes, requires, and scans registry entries', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-registry-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-registry-src-'));
+    const root = await makeTempDir('chora-registry-root-');
+    const sources = await makeTempDir('chora-registry-src-');
     await expect(scanRepos(root, path.join(sources, 'missing'), false)).rejects.toMatchObject({
       code: 'VALIDATION_ERROR'
     });
@@ -334,7 +334,7 @@ describe('manifest and registry boundaries', () => {
     expect(dryScan.scanned['repo-c']).toMatchObject({ base_ref: 'main' });
     expect(dryScan.registry).toBeUndefined();
 
-    const initRootDir = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-init-root-'));
+    const initRootDir = await makeTempDir('chora-init-root-');
     await expect(initRoot(initRootDir, { repoDir: sources })).resolves.toMatchObject({
       registeredRepos: ['repo-a', 'repo-b', 'repo-c']
     });
@@ -411,7 +411,7 @@ describe('manifest and registry boundaries', () => {
       code: 'CONFIG_ERROR'
     });
 
-    const addRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-add-root-'));
+    const addRoot = await makeTempDir('chora-add-root-');
     await expect(addRepo(addRoot, 'direct-git', { gitUrl: 'https://example.test/direct.git' })).resolves.toMatchObject({
       repo: 'direct-git',
       entry: {
@@ -424,7 +424,7 @@ describe('manifest and registry boundaries', () => {
 
   it('accepts exactly the three manifest v3 checkout and materialization combinations', async () => {
     useFakeCheckoutProvider();
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-manifest-v3-valid-'));
+    const root = await makeTempDir('chora-manifest-v3-valid-');
     const worktree = manifestFor('', 'worktree', ['repo-a']);
     const source = manifestFor('', 'source', ['repo-a']);
     source.repos['repo-a'].runtime = {
@@ -463,7 +463,7 @@ describe('manifest and registry boundaries', () => {
 
   it('rejects clone remnants and every inconsistent or incomplete manifest v3 runtime', async () => {
     useFakeCheckoutProvider();
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-manifest-v3-invalid-'));
+    const root = await makeTempDir('chora-manifest-v3-invalid-');
     const invalid: Array<{ name: string; mutate: (repo: Record<string, unknown>, manifest: Record<string, unknown>) => void }> = [
       {
         name: 'clone-object',
@@ -585,7 +585,7 @@ describe('manifest and registry boundaries', () => {
 
 describe('task resolver and templates', () => {
   it('resolves direct, named, partial, missing, and ambiguous task inputs', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-resolver-'));
+    const root = await makeTempDir('chora-resolver-');
     await expect(resolveTask(root, 'anything')).rejects.toMatchObject({ code: 'CONFIG_ERROR' });
 
     const tasks = rootPaths(root).tasks;
@@ -640,7 +640,7 @@ describe('task resolver and templates', () => {
   });
 
   it('renders task files and surfaces unexpected write failures', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-template-'));
+    const root = await makeTempDir('chora-template-');
     expect(codexAppNewThreadUrl('/tmp/my task/root?a=1&b=two')).toBe(
       'codex://threads/new?path=%2Ftmp%2Fmy%20task%2Froot%3Fa%3D1%26b%3Dtwo'
     );

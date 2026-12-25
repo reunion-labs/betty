@@ -60,6 +60,19 @@ describe('the worker entry', () => {
     expect(executeHookRun.mock.calls).toEqual([['/root', 'run-1']]);
   });
 
+  it('imports only the modules of the kind it runs: the update worker loads neither the Hook runner nor the pool', async () => {
+    const executeUpdate = vi.fn(async () => ({ phase: 'current' }));
+    vi.doMock('./update.js', () => ({ executeUpdate }));
+    vi.doMock('./pool-dispatch.js', () => { throw new Error('the pool was loaded'); });
+    vi.doMock('./hooks.js', () => { throw new Error('the Hook runner was loaded'); });
+    vi.resetModules();
+    const { runWorker: run } = await import('./worker.js');
+    await run(['update']);
+    expect(executeUpdate).toHaveBeenCalledTimes(1);
+    // The mocks are in force: the Hook worker does load its module.
+    await expect(run(['hooks', '/root', 'run-1'])).rejects.toThrow();
+  });
+
   it('describes the distribution it runs under, so a started worker can be checked', async () => {
     const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
     setDistribution({ identity: RENAMED, plugins: [fakePlugin('a'), fakePlugin('b')] });

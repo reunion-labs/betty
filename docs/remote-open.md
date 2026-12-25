@@ -31,6 +31,9 @@ Both flags are mandatory for the remote branch. `--agent`, `--terminal` and
 `--mode` conflict with it. Selectors are exact directory names, ids or slugs,
 not URIs, paths or `host:task` strings. Run real opens on the graphical client;
 an SSH runtime is refused, although read-only remote dry-run is allowed there.
+The refusal names the SSH variable it found (`details.remoteRuntimeSignal`) and
+`details.ideChannel`; when that session has an IDE IPC hook, its hint adds that
+`open <task> --ide cursor` opens a task of that host in the connected IDE.
 The global `--root` is not a remote target override; the selected target's
 `task_root` is authoritative.
 
@@ -174,6 +177,46 @@ zsh on macOS/Linux; Git Bash or WSL on Windows) therefore reconstructs the
 exact production argv and survives spaces, apostrophes, Unicode and shell
 metacharacters. The production SSH transport passes argv directly and needs no
 local shell; the quoting only protects human copy-paste.
+
+A configured executable that starts with `~` is never expanded, because every
+remote argv element is single-quoted; the hint and the fifth check then say to
+set an absolute path.
+
+The other remote-open errors also name what to fix, in `hint` and in
+content-free `details`:
+
+- An `argv-v1` template error (`Malformed remote App placeholder.`,
+  `Unknown remote App placeholder.`, `Remote App argument contains invalid
+  text.`) carries `details.app` and `details.argIndex`, so the hint points at
+  `remote_apps.<app>.open_args[<index>]` (every configured App is checked, not
+  only the selected one).
+- `Remote App does not support this client platform.` carries `app`,
+  `appPlatforms`, `clientPlatform` and `configPath`.
+- `Remote App process could not be started.` carries `app`, `executablePath`
+  and `errno` (the system error code such as `EACCES`, or `null`); the error
+  text itself is not copied.
+- `Remote App driver failed.` carries `status` and `app`.
+- Output over the limit carries `details.limitBytes`.
+- `Remote locate returned an incompatible response.`, `Remote App request is
+  invalid.` and `Remote App driver response is incompatible.` carry
+  `details.issues`: up to 20 `{ path, code, message }` entries (the dotted
+  field path, the validation issue code and a fixed sentence for that code),
+  never the received values. The entries keep the `path` and `message` of the
+  launch.yaml `CONFIG_ERROR` issues; `message` here is chosen by `code` only,
+  because a validator's own message can quote the received value.
+- `Remote locate identity or containment mismatch.` carries
+  `details.failedChecks`, from `selector`, `identity`, `taskName`, `tasksRoot`,
+  `containment` and `terminating`.
+- The driver response checks name the failing part: a binding mismatch lists
+  `details.mismatched` (`requestId`, `binding.targetId`, `binding.sshHost`,
+  `binding.taskId`, `binding.remoteTaskRoot`) with `matchedWorkspaceCount`; an
+  unsuccessful or inconsistent step lists `details.steps` (`index`, `id`,
+  `ran`, `status`); a dry-run violation gives `status` and `launchedSteps`
+  (`index`, `id`); stray evidence lists the evidence indexes; an unproven
+  `verified` gives `workspaceHandle` (present or not), `matchedWorkspaceCount`
+  and `firstOpenReadback`; an unproven verified capability gives `capability`
+  and `requiredSource`; the plan-only, launch-less and reason-less responses
+  give `status`. Each hint names the response field to change.
 
 Raw SSH and driver stdout/stderr are never copied into error results, including
 locale-dependent messages such as `Permission denied`; the checks above replace

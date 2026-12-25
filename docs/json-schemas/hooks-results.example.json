@@ -53,5 +53,15 @@
       "readiness": "unverified"
     }
   },
+  "listBySlug": {
+    "ok": true,
+    "command": "hooks status",
+    "data": {
+      "runs": [],
+      "readiness": "unverified",
+      "resolvedTaskId": "a1b2c3d4",
+      "warning": "No Hook run has the task id fix-login, which names the active task whose manifest id is a1b2c3d4. --task-id takes the manifest id: use --task-id a1b2c3d4, or --task fix-login."
+    }
+  },
   "resolveNote": "hooks resolve data has {dryRun, run}; run matches hook-run.schema.json. hooks status <id>, wait and retry data is a Hook run. A prepared child left after retry reservation must first be inspected/resolved, then explicitly retried with a new key and --ack-unknown. Parent same-key retry is readback only; loser/orphan attempts cannot extend the chain."
 }

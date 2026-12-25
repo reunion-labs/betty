@@ -7,6 +7,37 @@ export function isSafeText(value: string): boolean {
   try { encodeURIComponent(value); return true; } catch { return false; }
 }
 
+// One fixed sentence per zod issue code. Remote issues keep the `{ path, message }`
+// of the launch.yaml CONFIG_ERROR issues, but zod's own message can quote the
+// received value (an enum message names it), so the message is chosen by code.
+const ISSUE_MESSAGES: Record<z.ZodIssueCode, string> = {
+  invalid_type: 'Wrong type or missing.',
+  invalid_literal: 'Not the required value.',
+  custom: 'Fails a validation rule of this field.',
+  invalid_union: 'Matches none of the allowed forms.',
+  invalid_union_discriminator: 'Unknown kind.',
+  invalid_enum_value: 'Not one of the allowed values.',
+  unrecognized_keys: 'Has fields that are not allowed.',
+  invalid_arguments: 'Invalid function arguments.',
+  invalid_return_type: 'Invalid function return value.',
+  invalid_date: 'Not a valid date.',
+  invalid_string: 'Not in the required format.',
+  too_small: 'Too small or too short.',
+  too_big: 'Too big or too long.',
+  invalid_intersection_types: 'The combined forms conflict.',
+  not_multiple_of: 'Not a multiple of the required step.',
+  not_finite: 'Not a finite number.'
+};
+
+/**
+ * Where a zod validation failed, as `{ path, code, message }` per issue (at most 20), for error details. Only field
+ * paths, issue codes and a fixed message per code: the received values may be remote output or user data, which
+ * remote errors never copy.
+ */
+export function zodIssuePaths(error: z.ZodError): Array<{ path: string; code: string; message: string }> {
+  return error.issues.slice(0, 20).map((issue) => ({ path: issue.path.join('.'), code: issue.code, message: ISSUE_MESSAGES[issue.code] }));
+}
+
 export const remoteTextSchema = z.string().min(1).max(4096).refine(isSafeText, 'Control characters and invalid Unicode are not allowed.');
 export const remoteIdSchema = remoteTextSchema.refine((value) => value.trim().length > 0, 'Remote IDs must not be blank.');
 export const remoteSshHostSchema = remoteTextSchema.refine(

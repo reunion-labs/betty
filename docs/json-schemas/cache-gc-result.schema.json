@@ -1,0 +1,376 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Chora cache gc result data",
+  "description": "`cache gc [<repo>...]`: the loose objects and packs of each mirror (every mirror, or the ones named). With `--execute`, each mirror is maintained in turn under its mirror lock with `git maintenance run --task=loose-objects --task=incremental-repack`, run twice; no Git object is ever pruned. When the maintenance of at least one mirror failed, the command fails with `GIT_CACHE_ERROR` after every mirror was attempted, and this object is the error's `details`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "destructivePrune",
+    "dryRun",
+    "mirrors",
+    "maintenance",
+    "message",
+    "hint"
+  ],
+  "properties": {
+    "destructivePrune": {
+      "const": false,
+      "description": "Always false: no Git object is pruned."
+    },
+    "dryRun": {
+      "type": "boolean",
+      "description": "True without `--execute`: nothing was changed."
+    },
+    "mirrors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "repo",
+          "mirror",
+          "bytes",
+          "lastFetch",
+          "activeTasks",
+          "objects"
+        ],
+        "properties": {
+          "repo": {
+            "type": "string"
+          },
+          "mirror": {
+            "type": "string",
+            "description": "Absolute path of the bare mirror."
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Disk used by the mirror, as `cache inspect` reports it (before maintenance)."
+          },
+          "lastFetch": {
+            "description": "The entry of `cache/metadata/last-fetch.json`, as `cache inspect` reports it.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object"
+              }
+            ]
+          },
+          "activeTasks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Active tasks whose manifest names the mirror."
+          },
+          "objects": {
+            "description": "`git count-objects -v` of the mirror, sizes in bytes; null when Git cannot read the directory as a repository.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "looseObjects",
+                  "looseBytes",
+                  "packedObjects",
+                  "packs",
+                  "packBytes",
+                  "prunePackable",
+                  "garbage",
+                  "garbageBytes",
+                  "multiPackIndex"
+                ],
+                "properties": {
+                  "looseObjects": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Loose objects (`count`)."
+                  },
+                  "looseBytes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Disk used by loose objects (`size`, KiB, times 1024)."
+                  },
+                  "packedObjects": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Objects in packs (`in-pack`)."
+                  },
+                  "packs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Packs (`packs`)."
+                  },
+                  "packBytes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Disk used by packs (`size-pack`, KiB, times 1024)."
+                  },
+                  "prunePackable": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Loose objects that are also in a pack (`prune-packable`); maintenance deletes these loose copies."
+                  },
+                  "garbage": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Files in the object directory that are neither objects nor packs (`garbage`); maintenance leaves them."
+                  },
+                  "garbageBytes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Disk used by those files (`size-garbage`, KiB, times 1024)."
+                  },
+                  "multiPackIndex": {
+                    "type": "boolean",
+                    "description": "`objects/pack/multi-pack-index` exists."
+                  }
+                }
+              }
+            ]
+          },
+          "maintenance": {
+            "description": "Only with `--execute`: what maintenance did to this mirror.",
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "status",
+                  "after"
+                ],
+                "properties": {
+                  "status": {
+                    "const": "done"
+                  },
+                  "after": {
+                    "description": "The counts after maintenance, as in `objects`.",
+                    "oneOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "looseObjects",
+                          "looseBytes",
+                          "packedObjects",
+                          "packs",
+                          "packBytes",
+                          "prunePackable",
+                          "garbage",
+                          "garbageBytes",
+                          "multiPackIndex"
+                        ],
+                        "properties": {
+                          "looseObjects": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "description": "Loose objects (`count`)."
+                          },
+                          "looseBytes": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "description": "Disk used by loose objects (`size`, KiB, times 1024)."
+                          },
+                          "packedObjects": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "description": "Objects in packs (`in-pack`)."
+                          },
+                          "packs": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "description": "Packs (`packs`)."
+                          },
+                          "packBytes": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "description": "Disk used by packs (`size-pack`, KiB, times 1024)."
+                          },
+                          "prunePackable": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "description": "Loose objects that are also in a pack (`prune-packable`); maintenance deletes these loose copies."
+                          },
+                          "garbage": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "description": "Files in the object directory that are neither objects nor packs (`garbage`); maintenance leaves them."
+                          },
+                          "garbageBytes": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "description": "Disk used by those files (`size-garbage`, KiB, times 1024)."
+                          },
+                          "multiPackIndex": {
+                            "type": "boolean",
+                            "description": "`objects/pack/multi-pack-index` exists."
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "status",
+                  "reason",
+                  "owner"
+                ],
+                "properties": {
+                  "status": {
+                    "const": "skipped"
+                  },
+                  "reason": {
+                    "const": "mirror-locked",
+                    "description": "Another command holds the mirror lock `cache/locks/<repo>.lock`; maintenance does not wait for it."
+                  },
+                  "owner": {
+                    "description": "The holder the lock records, or null when it records none yet.",
+                    "oneOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "pid",
+                          "at"
+                        ],
+                        "properties": {
+                          "pid": {
+                            "type": "integer"
+                          },
+                          "at": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "status",
+                  "reason"
+                ],
+                "properties": {
+                  "status": {
+                    "const": "skipped"
+                  },
+                  "reason": {
+                    "const": "fill-running",
+                    "description": "A pool fill of the repo holds the pool lock."
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "status",
+                  "reason",
+                  "lock"
+                ],
+                "properties": {
+                  "status": {
+                    "const": "skipped"
+                  },
+                  "reason": {
+                    "const": "maintenance-running",
+                    "description": "The mirror's `objects/maintenance.lock` exists, so `git maintenance run` would do nothing: another git maintenance runs on the mirror, or one that was killed left the lock. Git is not run, or its run found the lock taken."
+                  },
+                  "lock": {
+                    "type": "string",
+                    "description": "Absolute path of that lock file. Remove it only once no git maintenance process runs on the mirror."
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "status",
+                  "exitCode",
+                  "error"
+                ],
+                "properties": {
+                  "status": {
+                    "const": "failed"
+                  },
+                  "exitCode": {
+                    "type": "integer",
+                    "description": "Exit status of `git maintenance run`."
+                  },
+                  "error": {
+                    "type": "string",
+                    "description": "Its stderr, trimmed."
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "maintenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tasks",
+        "runs",
+        "gitVersion",
+        "supported"
+      ],
+      "properties": {
+        "tasks": {
+          "const": [
+            "loose-objects",
+            "incremental-repack"
+          ],
+          "description": "The `git maintenance run --task` values."
+        },
+        "runs": {
+          "const": 2,
+          "description": "How many times `--execute` runs them on each mirror."
+        },
+        "gitVersion": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The version number from `git version` (the first word after `git version`, for example `2.38.1`, or `2.39.3` for `2.39.3 (Apple Git-145)`, and `2.47.1.windows.1` where the vendor glues its suffix on), or null when it prints none."
+        },
+        "supported": {
+          "type": "boolean",
+          "description": "The Git on PATH is 2.30 or later; `--execute` refuses with `GIT_CACHE_ERROR` otherwise."
+        }
+      }
+    },
+    "message": {
+      "type": "string",
+      "description": "Without `--execute`, the text `cache gc` has always printed: `Phase 1 cache gc is conservative and does not prune Git objects.` With `--execute`, how many mirrors were maintained, skipped and failed."
+    },
+    "hint": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Without `--execute`, the complete `cache gc --execute --json` command and what it does, or, with a Git older than 2.30, what to change first. With `--execute`, what to do about each kind of mirror that was not maintained and the complete command that maintains those mirrors again; null when every mirror was maintained."
+    }
+  }
+}

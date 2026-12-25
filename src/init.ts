@@ -1,6 +1,6 @@
 import { ensureDir, exists, writeYaml } from './fsutil.js';
 import { rootPaths } from './paths.js';
-import { mergeScannedRepos, readRegistry, scanRepos, writeRegistry } from './registry.js';
+import { registerScannedRepos, scanRepos, withRegistryLock, type ScanAction } from './registry.js';
 import { validationError } from './errors.js';
 import { ensureConfig, repoBackendWarning } from './config.js';
 import type { RepoBackend, RepoRegistryEntry } from './types.js';
@@ -9,6 +9,8 @@ interface InitRootOptions {
   repoDir?: string;
   repoNames?: string[];
   repoBackend?: RepoBackend;
+  /** With `repoDir`: overwrite a registered repo's entry with the scan instead of keeping its settings. */
+  replace?: boolean;
 }
 
 async function registerReposFromDir(root: string, repoDir: string, repoNames: string[]): Promise<Record<string, RepoRegistryEntry>> {
@@ -37,18 +39,24 @@ export async function initRoot(root: string, options: InitRootOptions = {}): Pro
   await ensureDir(paths.metadata);
   await ensureDir(paths.tasks);
   await ensureDir(paths.archive);
-  if (!(await exists(paths.registry))) {
-    await writeYaml(paths.registry, { repos: {} });
-  }
+  await withRegistryLock(root, async () => {
+    if (!(await exists(paths.registry))) {
+      await writeYaml(paths.registry, { repos: {} });
+    }
+  });
   const config = await ensureConfig(root, options.repoBackend);
   if (!options.repoDir && options.repoNames && options.repoNames.length > 0) {
     throw validationError('--repo requires --repo-dir during init.');
   }
+  if (!options.repoDir && options.replace) {
+    throw validationError('--replace requires --repo-dir during init.');
+  }
 
   let registeredRepos: string[] = [];
+  let repoActions: Record<string, ScanAction> | undefined;
   if (options.repoDir) {
     const selected = await registerReposFromDir(root, options.repoDir, options.repoNames || []);
-    await writeRegistry(root, mergeScannedRepos(await readRegistry(root), selected));
+    repoActions = (await registerScannedRepos(root, selected, options)).actions;
     registeredRepos = Object.keys(selected);
   }
   return {
@@ -59,6 +67,7 @@ export async function initRoot(root: string, options: InitRootOptions = {}): Pro
     tasks: paths.tasks,
     mirrors: paths.mirrors,
     registeredRepos,
+    ...(repoActions ? { repoActions } : {}),
     ...repoBackendWarning(config.workspace.repo_backend)
   };
 }

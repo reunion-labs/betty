@@ -1,18 +1,18 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { acquireHookWorkspaceLock } from './hooks-lock.js';
 import type { HookOperation } from './hooks-operation-store.js';
 import { parseRetentionDays, pruneHookRecords } from './hooks-prune.js';
 import { hookStore, newHookId, recordPath } from './hooks-store.js';
+import { makeTempDir } from './testing/index.js';
 
 const OLD = '2020-01-02T03:04:05.000Z';
 const DAY = 86_400_000;
 let base: string, root: string, store: string;
 beforeEach(async () => {
-  base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-hook-prune-'));
+  base = await makeTempDir('chora-hook-prune-');
   root = path.join(base, 'root'); store = hookStore(root);
   vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
 });

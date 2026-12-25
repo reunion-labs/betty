@@ -1,17 +1,17 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { writeManifest } from './manifest.js';
 import { activeChildTasks, activeTasks, findActiveTaskById, taskRef } from './task-relations.js';
 import type { Manifest } from './types.js';
+import { makeTempDir } from './testing/index.js';
 
 let base: string;
 let root: string;
 let tasks: string;
 
 beforeEach(async () => {
-  base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-relations-'));
+  base = await makeTempDir('chora-relations-');
   root = path.join(base, 'root');
   tasks = path.join(root, 'tasks');
 });

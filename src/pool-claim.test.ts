@@ -1,7 +1,6 @@
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { readdirSync, readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,7 +10,7 @@ import { listHookRuns } from './hooks-store.js';
 import { initRoot } from './init.js';
 import { readManifest, resolveRepoPath } from './manifest.js';
 import { rootPaths } from './paths.js';
-import { claimPoolEntry, type PoolClaimOptions, type PoolClaimReport } from './pool-claim.js';
+import { claimPoolEntry, type PoolClaimOptions, type PoolClaimReport, type PoolFallback } from './pool-claim.js';
 import { setPoolRepo } from './pool-config.js';
 import { fillPool } from './pool-fill.js';
 import * as store from './pool-store.js';
@@ -20,6 +19,8 @@ import { readRegistry, requireRepo, scanRepos } from './registry.js';
 import * as shell from './shell.js';
 import { git, run } from './shell.js';
 import { addReposToTask, doctorTask, endTask, startTask, statusTask } from './task.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDir } from './testing/index.js';
 
 const schemaDir = path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), 'docs', 'json-schemas');
 const ajv = new Ajv2020({ allErrors: true, strict: false });
@@ -42,12 +43,9 @@ let root = '';
 let sources = '';
 
 beforeEach(async () => {
-  base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-pool-claim-'));
+  base = await makeTempDir('chora-pool-claim-');
   root = path.join(base, 'root');
   sources = path.join(base, 'sources');
-  await fs.writeFile(path.join(base, 'user.gitconfig'), '');
-  vi.stubEnv('GIT_CONFIG_GLOBAL', path.join(base, 'user.gitconfig'));
-  vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
   vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
   vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
   await initRoot(root);
@@ -464,6 +462,63 @@ describe('falling back to a normal checkout', () => {
     expect(await ready('alpha')).toHaveLength(1);
   });
 
+  it('checks an entry that a fill advanced after the listing against the commit it was claimed at', async () => {
+    const repo = await pooledRepo('alpha');
+    const listedAt = git(['rev-parse', 'HEAD'], repo).stdout.trim();
+    const movedTo = await advance(repo, 3);
+    const original = store.claimReady;
+    vi.spyOn(store, 'claimReady').mockImplementationOnce(async (paths, id, now) => {
+      // The fill takes the entry, advances it and puts it back between the listing and this claim.
+      expect((await fillPool(root, ['alpha'], { settleMs: 0 })).repos[0]).toMatchObject({ advanced: [{ id, from: listedAt, to: movedTo }] });
+      return original(paths, id, now);
+    });
+    const report = await directClaim('alpha', listedAt);
+    expect(report).toMatchObject({ outcome: 'claimed', poolCommit: movedTo, baseSha: listedAt, changedPaths: 3 });
+    expect(git(['rev-parse', 'HEAD'], path.join(base, 'direct', 'direct', 'repo')).stdout.trim()).toBe(listedAt);
+    expect((await listPool(poolPaths(root, 'alpha'))).claimed).toEqual([]);
+  });
+
+  it('puts back an entry that a fill moved out of reach after the listing', async () => {
+    const repo = await pooledRepo('alpha');
+    const touch = async (from: number, to: number, message: string) => {
+      for (let index = from; index < to; index += 1) await fs.appendFile(path.join(repo, `file-${index}.txt`), `${message}\n`);
+      return commitAll(repo, message);
+    };
+    // The task's base differs from the listed entry in 10 paths, within the limit of 15.
+    git(['switch', '-q', '-c', 'side'], repo);
+    const taskBase = await touch(0, 10, 'side');
+    git(['switch', '-q', 'main'], repo);
+    git(['--git-dir', mirrorPath(root, 'alpha'), 'fetch', '-q', repo, '+side:refs/chora/side']);
+    // The fill moves the entry 15 other paths, still within its own limit, but 25 from the task's base.
+    const movedTo = await touch(15, 30, 'main');
+    const original = store.claimReady;
+    vi.spyOn(store, 'claimReady').mockImplementationOnce(async (paths, id, now) => {
+      expect((await fillPool(root, ['alpha'], { settleMs: 0 })).repos[0]).toMatchObject({ advanced: [{ id, to: movedTo }] });
+      return original(paths, id, now);
+    });
+    expect(await directClaim('alpha', taskBase)).toEqual({ repo: 'alpha', outcome: 'fallback', reason: 'lost-race' });
+    const [kept] = await ready('alpha');
+    expect(kept.meta.commit).toBe(movedTo);
+    // Put back untouched: still at the fill's commit, clean, and claimable by a start whose base is near it.
+    expect(git(['rev-parse', 'HEAD'], kept.worktree).stdout.trim()).toBe(movedTo);
+    expect(git(['status', '--porcelain', '--ignored'], kept.worktree).stdout).toBe('');
+    expect((await listPool(poolPaths(root, 'alpha'))).claimed).toEqual([]);
+    expect(await directClaim('alpha', movedTo, {}, 'near')).toMatchObject({ outcome: 'claimed', entry: kept.id, poolCommit: movedTo, changedPaths: 0 });
+  });
+
+  it('keeps the listed commit when the claimed file cannot be read, and lets the tree check decide', async () => {
+    const repo = await pooledRepo('alpha');
+    const head = git(['rev-parse', 'HEAD'], repo).stdout.trim();
+    const original = store.claimReady;
+    vi.spyOn(store, 'claimReady').mockImplementationOnce(async (paths, id, now) => {
+      const claim = await original(paths, id, now);
+      await fs.writeFile(claim!.claimPath, '{not json');
+      return claim;
+    });
+    expect(await directClaim('alpha', head)).toMatchObject({ outcome: 'claimed', poolCommit: head, changedPaths: 0 });
+    expect((await listPool(poolPaths(root, 'alpha'))).claimed).toEqual([]);
+  });
+
   it('says so when the pool is on another filesystem than the task', async () => {
     const repo = await pooledRepo('alpha');
     const head = git(['rev-parse', 'HEAD'], repo).stdout.trim();
@@ -513,6 +568,55 @@ describe('falling back to a normal checkout', () => {
     expect(lockFailed.report).toMatchObject({ reason: 'claim-failed', detail: { step: 'move' } });
     expect(await ready('alpha')).toEqual([]);
   });
+
+  it('tries no other entry after a failed move, which would fail the same way for each, but does after a failed switch', async () => {
+    const repo = await pooledRepo('alpha', { depth: 2 });
+    const [first, second] = await ready('alpha');
+    await installGitShim();
+    setFailure('worktree move');
+    const moveFailed = await directClaim('alpha', git(['rev-parse', 'HEAD'], repo).stdout.trim());
+    expect(moveFailed).toMatchObject({ outcome: 'fallback', reason: 'claim-failed', detail: { step: 'move' } });
+    const left = await ready('alpha');
+    expect(left).toHaveLength(1);
+    expect([first.id, second.id]).toContain(left[0].id);
+    expect(left[0].id).not.toBe((moveFailed as PoolFallback).detail?.entry);
+
+    // A switch can fail for one entry only (an index.lock, a transient filter error): the next one is tried.
+    setFailure('');
+    await fillPool(root, ['alpha'], { settleMs: 0 });
+    const moved = await advance(repo, 3);
+    syncMirror('alpha');
+    const original = store.claimReady;
+    let claims = 0;
+    vi.spyOn(store, 'claimReady').mockImplementation(async (paths, id, now) => {
+      setFailure(++claims === 1 ? 'checkout -q --detach' : '');
+      return original(paths, id, now);
+    });
+    expect(await directClaim('alpha', moved, {}, 'after-switch')).toMatchObject({ outcome: 'claimed', changedPaths: 3 });
+    expect(claims).toBe(2);
+    expect(await ready('alpha')).toEqual([]);
+  });
+
+  it('stops at a failed move that follows a failed switch, and reports the switch, the first failure', async () => {
+    const repo = await pooledRepo('alpha', { depth: 3 });
+    const moved = await advance(repo, 3);
+    syncMirror('alpha');
+    await installGitShim();
+    const original = store.claimReady;
+    const claimedIds: string[] = [];
+    vi.spyOn(store, 'claimReady').mockImplementation(async (paths, id, now) => {
+      claimedIds.push(id);
+      setFailure(claimedIds.length === 1 ? 'checkout -q --detach' : 'worktree move');
+      return original(paths, id, now);
+    });
+    const report = await directClaim('alpha', moved);
+    expect(report).toMatchObject({ outcome: 'fallback', reason: 'claim-failed', detail: { step: 'switch', entry: claimedIds[0], error: expect.stringContaining('simulated failure') } });
+    expect(claimedIds).toHaveLength(2);
+    const left = await ready('alpha');
+    expect(left).toHaveLength(1);
+    expect(claimedIds).not.toContain(left[0].id);
+    expect((await listPool(poolPaths(root, 'alpha'))).claimed).toEqual([]);
+  });
 });
 
 describe('what a start does about the pool afterwards', () => {
@@ -536,7 +640,7 @@ describe('what a start does about the pool afterwards', () => {
     await rebuildCache(root, 'alpha', requireRepo(registry, 'alpha'), true);
     const paths = poolPaths(root, 'alpha');
     expect(await listPool(paths)).toMatchObject({ ready: [], claimed: [], worktrees: [] });
-    await vi.waitFor(async () => expect((await listPool(paths)).trash).toEqual([]), { timeout: 10_000 });
+    await vi.waitFor(async () => expect((await listPool(paths)).trash).toEqual([]), { timeout: externalTimeout(10_000) });
     expect(await exists(entry.worktree)).toBe(false);
     expect((await readPoolState(paths)).followed).not.toBeNull();
     const rebuilt = (await fillPool(root, ['alpha'], { settleMs: 0 })).repos[0];

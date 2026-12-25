@@ -67,6 +67,13 @@ Notes:
   CLI was not started from bash or zsh, and dash ignores `--no-use`, so loading
   it may first try a `.nvmrc` or default version that is not installed. The
   block turns both off while nvm loads and runs, then checks `nvm use` itself.
+- **Started from a Git hook.** A Git hook, a `!` alias and `git rebase --exec`
+  export `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` and similar variables. The
+  git commands chora runs itself leave them out and work on the task's
+  repositories, but a Hook inherits them with the rest of the CLI's
+  environment, so its git commands (husky's inside an install, for example)
+  follow them instead of the checkout they run in. Start the CLI with them
+  unset: `env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE chora start ...`.
 - **Script location.** A `cwd: repo` Hook runs a snapshot copy of its script,
   with the live checkout (the project directory for a child config) as the
   working directory. Reach repository files through the working directory or

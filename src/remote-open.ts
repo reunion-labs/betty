@@ -1,29 +1,39 @@
 import { randomUUID } from 'node:crypto';
 import { CliError, configError, validationError } from './errors.js';
-import { defaultSpawnDetached, type SpawnDetached } from './open.js';
+import { defaultSpawnDetached, hasIdeChannel, remoteRuntimeSignal, type SpawnDetached } from './open.js';
 import { isSafeText, remoteIdSchema, remoteKeys } from './remote-config.js';
 import { validateDriverRequest, validateDriverResponse, type RemoteDriverRequest, type RemoteDriverResponse } from './remote-protocol.js';
 import { assertRemoteOutputLimit, discoverRemoteTask, REMOTE_OUTPUT_LIMIT, type RemoteRunner } from './remote-task.js';
 import { run } from './shell.js';
 import { makeExecutableProbe, resolveExecutable, type ExecutableProbe } from './terminals.js';
 import { readLaunchConfig, resolveUserConfigEnv, type UserConfigEnv } from './user-config.js';
-import { displayName } from './distribution.js';
+import { cliName, displayName } from './distribution.js';
 
 const PLACEHOLDERS = ['sshHost', 'targetId', 'taskId', 'taskSlug', 'displayName', 'remoteTaskRoot', 'sshHostUriComponent', 'remoteTaskRootUriPath'] as const;
 type RemoteValues = Record<typeof PLACEHOLDERS[number], string>;
 
-export function renderRemoteArgs(templates: string[], values: RemoteValues): string[] {
-  return templates.map((template) => {
-    if (/\{\{\{|\}\}\}/.test(template)) throw configError('Malformed remote App placeholder.');
+// `app` is the remote_apps key the templates belong to; errors name it and the
+// open_args index so the launch.yaml entry to fix is clear.
+export function renderRemoteArgs(templates: string[], values: RemoteValues, app: string): string[] {
+  return templates.map((template, argIndex) => {
+    const key = `remote_apps.${app}.open_args[${argIndex}]`;
+    const malformed = () => configError('Malformed remote App placeholder.',
+      `Fix ${key} in launch.yaml: write each placeholder as {{name}}, two braces on each side, with a name from: ${PLACEHOLDERS.join(', ')}.`,
+      { app, argIndex });
+    if (/\{\{\{|\}\}\}/.test(template)) throw malformed();
     const remaining = template.replace(/\{\{([^{}]*)\}\}/g, (_match, name: string) => {
       if (!PLACEHOLDERS.includes(name as typeof PLACEHOLDERS[number])) {
-        throw configError('Unknown remote App placeholder.', 'Use only the documented generic scalar placeholders.', { name });
+        throw configError('Unknown remote App placeholder.', `Use only the documented generic scalar placeholders in ${key}: ${PLACEHOLDERS.join(', ')}.`, { name, app, argIndex });
       }
       return '';
     });
-    if (remaining.includes('{{') || remaining.includes('}}')) throw configError('Malformed remote App placeholder.');
+    if (remaining.includes('{{') || remaining.includes('}}')) throw malformed();
     const arg = template.replace(/\{\{([^{}]*)\}\}/g, (_match, name: string) => values[name as typeof PLACEHOLDERS[number]]);
-    if (!isSafeText(arg)) throw validationError('Remote App argument contains invalid text.');
+    if (!isSafeText(arg)) {
+      throw validationError('Remote App argument contains invalid text.',
+        `The rendered ${key} contains a control character or invalid Unicode, from the template or from a task value substituted into it. Fix the template in launch.yaml, or rename the remote task or workspace if its name carries the character.`,
+        { app, argIndex });
+    }
     return arg;
   });
 }
@@ -64,8 +74,14 @@ export async function openRemoteTask(selector: string, options: RemoteOpenOption
   }
   const env = resolveUserConfigEnv(options.userConfigEnv);
   const dryRun = Boolean(options.dryRun);
-  if (!dryRun && ['SSH_CONNECTION', 'SSH_CLIENT', 'SSH_TTY'].some((key) => (env.env[key] ?? '').trim())) {
-    throw validationError('Run remote open on the local graphical client.', 'This SSH session cannot display an App on your computer.');
+  const sshSignal = remoteRuntimeSignal(env.env);
+  if (!dryRun && sshSignal) {
+    const ideChannel = hasIdeChannel(env.env);
+    throw validationError('Run remote open on the local graphical client.',
+      `This SSH session cannot display an App on your computer. Run the same command on the user's computer; --dry-run is allowed here to check the plan.${ideChannel
+        ? ` For a task on this host, \`${cliName()} open <task> --ide cursor --json\` opens it in the IDE window this terminal belongs to.`
+        : ''}`,
+      { remoteRuntimeSignal: sshSignal, ideChannel });
   }
   const { config, configPath } = await readLaunchConfig(env);
   const configuredTargets = config.schema_version === 2 && config.remote_targets ? Object.keys(config.remote_targets) : [];
@@ -87,11 +103,15 @@ export async function openRemoteTask(selector: string, options: RemoteOpenOption
   const target = config.remote_targets[options.target];
   const app = config.remote_apps[options.app];
   const probe = options.probe ?? makeExecutableProbe(env);
-  if (!app.platforms.some((platform) => platform === probe.platform)) throw validationError('Remote App does not support this client platform.');
+  if (!app.platforms.some((platform) => platform === probe.platform)) {
+    throw validationError('Remote App does not support this client platform.',
+      `remote_apps.${options.app}.platforms in ${configPath} lists ${app.platforms.join(', ')}, and this client is ${probe.platform}. Run the command on a listed platform, or add ${probe.platform} to platforms only if the App really runs here.`,
+      { app: options.app, appPlatforms: [...app.platforms], clientPlatform: probe.platform, configPath });
+  }
   // Validate all templates before running even the read-only SSH discovery.
   const emptyValues = Object.fromEntries(PLACEHOLDERS.map((name) => [name, ''])) as RemoteValues;
-  for (const candidate of Object.values(config.remote_apps)) {
-    if (candidate.kind === 'argv-v1') renderRemoteArgs(candidate.open_args, emptyValues);
+  for (const [appId, candidate] of Object.entries(config.remote_apps)) {
+    if (candidate.kind === 'argv-v1') renderRemoteArgs(candidate.open_args, emptyValues, appId);
   }
   const sshExecutable = resolveExecutable('ssh', probe);
   const appExecutable = resolveExecutable(app.executable, probe);
@@ -121,10 +141,16 @@ export async function openRemoteTask(selector: string, options: RemoteOpenOption
       taskSlug: location.task.slug, displayName: request.task.displayName, remoteTaskRoot: location.taskRoot,
       sshHostUriComponent: encodeURIComponent(target.ssh_host),
       remoteTaskRootUriPath: location.taskRoot.split('/').map((segment) => encodeURIComponent(segment)).join('/')
-    });
+    }, options.app);
     if (!dryRun) {
       try { pid = (await (options.spawnDetached ?? defaultSpawnDetached)(appExecutable, args, null)).pid; }
-      catch { throw validationError('Remote App process could not be started.', 'Check the client executable and its permissions.'); }
+      catch (error) {
+        // Only the errno code is kept: the error text can carry private process diagnostics.
+        const errno = error instanceof Error && typeof (error as NodeJS.ErrnoException).code === 'string' ? (error as NodeJS.ErrnoException).code : null;
+        throw validationError('Remote App process could not be started.',
+          `Check the client executable and its permissions: ${appExecutable} (remote_apps.${options.app}.executable) must exist and be executable by this user; details.errno carries the system error code.`,
+          { app: options.app, executablePath: appExecutable, errno });
+      }
     }
     response = {
       protocolVersion: 1, requestId: request.requestId, status: dryRun ? 'planned' : 'accepted-unverified',
@@ -137,7 +163,7 @@ export async function openRemoteTask(selector: string, options: RemoteOpenOption
     args = app.args ?? [];
     const result = runner(appExecutable, args, { input: JSON.stringify(request), allowFailure: true, timeoutMs: 60_000, maxBufferBytes: REMOTE_OUTPUT_LIMIT });
     assertRemoteOutputLimit(result, 'Remote App driver');
-    if (result.status !== 0) throw validationError('Remote App driver failed.', 'Inspect the trusted driver locally; stdout/stderr are not copied into the result.', { status: result.status });
+    if (result.status !== 0) throw validationError('Remote App driver failed.', 'Inspect the trusted driver locally; stdout/stderr are not copied into the result.', { status: result.status, app: options.app });
     response = validateDriverResponse(result.stdout, request);
   }
   const output: RemoteOpenResult = {

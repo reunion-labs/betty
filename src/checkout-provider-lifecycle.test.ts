@@ -1,11 +1,12 @@
 // Start, add-repo, resume, doctor and repair with a checkout provider loaded, driven by the
 // fake provider of `@reunion-labs/chora/testing` (plain Git, no real plugin).
+import { chmodSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
-  activeMirrorReferences, addBusinessRepo, addReposToTask, doctorTask, git, listTasks, makeSourceRepo, makeTestRoot, mirrorPath,
-  readManifest, removeTemporaries, resetTestDistribution, startTask, statusTask, useFakeCheckoutProvider, writeRegistry
+  activeMirrorReferences, addBusinessRepo, addReposToTask, doctorTask, endTask, fakeCheckoutProvider, git, listTasks, makeSourceRepo, makeTestRoot,
+  mirrorPath, readManifest, removeTemporaries, resetTestDistribution, runCli, startTask, statusTask, useFakeCheckoutProvider, writeRegistry
 } from './testing/index.js';
 import { validationError } from './errors.js';
 
@@ -86,6 +87,152 @@ describe('a task with a provider-backed repo', () => {
     });
   });
 
+  it('removes what a failed provision created, so a resume does not quarantine it and end plans the repo as never created', async () => {
+    let failing = true;
+    const provider = fakeCheckoutProvider();
+    // Clones, then fails at a later step, as a provider does with a selector that does not exist.
+    useFakeCheckoutProvider({
+      provision(context) {
+        if (!failing) return provider.provision(context);
+        git(['clone', '--branch', context.repo.base_ref, context.repo.source.git_url as string, context.repoPath]);
+        throw validationError('Unknown fake selector.', 'Fix the selector.');
+      }
+    });
+    const pairs = { ...options, businessRepoPairs: ['webapp/gateway_app'] };
+    const failed = await startTask(root, 'partial-fake', [], {}, pairs).catch((error: unknown) => error) as { details: { taskRoot: string } };
+    expect(failed).toMatchObject({ code: 'VALIDATION_ERROR', message: 'Unknown fake selector.' });
+    const taskRoot = failed.details.taskRoot;
+    const repoPath = path.join(taskRoot, 'repos', 'gateway_app');
+    await expect(fs.stat(repoPath)).rejects.toMatchObject({ code: 'ENOENT' });
+
+    await expect(startTask(root, 'partial-fake', [], {}, pairs)).rejects.toMatchObject({ message: 'Unknown fake selector.' });
+    expect(await fs.readdir(path.join(taskRoot, 'quarantine'))).toEqual([]);
+    const plan = await endTask(root, taskRoot, false);
+    expect(plan).toMatchObject({ dryRun: true, hasBlock: false, plan: { gateway_app: { neverCreated: true } } });
+
+    failing = false;
+    await expect(startTask(root, 'partial-fake', [], {}, pairs)).resolves.toMatchObject({ resumed: true, doctor: { operational: true } });
+    expect(await fs.readdir(path.join(taskRoot, 'quarantine'))).toEqual([]);
+    expect(git(['branch', '--show-current'], repoPath).stdout.trim()).toBe((await readManifest(taskRoot)).repos.gateway_app.task_branch);
+  });
+
+  // A provider repo comes from a business, so add-repo writes its manifest entry with the business membership and the
+  // provider's checkout before the provision that fails here.
+  async function failedProviderAddRepo(slug: string): Promise<{ taskRoot: string; repoPath: string; control: { failing: boolean } }> {
+    const control = { failing: true };
+    const provider = fakeCheckoutProvider();
+    useFakeCheckoutProvider({
+      provision(context) {
+        if (!control.failing) return provider.provision(context);
+        git(['clone', '--branch', context.repo.base_ref, context.repo.source.git_url as string, context.repoPath]);
+        throw validationError('Unknown fake selector.', 'Fix the selector.');
+      }
+    });
+    const taskRoot = (await startTask(root, slug, ['extra_repo'], {}, options)).taskRoot as string;
+    await expect(addReposToTask(root, taskRoot, [], {}, { ...options, businessRepoPairs: ['webapp/gateway_app'] })).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR', message: 'Unknown fake selector.'
+    });
+    return { taskRoot, repoPath: path.join(taskRoot, 'repos', 'gateway_app'), control };
+  }
+
+  it('removes the checkout of a provider repo whose add-repo provision failed, names it in a later add-repo doctor failure, and finishes it with the business selection', async () => {
+    const { taskRoot, repoPath, control } = await failedProviderAddRepo('add-provider-fails');
+    await expect(fs.stat(repoPath)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect((await readManifest(taskRoot)).repos.gateway_app).toMatchObject({ base_ref_resolved_sha: null, runtime: { businesses: ['webapp'] } });
+
+    const task = path.basename(taskRoot);
+    const failed = await addReposToTask(root, taskRoot, ['service_api'], {}, options).catch((error: unknown) => error) as { hint: string };
+    expect(failed).toMatchObject({ code: 'VALIDATION_ERROR', message: 'Task doctor failed after add-repo.', details: { taskRoot, incompleteRepos: ['gateway_app'] } });
+    expect(failed.hint).toContain(`\`chora remove-repo ${task} --repo gateway_app --json\``);
+    expect(failed.hint).not.toContain('--repair');
+
+    control.failing = false;
+    await expect(addReposToTask(root, taskRoot, [], {}, { ...options, businessRepoPairs: ['webapp/gateway_app'] })).resolves.toMatchObject({
+      addedRepos: ['gateway_app'], alreadyPresentRepos: [], doctor: { operational: true }
+    });
+    expect(await fs.readdir(path.join(taskRoot, 'quarantine'))).toEqual([]);
+    expect(git(['branch', '--show-current'], repoPath).stdout.trim()).toBe((await readManifest(taskRoot)).repos.gateway_app.task_branch);
+  });
+
+  // An existing repo must match the request's checkout and business membership (assertExistingRepoSelectionCompatible),
+  // so the hint selects a repo that came from a business, as every provider repo does, with `--business-repo`.
+  it('finishes a provider repo left by a failed add-repo with the add-repo command of the doctor failure hint', async () => {
+    const { taskRoot, repoPath, control } = await failedProviderAddRepo('add-provider-hint');
+    const failed = await addReposToTask(root, taskRoot, ['service_api'], {}, options).catch((error: unknown) => error) as { hint: string };
+    const hinted = /Finish them with `chora (add-repo [^`]+)`/.exec(failed.hint)?.[1];
+    expect(hinted).toBeDefined();
+
+    control.failing = false;
+    const finished = await runCli((hinted as string).split(' '), { root });
+    expect(finished.exitCode === 0 ? null : JSON.parse(finished.stderr).error).toBeNull();
+    expect(JSON.parse(finished.stdout).data).toMatchObject({ addedRepos: ['gateway_app'] });
+    expect(git(['branch', '--show-current'], repoPath).stdout.trim()).toBe((await readManifest(taskRoot)).repos.gateway_app.task_branch);
+  });
+
+  it('selects each repo in the hint the way the task holds it, a full repo of a business and a provider repo of two included, and names remove-repo only when it takes them all', async () => {
+    let failing = true;
+    const provider = fakeCheckoutProvider();
+    // Without a restore block remove-repo refuses the provider's repos.
+    useFakeCheckoutProvider({
+      restore: undefined,
+      provision(context) {
+        if (!failing) return provider.provision(context);
+        git(['clone', '--branch', context.repo.base_ref, context.repo.source.git_url as string, context.repoPath]);
+        throw validationError('Unknown fake selector.', 'Fix the selector.');
+      }
+    });
+    const taskRoot = (await startTask(root, 'hint-businesses', ['extra_repo'], {}, options)).taskRoot as string;
+    const task = path.basename(taskRoot);
+    // gateway_app joins through webapp and growth and fails; service_api, a full checkout of webapp, is never reached.
+    await expect(addReposToTask(root, taskRoot, [], {}, { ...options, businessRepoPairs: ['webapp/gateway_app', 'growth/gateway_app', 'webapp/service_api'] }))
+      .rejects.toMatchObject({ message: 'Unknown fake selector.' });
+
+    const failed = await addReposToTask(root, taskRoot, ['extra_repo'], {}, options).catch((error: unknown) => error) as { hint: string };
+    const finish = `add-repo ${task} --business-repo webapp/gateway_app --business-repo growth/gateway_app --business-repo webapp/service_api --json`;
+    expect(failed).toMatchObject({
+      code: 'VALIDATION_ERROR', message: 'Task doctor failed after add-repo.', details: { incompleteRepos: ['gateway_app', 'service_api'] },
+      hint: `These repos have no finished checkout: gateway_app, service_api. Finish them with \`chora ${finish}\`. Run \`chora doctor ${task} --json\` for details before using this workspace.`
+    });
+
+    failing = false;
+    const finished = await runCli(finish.split(' '), { root });
+    expect(finished.exitCode === 0 ? null : JSON.parse(finished.stderr).error).toBeNull();
+    expect(JSON.parse(finished.stdout).data).toMatchObject({ addedRepos: ['gateway_app', 'service_api'], alreadyPresentRepos: [], doctor: { operational: true } });
+    const manifest = await readManifest(taskRoot);
+    expect(manifest.repos.gateway_app.runtime).toMatchObject({ businesses: ['webapp', 'growth'], fake: { selectors: ['pkg-a', 'pkg-b'] } });
+    expect(manifest.repos.service_api.runtime).toMatchObject({ businesses: ['webapp'], checkout: { type: 'full' } });
+    expect(git(['branch', '--show-current'], path.join(taskRoot, 'repos', 'service_api')).stdout.trim()).toBe(manifest.repos.service_api.task_branch);
+  });
+
+  it('reports the provider\'s error when the checkout a failed provision created cannot be removed, and the next resume quarantines what is left', async () => {
+    // The clone's parent is left without write permission, so neither removal attempt can unlink the clone.
+    let reposDir = '';
+    useFakeCheckoutProvider({
+      provision(context) {
+        git(['clone', '--branch', context.repo.base_ref, context.repo.source.git_url as string, context.repoPath]);
+        reposDir = path.dirname(context.repoPath);
+        chmodSync(reposDir, 0o555);
+        throw validationError('Unknown fake selector.', 'Fix the selector.');
+      }
+    });
+    try {
+      await expect(startTask(root, 'cleanup-fails', [], {}, { ...options, businessRepoPairs: ['webapp/gateway_app'] })).rejects.toMatchObject({
+        code: 'VALIDATION_ERROR', message: 'Unknown fake selector.', hint: expect.stringMatching(/^Fix the selector\./)
+      });
+    } finally {
+      chmodSync(reposDir, 0o755);
+    }
+    // What the removal could not take stays, and a resume moves it into quarantine/ as before.
+    await expect(fs.stat(path.join(reposDir, 'gateway_app'))).resolves.toBeDefined();
+    useFakeCheckoutProvider();
+    const taskRoot = path.dirname(reposDir);
+    await expect(startTask(root, 'cleanup-fails', [], {}, { ...options, businessRepoPairs: ['webapp/gateway_app'] })).resolves.toMatchObject({
+      resumed: true, doctor: { operational: true }
+    });
+    expect(await fs.readdir(path.join(taskRoot, 'quarantine'))).toHaveLength(1);
+    expect(git(['branch', '--show-current'], path.join(reposDir, 'gateway_app')).stdout.trim()).toBe((await readManifest(taskRoot)).repos.gateway_app.task_branch);
+  });
+
   it('refuses a registry that lost its git_url at start, and a source that changed on resume', async () => {
     const registry = { source_preference: 'local-first' as const, base_ref: 'main', read_only: false };
     await writeRegistry(root, { repos: { gateway_app: { ...registry, local_path: path.join(sources, 'live-source') } } });
@@ -103,6 +250,10 @@ describe('a task with a provider-backed repo', () => {
 
   it('refuses an existing repo whose checkout type, backend, business membership or base ref differs, on resume and on add-repo', async () => {
     const provider = await startTask(root, 'conflicts', [], {}, { ...options, businessRepoPairs: ['webapp/gateway_app'] });
+    // Only a worktree records the main/master fallback it took, so a provider repo's base ref is compared as written.
+    await expect(startTask(root, 'conflicts', [], { baseRefs: { gateway_app: 'master' } }, { ...options, businessRepoPairs: ['webapp/gateway_app'] })).rejects.toMatchObject({
+      message: 'Existing task uses different base refs.'
+    });
     // The same repo selected as a full checkout where the task holds it with the provider.
     await expect(startTask(root, 'conflicts', ['gateway_app'], {}, options)).rejects.toMatchObject({ message: 'Existing task uses different checkout settings.' });
     await expect(addReposToTask(root, provider.taskRoot as string, ['gateway_app'], {}, { deps: 'off' })).rejects.toMatchObject({ message: 'Task already has repo with different checkout settings.' });

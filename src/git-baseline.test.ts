@@ -1,14 +1,14 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { captureGitBaseline, compareGitBaselines, gitBaselineSummary, type GitBaseline } from './git-baseline.js';
 import { git } from './shell.js';
+import { makeTempDir } from './testing/index.js';
 
 const originalPath = process.env.PATH;
 
 async function fakeGit(body: string): Promise<string> {
-  const bin = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-fake-git-'));
+  const bin = await makeTempDir('chora-fake-git-');
   const executable = path.join(bin, 'git');
   await fs.writeFile(executable, `#!/usr/bin/env bash\nset -euo pipefail\n${body}\n`);
   await fs.chmod(executable, 0o755);
@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 async function makeRepo(): Promise<string> {
-  const repo = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-git-baseline-'));
+  const repo = await makeTempDir('chora-git-baseline-');
   await fs.writeFile(path.join(repo, '.gitignore'), 'ignored/\n');
   await fs.writeFile(path.join(repo, 'staged.txt'), 'initial staged\n');
   await fs.writeFile(path.join(repo, 'unstaged.txt'), 'initial unstaged\n');
@@ -134,7 +134,7 @@ describe('Git dependency baseline protection', () => {
   });
 
   it('marks non-repositories unreadable and reports mid-Git state', async () => {
-    const notRepo = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-git-baseline-bad-'));
+    const notRepo = await makeTempDir('chora-git-baseline-bad-');
     await expect(captureGitBaseline(notRepo)).resolves.toMatchObject({
       readable: false,
       reason: 'git-baseline-unreadable',
@@ -181,7 +181,7 @@ describe('Git dependency baseline protection', () => {
   });
 
   it('keeps partial Git identity diagnostics when status fails', async () => {
-    const repo = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-git-baseline-partial-'));
+    const repo = await makeTempDir('chora-git-baseline-partial-');
     await fakeGit(`
 if [ "$1" = "status" ]; then exit 2; fi
 if [ "$1" = "branch" ]; then printf 'main\\n'; exit 0; fi
@@ -203,7 +203,7 @@ exit 1`);
   });
 
   it('treats empty successful branch and HEAD output as null and parses copy records defensively', async () => {
-    const repo = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-git-baseline-empty-'));
+    const repo = await makeTempDir('chora-git-baseline-empty-');
     await fakeGit(`
 if [ "$1" = "status" ]; then printf 'C  copied.txt\\0source.txt\\0'; exit 0; fi
 if [ "$1" = "branch" ] || [ "$1" = "rev-parse" ]; then exit 0; fi

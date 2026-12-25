@@ -1,7 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import type { PathLike } from 'node:fs';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { describe, expect, it, vi } from 'vitest';
@@ -12,6 +11,8 @@ import { scanRepos } from './registry.js';
 import { git } from './shell.js';
 import { addReposToTask, doctorTask, endTask, startTask, statusTask } from './task.js';
 import { taskSurfaceContents } from './templates.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDir } from './testing/index.js';
 
 const manifestSchemaPath = path.resolve('docs/json-schemas/manifest.schema.json');
 
@@ -72,8 +73,8 @@ function promptFilePath(root: string): string {
 
 describe('personal prompt task lifecycle snapshot', () => {
   it('snapshots the prompt at start and keeps it stable across resume, add-repo, and repair', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-pp-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-pp-src-'));
+    const root = await makeTempDir('chora-pp-root-');
+    const sources = await makeTempDir('chora-pp-src-');
     await makeSourceRepo(sources, 'repo-a');
     await makeSourceRepo(sources, 'repo-b');
     await initRoot(root);
@@ -232,11 +233,11 @@ describe('personal prompt task lifecycle snapshot', () => {
     expect(laterAgents).not.toContain(PERSONAL_SECTION_HEADING);
     // The older task keeps its snapshot section byte-for-byte.
     expect(await fs.readFile(agentsPath, 'utf8')).toBe(restoredAgents);
-  }, 90_000);
+  }, externalTimeout(90_000));
 
   it('never modifies a business repo AGENTS.md while generating the workspace AGENTS.md', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-pp-biz-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-pp-biz-src-'));
+    const root = await makeTempDir('chora-pp-biz-root-');
+    const sources = await makeTempDir('chora-pp-biz-src-');
     const businessAgents = '# Business Repo Guide\n\n业务仓库自己的说明，必须原样保留。\n';
     const source = await makeSourceRepo(sources, 'repo-c', businessAgents);
     await initRoot(root);
@@ -256,11 +257,11 @@ describe('personal prompt task lifecycle snapshot', () => {
     await expect(fs.readFile(businessPath, 'utf8')).resolves.toBe(businessAgents);
     expect(await fs.readFile(path.join(source, 'AGENTS.md'), 'utf8')).toBe(businessAgents);
     expect(businessAgents).not.toContain(PERSONAL_SECTION_HEADING);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('never persists a null/empty snapshot when start races a prompt write parked at rename', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-pp-race-root-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-pp-race-src-'));
+    const root = await makeTempDir('chora-pp-race-root-');
+    const sources = await makeTempDir('chora-pp-race-src-');
     await makeSourceRepo(sources, 'repo-a');
     await initRoot(root);
     await scanRepos(root, sources, true);
@@ -348,5 +349,5 @@ describe('personal prompt task lifecycle snapshot', () => {
     expect(
       (await fs.readdir(configDir)).filter((name) => name.startsWith('personal-prompt.md.tmp-'))
     ).toEqual([]);
-  }, 90_000);
+  }, externalTimeout(90_000));
 });

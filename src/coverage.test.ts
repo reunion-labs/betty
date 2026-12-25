@@ -9,12 +9,14 @@ import { readConfig } from './config.js';
 import { exists, readJson, readYaml, writeJson, writeYaml, dirSize, copyInto, removePath } from './fsutil.js';
 import { createProgram, runCli } from './index.js';
 import { initRoot } from './init.js';
-import { readManifest, repoWorkingPath, resolveRepoPath, taskBranch, writeManifest } from './manifest.js';
+import { assertValidRepoName, legacyTaskBranch, readManifest, repoWorkingPath, resolveRepoPath, taskBranch, writeManifest } from './manifest.js';
 import { defaultRoot, expandHome, resolveRoot, rootPaths, slugify } from './paths.js';
 import { readRegistry, requireRepo, scanRepos, writeRegistry } from './registry.js';
 import { run, runLogged, git } from './shell.js';
 import { resolveTask } from './task-resolver.js';
 import { doctorTask, endTask, listTasks, startTask, statusTask } from './task.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDir } from './testing/index.js';
 
 async function makeSourceRepo(parent: string, name: string): Promise<string> {
   const repo = path.join(parent, name);
@@ -45,7 +47,7 @@ async function runCliInProcess(args: string[]): Promise<{ stdout: string[]; stde
 
 describe('small module coverage', () => {
   it('covers path helpers and filesystem utility fallbacks', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-coverage-'));
+    const root = await makeTempDir('chora-coverage-');
     const originalRoot = process.env.CHORA_ROOT;
     process.env.CHORA_ROOT = path.join(root, 'env-root');
     try {
@@ -143,7 +145,7 @@ describe('small module coverage', () => {
   });
 
   it('covers logged shell output, allowed failures, missing commands, and thrown failures', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-run-logged-'));
+    const root = await makeTempDir('chora-run-logged-');
     const okStdout = path.join(root, 'ok.stdout.log');
     const okStderr = path.join(root, 'ok.stderr.log');
     const ok = await runLogged(process.execPath, ['-e', 'process.stdout.write("out"); process.stderr.write("err")'], {
@@ -206,8 +208,8 @@ describe('small module coverage', () => {
   });
 
   it('covers registry scanning branches', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-registry-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-sources-'));
+    const root = await makeTempDir('chora-registry-');
+    const sources = await makeTempDir('chora-sources-');
     await fs.writeFile(path.join(sources, 'plain-file'), 'skip');
     await fs.mkdir(path.join(sources, 'not-git'));
     const repo = await makeSourceRepo(sources, 'repo-a');
@@ -229,10 +231,22 @@ describe('small module coverage', () => {
     expect(written.registry?.repos).toHaveProperty('existing');
     expect(requireRepo(await readRegistry(root), 'repo-a').local_path).toBe(path.join(sources, 'repo-a'));
     expect(() => requireRepo({ repos: {} }, 'missing')).toThrow('Repo "missing" is not registered');
+    // A misspelt name: the error lists the registered names and how to register a new repo.
+    let misspelt: unknown;
+    try {
+      requireRepo(written.registry!, 'repo-b');
+    } catch (error) {
+      misspelt = error;
+    }
+    expect(misspelt).toMatchObject({
+      code: 'CONFIG_ERROR',
+      hint: 'Check the repo name: details.registered lists the registered repos. To register a new one, run `chora repo scan <dir> --write`.',
+      details: { repo: 'repo-b', registered: ['existing', 'repo-a'] }
+    });
   });
 
   it('keeps exact-directory and legacy partial resolution compatible with malformed manifests', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-resolve-'));
+    const root = await makeTempDir('chora-resolve-');
     await expect(resolveTask(root, 'missing')).rejects.toMatchObject({ code: 'CONFIG_ERROR' });
     const tasks = rootPaths(root).tasks;
     const a = path.join(tasks, 'task-alpha-1111');
@@ -253,17 +267,47 @@ describe('small module coverage', () => {
     expect(await resolveTask(root, 'alpha')).toBe(a);
   });
 
+  it('builds one task branch per task, keeps the legacy per-repo name, and still refuses ref-invalid names', () => {
+    expect(taskBranch('slug', '1234')).toBe('task/slug/1234');
+    expect(taskBranch('my.slug_x-1', 'abcd0123')).toBe('task/my.slug_x-1/abcd0123');
+    // The legacy name only formats: it is compared against existing manifests and never validated.
+    expect(legacyTaskBranch('slug', 'repo', '1234')).toBe('task/slug/repo/1234');
+    expect(legacyTaskBranch('slug', 'repo-a', 'abcd0123')).toBe('task/slug/repo-a/abcd0123');
+    expect(legacyTaskBranch('slug', '..', '1234')).toBe('task/slug/../1234');
+
+    const refused = (fn: () => unknown, label: string, value: string) => {
+      let caught: unknown;
+      try {
+        fn();
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toMatchObject({
+        code: 'CONFIG_ERROR',
+        message: `Cannot construct a valid git branch from ${label}.`,
+        details: { [label]: value }
+      });
+    };
+    for (const slug of ['', 'bad/slug', '.', '..', '-slug', '.slug', 'slug.', 'slug.lock', 'sp ace']) {
+      refused(() => taskBranch(slug, '1234'), 'task-slug', slug);
+    }
+    for (const id of ['', '-1234', '.1234', '1234.', '1234.lock', '12/34']) {
+      refused(() => taskBranch('slug', id), 'task-id', id);
+    }
+    // The slug is checked before the id.
+    refused(() => taskBranch('', ''), 'task-slug', '');
+
+    for (const repo of ['repo', 'repo-a', 'repo_b', 'Repo.Name', 'a1']) {
+      expect(() => assertValidRepoName(repo)).not.toThrow();
+    }
+    for (const repo of ['', '.', '..', '.hidden', 'repo.', '-x', 'x.lock', 'a/b', 'sp ace']) {
+      refused(() => assertValidRepoName(repo), 'repo-name', repo);
+    }
+  });
+
   it('covers manifest missing and unsafe path resolution', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-manifest-'));
+    const root = await makeTempDir('chora-manifest-');
     await expect(readManifest(root)).rejects.toMatchObject({ code: 'CONFIG_ERROR' });
-    expect(taskBranch('slug', 'repo', '1234')).toBe('task/slug/repo/1234');
-    expect(() => taskBranch('', 'repo', '1234')).toThrow('Cannot construct a valid git branch');
-    expect(() => taskBranch('bad/slug', 'repo', '1234')).toThrow('Cannot construct a valid git branch');
-    expect(() => taskBranch('slug', '..', '1234')).toThrow('Cannot construct a valid git branch');
-    expect(() => taskBranch('slug', 'repo', '-1234')).toThrow('Cannot construct a valid git branch');
-    expect(() => taskBranch('slug', 'repo', '1234.lock')).toThrow('Cannot construct a valid git branch');
-    expect(() => taskBranch('slug', '.hidden', '1234')).toThrow('Cannot construct a valid git branch');
-    expect(() => taskBranch('slug', 'repo.', '1234')).toThrow('Cannot construct a valid git branch');
     expect(resolveRepoPath(root, 'repos/repo-a')).toBe(path.join(root, 'repos', 'repo-a'));
     expect(() => resolveRepoPath(root, '../outside')).toThrow('outside the task repos directory');
     expect(() => resolveRepoPath(root, 'repos')).toThrow('outside the task repos directory');
@@ -293,7 +337,7 @@ describe('small module coverage', () => {
   });
 
   it('reports malformed root config with structured schema issues', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-config-'));
+    const root = await makeTempDir('chora-config-');
     await initRoot(root);
     await writeYaml(rootPaths(root).config, {
       schema_version: 1,
@@ -314,8 +358,8 @@ describe('small module coverage', () => {
 
 describe('edge lifecycle and acceptance coverage', () => {
   it('covers cache inspect, rebuild, missing entry, stale fetch, and invalid mirror branches', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cache-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cache-src-'));
+    const root = await makeTempDir('chora-cache-');
+    const sources = await makeTempDir('chora-cache-src-');
     await initRoot(root);
     expect(await inspectCache(root)).toEqual([]);
     expect(await cacheGc(root)).toMatchObject({ destructivePrune: false, mirrors: [] });
@@ -339,7 +383,7 @@ describe('edge lifecycle and acceptance coverage', () => {
     git(['clone', '--mirror', source, noMetaMirror]);
     expect((await inspectCache(root)).find((entry) => entry.repo === 'no-meta')?.lastFetch).toBeNull();
 
-    const staleRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-cache-stale-'));
+    const staleRoot = await makeTempDir('chora-cache-stale-');
     await initRoot(staleRoot);
     const staleSource = await makeSourceRepo(sources, 'stale');
     await ensureMirrorForTest(staleRoot, staleSource);
@@ -350,8 +394,8 @@ describe('edge lifecycle and acceptance coverage', () => {
   });
 
   it('covers start conflict, doctor failure, and clean teardown', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-edge-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-edge-src-'));
+    const root = await makeTempDir('chora-edge-');
+    const sources = await makeTempDir('chora-edge-src-');
     await initRoot(root);
     await makeSourceRepo(sources, 'repo-a');
     await makeSourceRepo(sources, 'repo-b');
@@ -369,7 +413,7 @@ describe('edge lifecycle and acceptance coverage', () => {
     const doctor = await doctorTask(first.taskRoot as string);
     expect(doctor.ok).toBe(false);
 
-    const cleanRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-clean-end-'));
+    const cleanRoot = await makeTempDir('chora-clean-end-');
     await initRoot(cleanRoot);
     await makeSourceRepo(sources, 'repo-c');
     await scanRepos(cleanRoot, sources, true);
@@ -383,7 +427,7 @@ describe('edge lifecycle and acceptance coverage', () => {
   it('covers acceptance parser failures and nested JSON forms', async () => {
     const missing = path.join(os.tmpdir(), `chora-missing-${Date.now()}`);
     await expect(evaluateAcceptance(missing)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
-    const runDir = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-acceptance-'));
+    const runDir = await makeTempDir('chora-acceptance-');
     await fs.writeFile(path.join(runDir, 'bad.txt'), 'no json here');
     await expect(evaluateAcceptance(runDir)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
 
@@ -397,7 +441,7 @@ describe('edge lifecycle and acceptance coverage', () => {
     };
     await fs.writeFile(path.join(runDir, 'nested.json'), JSON.stringify({ response: JSON.stringify({ output: [answer] }) }));
     await expect(evaluateAcceptance(runDir)).resolves.toMatchObject({ ok: true });
-    const arrayWithoutAnswer = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-acceptance-array-'));
+    const arrayWithoutAnswer = await makeTempDir('chora-acceptance-array-');
     await fs.writeFile(path.join(arrayWithoutAnswer, 'array.json'), JSON.stringify([{ ignored: true }]));
     await expect(evaluateAcceptance(arrayWithoutAnswer)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
     for (const rootCause of [
@@ -408,13 +452,13 @@ describe('edge lifecycle and acceptance coverage', () => {
       await fs.writeFile(path.join(runDir, 'nested.json'), JSON.stringify({ ...answer, root_cause: rootCause }));
       await expect(evaluateAcceptance(runDir)).resolves.toMatchObject({ ok: true });
     }
-    const wrongRunDir = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-acceptance-wrong-'));
+    const wrongRunDir = await makeTempDir('chora-acceptance-wrong-');
     await fs.writeFile(path.join(wrongRunDir, 'fenced.txt'), `before\n\`\`\`json\n${JSON.stringify({ ...answer, root_cause: 'route caused failure' })}\n\`\`\``);
     await expect(evaluateAcceptance(wrongRunDir)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
   });
 
   it('covers acceptance runner failures for codex and cursor surfaces', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-runner-'));
+    const root = await makeTempDir('chora-runner-');
     const bin = path.join(root, 'bin');
     await fs.mkdir(bin, { recursive: true });
     for (const name of ['codex', 'cursor-agent']) {
@@ -469,11 +513,11 @@ describe('edge lifecycle and acceptance coverage', () => {
   });
 
   it('covers task listing, repo health resume branches, dirty status, and teardown classifiers', async () => {
-    const missingRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-missing-list-'));
+    const missingRoot = await makeTempDir('chora-missing-list-');
     expect(await listTasks(missingRoot)).toEqual([]);
 
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-health-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-health-src-'));
+    const root = await makeTempDir('chora-health-');
+    const sources = await makeTempDir('chora-health-src-');
     await initRoot(root);
     await fs.writeFile(path.join(rootPaths(root).tasks, 'plain-file'), 'skip');
     await fs.mkdir(path.join(rootPaths(root).tasks, 'task-no-manifest'));
@@ -481,7 +525,7 @@ describe('edge lifecycle and acceptance coverage', () => {
     await makeSourceRepo(sources, 'repo-a');
     await makeSourceRepo(sources, 'repo-b');
     await scanRepos(root, sources, true);
-    const rootWithoutTasks = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-no-tasks-'));
+    const rootWithoutTasks = await makeTempDir('chora-no-tasks-');
     await writeRegistry(rootWithoutTasks, { repos: { solo: { local_path: path.join(sources, 'repo-a'), source_preference: 'local-first', read_only: false } } });
     await expect(startTask(rootWithoutTasks, 'solo', ['solo'], {})).resolves.toMatchObject({ resumed: false });
     await fs.mkdir(path.join(rootPaths(root).tasks, 'task-pending-no-manifest'));
@@ -548,7 +592,7 @@ describe('edge lifecycle and acceptance coverage', () => {
       await expect(startTask(root, slug, ['repo-a'], {})).resolves.toMatchObject({ resumed: true });
       expect((await fs.readdir(path.join(started.taskRoot as string, 'quarantine'))).length).toBeGreaterThan(0);
     }
-  }, 90000);
+  }, externalTimeout(90000));
 });
 
 async function ensureMirrorForTest(root: string, source: string): Promise<void> {

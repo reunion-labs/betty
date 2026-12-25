@@ -3,6 +3,10 @@
   "title": "Durable lifecycle operation v1",
   "type": "object",
   "properties": {
+    "brief": {
+      "const": true,
+      "description": "Only in the output of hooks operation under the global --brief, when the saved result or failure details carry a doctor report: that report keeps only the checks that did not pass and has no task block, and the task block next to it gives personalPromptChars instead of personal_prompt; manifest is printed as it is, so manifest.task keeps personal_prompt. Never in the record on disk."
+    },
     "schemaVersion": {
       "const": 1
     },

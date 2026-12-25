@@ -18,6 +18,8 @@ import { git } from './shell.js';
 import { addReposToTask, doctorTask, endTask, startTask, statusTask } from './task.js';
 import { renderTaskFiles } from './templates.js';
 import type { Manifest, ManifestRepo, RepoRegistryEntry } from './types.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDir } from './testing/index.js';
 
 function registryEntry(overrides: Partial<RepoRegistryEntry> = {}): RepoRegistryEntry {
   return { source_preference: 'local-first', read_only: false, ...overrides };
@@ -122,7 +124,7 @@ describe('repository task path derivation', () => {
   });
 
   it('discovers a remote from local_path when git_url is not registered', async () => {
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-repo-layout-origin-'));
+    const sources = await makeTempDir('chora-repo-layout-origin-');
     const source = await makeSourceRepo(
       sources,
       'service',
@@ -135,7 +137,7 @@ describe('repository task path derivation', () => {
   });
 
   it('falls back to the registry name for no-origin, local, file, and unsafe local origins', async () => {
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-repo-layout-fallback-'));
+    const sources = await makeTempDir('chora-repo-layout-fallback-');
     const cases = [
       ['no-origin', undefined],
       ['local-origin', path.join(sources, 'upstream.git')],
@@ -237,7 +239,7 @@ describe('repository task path derivation', () => {
 
 describe('nested manifest repository paths', () => {
   it('accepts safe nested paths, resolves them, and renders them into the workspace', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-nested-manifest-'));
+    const root = await makeTempDir('chora-nested-manifest-');
     const taskRoot = path.join(root, 'task-layout');
     const manifest = manifestForPaths({
       'repo-a': 'repos/division/platform/repo-a',
@@ -282,7 +284,7 @@ describe('nested manifest repository paths', () => {
     ['intermediate trailing dot', 'repos/division./repo-a'],
     ['terminal trailing dot', 'repos/division/repo-a.']
   ])('rejects %s in manifest and direct path resolution', async (_label, repoPath) => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-unsafe-manifest-'));
+    const root = await makeTempDir('chora-unsafe-manifest-');
     const taskRoot = path.join(root, 'task-layout');
     const manifest = manifestForPaths({ 'repo-a': repoPath });
 
@@ -302,7 +304,7 @@ describe('nested manifest repository paths', () => {
     ['parent before child', { 'repo-a': 'repos/division/platform', 'repo-b': 'repos/division/platform/service' }],
     ['child before parent', { 'repo-a': 'repos/division/platform/service', 'repo-b': 'repos/division/platform' }]
   ])('rejects %s', async (_label, paths) => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-overlap-manifest-'));
+    const root = await makeTempDir('chora-overlap-manifest-');
     const taskRoot = path.join(root, 'task-layout');
 
     await expect(writeManifest(taskRoot, manifestForPaths(paths))).rejects.toMatchObject({
@@ -313,7 +315,7 @@ describe('nested manifest repository paths', () => {
   });
 
   it('keeps existing case-only path differences readable for compatibility', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-case-compatible-manifest-'));
+    const root = await makeTempDir('chora-case-compatible-manifest-');
     const taskRoot = path.join(root, 'task-layout');
     const manifest = manifestForPaths({
       'repo-a': 'repos/Division/Platform/Service',
@@ -341,7 +343,7 @@ describe('nested manifest repository paths', () => {
   });
 
   it('rejects a pre-existing symbolic-link ancestor during path resolution', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-symlink-path-'));
+    const root = await makeTempDir('chora-symlink-path-');
     const taskRoot = path.join(root, 'task-layout');
     const outside = path.join(root, 'outside');
     const linkedSegment = path.join(taskRoot, 'repos', 'division');
@@ -359,7 +361,7 @@ describe('nested manifest repository paths', () => {
   });
 
   it('detects a file replacement while creating nested repo parent directories', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-file-path-'));
+    const root = await makeTempDir('chora-file-path-');
     const taskRoot = path.join(root, 'task-layout');
     const fileSegment = path.join(taskRoot, 'repos', 'division');
     await fs.mkdir(path.dirname(fileSegment), { recursive: true });
@@ -402,8 +404,8 @@ describe('nested manifest repository paths', () => {
 
 describe('nested repository path lifecycle', () => {
   it('uses manifest paths across start, add-repo, status, doctor, workspace generation, and end', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-nested-lifecycle-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-nested-sources-'));
+    const root = await makeTempDir('chora-nested-lifecycle-');
+    const sources = await makeTempDir('chora-nested-sources-');
     await initRoot(root);
 
     const sourceSpecs = {
@@ -511,8 +513,8 @@ describe('nested repository path lifecycle', () => {
   });
 
   it('rejects colliding remote layouts independently of selection order', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-layout-planner-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-layout-planner-sources-'));
+    const root = await makeTempDir('chora-layout-planner-');
+    const sources = await makeTempDir('chora-layout-planner-sources-');
     await initRoot(root);
 
     const alpha = await makeSourceRepo(sources, 'alpha-source', 'git@example.test:org/team.git');
@@ -573,11 +575,11 @@ describe('nested repository path lifecycle', () => {
         }
       });
     }
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('rejects readable legacy case aliases before lifecycle or Hook repo access', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-case-runtime-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-case-runtime-sources-'));
+    const root = await makeTempDir('chora-case-runtime-');
+    const sources = await makeTempDir('chora-case-runtime-sources-');
     await initRoot(root);
 
     const first = await makeBehindTrackedSource(
@@ -658,11 +660,11 @@ describe('nested repository path lifecycle', () => {
     await expect(fs.access(mirrorPath(root, 'addition'))).rejects.toMatchObject({ code: 'ENOENT' });
     await expect(fs.access(path.join(taskRoot, 'repos', 'Division'))).rejects.toMatchObject({ code: 'ENOENT' });
     expect(await fs.readdir(path.join(taskRoot, 'quarantine'))).toEqual([]);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('rejects an identity-invalid add-repo name before parent, refresh, manifest, mirror, or checkout mutations', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-invalid-repo-name-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-invalid-repo-name-sources-'));
+    const root = await makeTempDir('chora-invalid-repo-name-');
+    const sources = await makeTempDir('chora-invalid-repo-name-sources-');
     await initRoot(root);
 
     const base = await makeSourceRepo(sources, 'valid-base');
@@ -712,8 +714,8 @@ describe('nested repository path lifecycle', () => {
   });
 
   it('rejects a symlinked add-repo path before refresh, manifest, mirror, or source checkout mutations', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-symlink-preflight-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-symlink-preflight-sources-'));
+    const root = await makeTempDir('chora-symlink-preflight-');
+    const sources = await makeTempDir('chora-symlink-preflight-sources-');
     await initRoot(root);
 
     const base = await makeSourceRepo(sources, 'base');
@@ -772,8 +774,8 @@ describe('nested repository path lifecycle', () => {
   });
 
   it('detects a symlink replacement while creating repo parents before mirror or checkout side effects', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-symlink-race-'));
-    const sources = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-symlink-race-sources-'));
+    const root = await makeTempDir('chora-symlink-race-');
+    const sources = await makeTempDir('chora-symlink-race-sources-');
     await initRoot(root);
     const base = await makeSourceRepo(sources, 'race-base');
     const racingSource = await makeSourceRepo(

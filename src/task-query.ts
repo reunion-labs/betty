@@ -1,0 +1,158 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import type { StatusRepoKey } from './reserved-names.js';
+import { checkoutPlan as checkoutRuntime, checkoutProviders } from './checkout-providers.js';
+import { asCliError, configError } from './errors.js';
+import { exists } from './fsutil.js';
+import { materializationType } from './materialization.js';
+import { assertRepoPathsUsable, manifestRelativePath, readManifest, repoWorkingPath } from './manifest.js';
+import { rootPaths } from './paths.js';
+import { TERMINATING_INFIX } from './reclaim.js';
+import { git } from './shell.js';
+import { workspaceFileName } from './templates.js';
+import { businessRuntime } from './task-common.js';
+import { sourceBranchPublicStatus } from './source-backend.js';
+
+function isTransientTaskDir(name: string): boolean {
+  return name.includes(TERMINATING_INFIX);
+}
+
+export async function findTaskRootsBySlug(root: string, slug: string): Promise<string[]> {
+  const tasksDir = rootPaths(root).tasks;
+  if (!(await exists(tasksDir))) {
+    return [];
+  }
+  const roots: string[] = [];
+  for (const entry of await fs.readdir(tasksDir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !entry.name.startsWith(`task-${slug}-`) || isTransientTaskDir(entry.name)) {
+      continue;
+    }
+    const taskRoot = path.join(tasksDir, entry.name);
+    if (!(await exists(path.join(taskRoot, 'context', 'manifest.yaml')))) {
+      continue;
+    }
+    const manifest = await readManifest(taskRoot);
+    if (manifest.task.slug === slug) {
+      roots.push(taskRoot);
+    }
+  }
+  return roots;
+}
+
+// The task directories `ls` looks at: sentinels (`isTransientTaskDir`) and directories without a manifest file are skipped.
+async function taskDirectories(root: string): Promise<Array<{ name: string; taskRoot: string }>> {
+  const tasksDir = rootPaths(root).tasks;
+  if (!(await exists(tasksDir))) {
+    return [];
+  }
+  const found: Array<{ name: string; taskRoot: string }> = [];
+  for (const entry of await fs.readdir(tasksDir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || isTransientTaskDir(entry.name)) {
+      continue;
+    }
+    const taskRoot = path.join(tasksDir, entry.name);
+    if (await exists(path.join(taskRoot, 'context', 'manifest.yaml'))) {
+      found.push({ name: entry.name, taskRoot });
+    }
+  }
+  return found;
+}
+
+async function taskEntry(name: string, taskRoot: string): Promise<Record<string, unknown>> {
+  const manifest = await readManifest(taskRoot);
+  let workspaceFile: string;
+  try {
+    workspaceFile = workspaceFileName(manifest);
+  } catch {
+    // The manifest schema only asks for a non-empty slug; one such as "..." or "-" leaves no file name. A hand edit does that, so say where to repair it.
+    const filePath = path.join(taskRoot, manifestRelativePath);
+    throw configError(`Manifest slug leaves no workspace file name: ${JSON.stringify(manifest.task.slug)}.`, 'Give task.slug in context/manifest.yaml of the task a letter, digit or "_", and change nothing else in it; it is the source of truth of the task.', {
+      filePath,
+      slug: manifest.task.slug
+    });
+  }
+  return {
+    name,
+    id: manifest.task.id,
+    slug: manifest.task.slug,
+    workspaceName: manifest.task.workspace_name,
+    workspaceFile,
+    workspacePath: path.join(taskRoot, workspaceFile),
+    root: taskRoot,
+    createdAt: manifest.task.created_at,
+    repoCount: Object.keys(manifest.repos).length,
+    ...(manifest.task.parent_id ? { parentId: manifest.task.parent_id } : {})
+  };
+}
+
+/** Every task, failing on the first one whose manifest cannot be read (for a caller that needs every entry to be whole). */
+export async function listTasks(root: string): Promise<Array<Record<string, unknown>>> {
+  const result: Array<Record<string, unknown>> = [];
+  for (const { name, taskRoot } of await taskDirectories(root)) {
+    result.push(await taskEntry(name, taskRoot));
+  }
+  return result;
+}
+
+/**
+ * What `ls` prints: the entries of `listTasks`, except that a task whose manifest cannot be read, parsed or validated
+ * (or whose entry cannot be built from it) stays in its place as `{ name, root, error }`, `error` having the members
+ * of the `error` of a failure envelope. The directory name and root still say that it is a task. A task that goes
+ * away while it is read is left out.
+ */
+export async function listTasksTolerant(root: string): Promise<Array<Record<string, unknown>>> {
+  const result: Array<Record<string, unknown>> = [];
+  for (const { name, taskRoot } of await taskDirectories(root)) {
+    try {
+      result.push(await taskEntry(name, taskRoot));
+    } catch (error: unknown) {
+      // The directory was listed with its manifest. When the manifest is gone now, the task went away meanwhile (an
+      // end --execute renames the task root): it is left out, as a directory without a manifest is.
+      if (!(await exists(path.join(taskRoot, manifestRelativePath)))) {
+        continue;
+      }
+      const failure = asCliError(error);
+      result.push({ name, root: taskRoot, error: { code: failure.code, message: failure.message, hint: failure.hint, details: failure.details } });
+    }
+  }
+  return result;
+}
+
+export async function statusTask(taskRoot: string): Promise<Record<string, unknown>> {
+  const manifest = await readManifest(taskRoot);
+  assertRepoPathsUsable(taskRoot, Object.values(manifest.repos).map((repo) => repo.path));
+  const repos: Record<string, unknown> = {};
+  for (const [name, repo] of Object.entries(manifest.repos)) {
+    const repoPath = repoWorkingPath(taskRoot, repo);
+    const branch = git(['branch', '--show-current'], repoPath, true).stdout.trim();
+    const head = git(['rev-parse', '--short', 'HEAD'], repoPath, true).stdout.trim();
+    const dirty = git(['status', '--porcelain'], repoPath, true).stdout.trim();
+    const dirtyLines = dirty ? dirty.split('\n') : [];
+    const originResult = git(['remote', 'get-url', 'origin'], repoPath, true);
+    const plan = checkoutRuntime(repo);
+    const core: Record<StatusRepoKey, unknown> = {
+      path: repoPath,
+      logicalPath: repo.path,
+      branch,
+      head,
+      dirty: dirtyLines,
+      origin: originResult.status === 0 ? originResult.stdout.trim() : null,
+      source: repo.source,
+      materialization: materializationType(repo),
+      sourceBranch: sourceBranchPublicStatus(name, repo, { currentBranch: branch || null, dirty: dirtyLines }),
+      checkout: plan,
+      businesses: businessRuntime(repo),
+      runtime: repo.runtime,
+      lastFetch: repo.fetch
+    };
+    // A provider's block goes between `businesses` and `runtime`, after the keys the core owns (the loader rejects a runtimeKey that is one of them).
+    const { runtime, lastFetch, ...leading } = core;
+    repos[name] = {
+      ...leading,
+      ...Object.fromEntries(checkoutProviders().map((provider) => [provider.runtimeKey, plan.type === provider.type ? plan : null])),
+      runtime,
+      lastFetch
+    };
+  }
+  return { task: manifest.task, repos };
+}

@@ -1,6 +1,5 @@
 import fs from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import os from 'node:os';
 import path from 'node:path';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -13,6 +12,7 @@ import { listHookRuns, readRun, recordPath, saveRun } from './hooks-store.js';
 import { executeHookRun, prepareHookEvent } from './hooks.js';
 import { runWorker } from './worker.js';
 import { pathToFileURL } from 'node:url';
+import { makeTempDir } from './testing/index.js';
 
 let base: string;
 let root: string;
@@ -20,7 +20,7 @@ let source: string;
 let gate: string;
 const repositoryRoot = process.cwd();
 beforeEach(async () => {
-  base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-hook-cli-'));
+  base = await makeTempDir('chora-hook-cli-');
   root = path.join(base, 'root'); source = path.join(base, 'sources', 'one'); gate = path.join(base, 'gate');
   const config = path.join(base, 'config'); await fs.mkdir(config);
   vi.stubEnv('CHORA_CONFIG_HOME', config);

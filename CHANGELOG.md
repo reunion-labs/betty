@@ -4,31 +4,48 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## Unreleased
 
-## 0.1.0 — Initial public release (not yet published)
+## 0.1.0 — Initial public release
+
+The first published version, so everything below is new. The [CLI contract](docs/cli-contract.md) describes each command in full.
 
 ### Added
 
-- Non-interactive CLI with a stable JSON envelope (`--json`), fixed exit codes and structured errors on every command.
-- Agent root with a repository registry (`init`, `repo scan`, `repo add`, `repo pull`) and shared Git mirrors.
-- Task lifecycle: `start` (resumable, with `--dry-run`), `add-repo`, `ls`, `status`, `doctor` (with whitelist-only repair), `locate`, and `end` with archive and reclaim protection for unpushed or untracked work.
-- Mirror-backed Git worktrees with parallel checkout and an optional worktree pool.
-- Repository-free tasks and child tasks (`child create`, `child return`). `start` without a repository selection creates a repository-free workspace; `--no-repos` is kept as an alias with the same result. Flags that need repositories (`--base-ref`, `--repo-backend`, `--deps`, `--no-refresh-local`) are rejected without a selection, and a selection that expands to no repository stays a `CONFIG_ERROR`.
-- `remove-repo` and `restore-repo`: take repositories out of an active task and bring them back. Every removal writes a restore point under `context/restore-points/<repo>/<id>/` (manifest entry, HEAD, branches, a Git bundle of the unpushed commits, and with `--force` a snapshot of uncommitted and untracked work); blockers are listed in the dry-run plan, both commands are idempotent and resumable after an interruption, take the same locks as `start`, `add-repo` and `end`, and run no lifecycle Hooks. Worktree checkouts are supported; so are the standalone clones of a checkout provider that supplies the new optional `restore` member. Removing the last repository leaves a repository-free workspace.
-- `add-repo` reports `restorePointHints` for a repository that was removed earlier and is added again, and says how to get the removed state back with `restore-repo --restore-point`.
-- Optional `restore` member of the checkout provider (`CheckoutRestore`: an optional `label`, `cloneStep`, `clone`, `checkoutBranch`; only for providers with `usesMirror: false`) and the `restore-repo` command in the provider's `preflight`; the plugin API version stays 1. A provider without `restore` is refused by `remove-repo` and `restore-repo` with a `VALIDATION_ERROR` before anything changes; its hint lists the supported kinds of checkout (`worktree` and the label of every loaded provider that has `restore`). `fakeCheckoutProvider()` in `@reunion-labs/chora/testing` carries a `restore` block, and `removeReposFromTask` and `restoreReposToTask` are exported there.
-- JSON Schemas for the `remove-repo` and `restore-repo` results and for `restore-point.json`.
-- `end` plans a task-root `.claude/` directory entry by entry. Claude Code keeps the runtime lock `.claude/scheduled_tasks.lock` there while it runs from the task root; that regular file and an empty `.claude/` are reclaimed with the task (`delete`) and no longer make teardown require `--archive-untracked`, while any other entry (for example `.claude/settings.local.json`) is listed as `.claude/<name>` and classified as before, and a `.claude/` that cannot be listed is archived whole.
-- The bundled repo-session example (`skills/chora/references/repo-session-examples`): `start --trust` also answers claude's "Allow external CLAUDE.md file imports" prompt, and presses Enter on both claude confirm prompts only once Yes is highlighted; `send` refuses to type into an open dialog and confirms that the session started the turn within the new `--timeout <sec>` (default 20), exiting 5 otherwise; sessions keep their last screen after the CLI exits (`remain-on-exit`), so `send` and `wait` exit 3 with the last lines, `list` marks `(exited)` and `start` replaces an exited session.
-- `isolateSessionEnvironment()` in `@reunion-labs/chora/testing`, which the shared test setup runs next to `isolateUserConfig()`: it removes proxy variables, injected Git configuration and leftover product variables from a test process, so tests no longer depend on the caller's session.
-- `CheckoutRestore.clone` and `checkoutBranch` may return a promise (`void | Promise<void>`); `restore-repo` awaits them, and a rejection is handled like a thrown error (rollback, `UNEXPECTED_ERROR` naming the plugin). A `cloneStep` result that is not a non-empty string is reported as that plugin's error. Checkout types `worktree` and `dangerously-cursor-source` are reserved next to `full`: a plugin that provides one fails to load as `duplicate`.
-- `isolateTemporaryDirectory()` in `@reunion-labs/chora/testing`, which the shared test setup runs: it resolves `TMPDIR` through `realpath`, so the test suite passes with a `TMPDIR` behind a symlink. The plugin documentation shows the setup file a plugin author writes (the core's own setup file is not in the published package).
-- A root that has a config directory of another product (a hidden directory with a `config.yaml` and a `repos.yaml`) is refused by every command that reads or writes a root, with `VALIDATION_ERROR` and without touching it: the `hooks` commands (`status`, `locks`, `prune`, `retry`, `resolve`, `abandon`, `unlock`, `wait`, `operation`, `plan`), the command run logs and the background workers included. A root that has both its own config directory and another product's is refused as ambiguous, with a hint that names both directories. Another product's directory is a hidden directory with both a `config.yaml` and a `repos.yaml` (`init` always writes both); a tool directory with only a `config.yaml`, such as `.continue/`, does not count.
-- `docs/releasing.md` describes both release paths: the first release is published manually from a maintainer machine without provenance, later ones through the `Release` workflow once its `npm-publish` environment and npm credentials are set up.
-- The repo-session example names its tmux sessions `chora-<taskId>-<repo>`.
-- Task context files: `context/manifest.yaml`, `current-task.md`, generated `AGENTS.md` and `CLAUDE.md`, editor workspace file, per-command run logs.
-- Lifecycle hooks (script, runner and prompt hooks) from repository and user configuration, with plan, confirm and recovery commands.
-- `open` for launching terminals, coding agents and IDEs in a task, with built-in terminal adapters and user-defined terminals and agents.
-- Plugin API v1 with checkout providers, terminal launchers and distribution profiles; `plugins list` and `plugins.yaml`.
-- Bundled `chora` skill for coding agents and a self-update mechanism with explicit `update` commands.
-- Default agent root `~/chora` (overridable through `--root` or `CHORA_ROOT`). The product identity can name another default root, other earlier names to read, and product-named `launch.yaml` remote target keys; the default identity has none of them.
-- JSON Schemas for result shapes under `docs/json-schemas/`.
+Command line:
+
+- Non-interactive CLI with a stable JSON envelope (`--json`), fixed exit codes and structured errors on every command, usage errors included. A hint that recommends a command prints it complete, so it runs as printed.
+- `--brief` reduces the doctor reports inside a result to their summary and the checks that did not pass.
+- JSON Schemas for the result shapes under `docs/json-schemas/`.
+
+Agent root and repositories:
+
+- Agent root, `~/chora` by default (`--root` or `CHORA_ROOT` name another), with a repository registry (`init`, `repo scan`, `repo add`, `repo pull`) and shared Git mirrors. `repo add --if-absent` registers a name only when it is free, and `repo scan --write` keeps the settings of a repository that is already registered unless `--replace` is given. Concurrent commands do not lose each other's changes to the root files.
+- A root that belongs to another product (a hidden directory with a `config.yaml` and a `repos.yaml`) is refused by every command that reads or writes a root, and left untouched.
+- `cache inspect`, `cache fetch`, `cache rebuild` and `cache unlock` for the mirrors, and `cache gc`, which reports the size of each mirror and, with `--execute`, repacks it without pruning any object. `cache rebuild` refuses a mirror that an active task, a restore point or an existing worktree still needs.
+
+Tasks:
+
+- Task lifecycle: `start` (resumable, with `--dry-run`), `add-repo`, `ls`, `status`, `doctor`, `locate` and `end`. Every repository of a task gets its own Git worktree on the branch `task/<slug>/<id>`, created from the shared mirror with parallel checkout, optionally from a pool of prepared worktrees (`pool`).
+- `start` and `add-repo` accept `--seed-path <repo=directory>`, which creates a missing mirror with the objects of a local clone instead of downloading them.
+- An unhealthy checkout found on resume is moved to `quarantine/`, never deleted, and reported in `quarantined`.
+- Each failing `doctor` check carries a repair action or a hint written for the task. `doctor --repair` fixes only what a fixed list allows.
+- `end` shows its plan by default and acts only with `--execute`. It refuses to drop uncommitted changes, unpushed commits, initialized submodules or untracked files; `--archive-unpushed` and `--archive-untracked` keep commits and files in the archive.
+- `gc` reclaims what an interrupted `end` left. It leaves directories that may hold the only copy of a file, unless `--delete-protected` is given; `gc --dry-run` lists them.
+- `remove-repo` and `restore-repo` take a repository out of an active task and bring it back. Every removal writes a restore point under `context/restore-points/` with the manifest entry, the branches, a bundle of the unpushed commits and, with `--force`, the uncommitted and untracked work. Both commands can be run again after an interruption.
+- Repository-free tasks (`start` without a repository selection; `--no-repos` is an alias) and child tasks (`child create`, `child return`).
+- Task context files: `context/manifest.yaml`, `context/current-task.md`, generated `AGENTS.md` and `CLAUDE.md`, an editor workspace file, and a log of every command with its duration under `context/runs/`.
+
+Hooks, terminals and editors:
+
+- Lifecycle hooks (script, runner and prompt hooks) from the repository and the user configuration, with commands to plan, confirm, inspect and recover their runs.
+- `open` launches terminals, coding agents and IDEs in a task, with built-in terminal adapters and user-defined terminals and agents. `open --target` opens a task of a remote host from the local machine.
+
+Plugins:
+
+- Plugin API version 1 with checkout providers, terminal launchers and distribution profiles, `plugins list` and `plugins.yaml`.
+- Package entry points: `.` (the CLI and the distribution API), `./plugin` (the plugin API), `./launch` (a light entry for the bin and the workers of a distribution) and `./testing` (test helpers and environment isolation for plugin authors).
+
+Skill and updates:
+
+- Bundled `chora` Skill for coding agents, with one reference per topic and an example of repository sessions in tmux.
+- Automatic updates of a global npm installation within its major version, and the `update` commands to check, apply, recover and switch them off.
+- The installed CLI uses Node's compile cache to start faster (`NODE_DISABLE_COMPILE_CACHE=1` turns it off).

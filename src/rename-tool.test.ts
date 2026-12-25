@@ -1,9 +1,9 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
+import { makeTempDirSync } from './testing/index.js';
 
 // The tool is exercised on a fixture tree with made-up product names, so this file
 // never names the real product (the tool would rewrite it).
@@ -59,7 +59,7 @@ const FIXTURE_FILES: Record<string, (name: string) => string> = {
 };
 
 function makeFixture(files: Record<string, (name: string) => string> = FIXTURE_FILES): string {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rename-tool-'));
+  const root = makeTempDirSync('rename-tool-');
   temporaries.push(root);
   for (const [relative, content] of Object.entries(files)) {
     const target = path.join(root, relative);
@@ -217,7 +217,7 @@ describe('rename tool', () => {
       });
       expect(run(root, '--to', 'acme', '--package', '@acme/acme').status).toBe(0);
       expect(snapshot(root)['src/a.ts']).toBe("import a from '@acme/acme'; // acme/plugin\n");
-      const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'rename-tool-'));
+      const bare = makeTempDirSync('rename-tool-');
       temporaries.push(bare);
       fs.mkdirSync(path.join(bare, 'src'));
       fs.writeFileSync(path.join(bare, 'src/identity.ts'), `${identityBlock('alpha-tool', 'Alpha Tool', 'alpha-tool', [])}\n`);
@@ -369,7 +369,7 @@ describe('rename tool', () => {
     });
 
     it('is fine without a package.json, a skills directory or an allowlist', () => {
-      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rename-tool-'));
+      const root = makeTempDirSync('rename-tool-');
       temporaries.push(root);
       write(root, 'src/identity.ts', `${identityBlock('alpha-tool', 'Alpha Tool', 'alpha-tool', [])}\n`);
       expect(run(root, '--check').status).toBe(0);
@@ -402,7 +402,7 @@ describe('rename tool', () => {
     });
 
     it('fails with exit 1 when the identity declaration is missing or incomplete', () => {
-      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rename-tool-'));
+      const root = makeTempDirSync('rename-tool-');
       temporaries.push(root);
       fs.mkdirSync(path.join(root, 'src'));
       fs.writeFileSync(path.join(root, 'src/identity.ts'), 'export const x = 1;\n');

@@ -14,6 +14,7 @@ import {
   assertTerminalTemplatePlaceholders,
   availableTerminalNames,
   buildTerminalInvocation,
+  customTerminalConfig,
   defaultTerminalName,
   makeExecutableProbe,
   resolveExecutable,
@@ -26,6 +27,7 @@ import {
 import type { TerminalRunner } from './plugin-api.js';
 import { findTerminalLauncher, terminalLaunchers } from './terminal-launchers.js';
 import { cliName } from './distribution.js';
+import { spawnHandoff } from './shell.js';
 
 // A remote selector is out of scope for the first version: the CLI and the
 // workspace must live on the same machine. These markers are checked before task
@@ -38,6 +40,19 @@ const WINDOWS_DRIVE_RE = /^[A-Za-z]:[\\/]/;
 // Opening a local GUI terminal from such a session cannot reach the user's
 // display, so refuse rather than silently spawn into the void.
 const REMOTE_RUNTIME_ENV_KEYS = ['SSH_CONNECTION', 'SSH_CLIENT', 'SSH_TTY'] as const;
+// The IPC hook an IDE Remote-SSH integrated terminal hands its shell: where it is
+// set, `open --ide` can reach the connected IDE window from this session.
+const IDE_IPC_HOOK_ENV = 'VSCODE_IPC_HOOK_CLI';
+
+/** The first SSH variable set to a nonblank value, or null. Local and remote open both refuse GUI work when it is set. */
+export function remoteRuntimeSignal(env: NodeJS.ProcessEnv): string | null {
+  return REMOTE_RUNTIME_ENV_KEYS.find((key) => (env[key] ?? '').trim().length > 0) ?? null;
+}
+
+/** Whether this session inherited an IDE Remote-SSH IPC hook, so the hints can point to `open --ide`. */
+export function hasIdeChannel(env: NodeJS.ProcessEnv): boolean {
+  return (env[IDE_IPC_HOOK_ENV] ?? '').trim().length > 0;
+}
 
 // Selector-shape checks shared by the local terminal branch and the in-session
 // IDE branch: a remote-like selector can never resolve a task on this machine.
@@ -56,7 +71,7 @@ export function assertLocalSelectorShape(selector: string, platform: NodeJS.Plat
   if (REMOTE_SCHEME_RE.test(trimmed) || hasRemoteColon || isUnc) {
     throw validationError(
       'Remote workspaces are out of scope.',
-      `${cliName()} open only launches a terminal for a task on this machine. Pass a local task id, slug, or task directory.`,
+      `${cliName()} open resolves a task on this machine. Pass a local task id, slug, or task directory; to open a task on an SSH host from this computer, use --target <id> --app <id>.`,
       { selector: trimmed, scope: 'local-only' }
     );
   }
@@ -64,12 +79,19 @@ export function assertLocalSelectorShape(selector: string, platform: NodeJS.Plat
 
 function assertLocalSelector(selector: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): void {
   assertLocalSelectorShape(selector, platform);
-  const remoteRuntimeKey = REMOTE_RUNTIME_ENV_KEYS.find((key) => (env[key] ?? '').trim().length > 0);
+  const remoteRuntimeKey = remoteRuntimeSignal(env);
   if (remoteRuntimeKey) {
+    // The agent is already on the workspace host, so the hint names the branch
+    // that works from here: the connected IDE when this terminal has its IPC
+    // hook, otherwise a remote open started on the user's computer.
+    const ideChannel = hasIdeChannel(env);
+    const cli = cliName();
     throw validationError(
       'Refusing to open a terminal from a remote (SSH) session.',
-      `${cliName()} open launches a local GUI terminal, which a remote session cannot display. Run it on the machine that hosts the workspace.`,
-      { scope: 'local-only', remoteRuntimeSignal: remoteRuntimeKey }
+      ideChannel
+        ? `${cli} open launches a local GUI terminal, which this SSH session cannot display. This terminal belongs to an IDE Remote-SSH window: open the task in that IDE with \`${cliName()} open <task> --ide cursor --dry-run --json\`, then rerun without --dry-run once channel.state is available.`
+        : `${cli} open launches a local GUI terminal, which this SSH session cannot display. On the user's computer, run \`${cliName()} open <task> --target <id> --app <id> --json\` with this host configured under remote_targets and an App under remote_apps in launch.yaml, or connect this host in Cursor over Remote-SSH and run \`${cliName()} open <task> --ide cursor --json\` from its integrated terminal.`,
+      { scope: 'local-only', remoteRuntimeSignal: remoteRuntimeKey, ideChannel }
     );
   }
 }
@@ -114,6 +136,28 @@ export const defaultSpawnDetached: SpawnDetached = (executable, args, cwd) => {
   });
 };
 
+export interface HandoffOutcome {
+  pid: number | null;
+  /** How the helper ended, or null when it was still running when the wait ended. */
+  exit: { status: number | null; signal: string | null; stderrTail: string } | null;
+}
+
+export type SpawnHandoff = (executable: string, args: string[], cwd: string | null) => Promise<HandoffOutcome>;
+
+// How long open waits for a hand-off helper. A first-run macOS Automation
+// prompt blocks osascript until the user answers, and a cold app start takes
+// seconds, so a helper still running at the end is not a failure.
+const HANDOFF_WAIT_MS = 5_000;
+const HANDOFF_STDERR_TAIL = 2_000;
+
+// Launch a helper that hands the launch to another process and exits (osascript,
+// the gnome-terminal client) and wait for its exit through the shell runner: an
+// `error` (ENOENT/EACCES) rejects, an exit resolves with its status and a
+// bounded stderr tail, and a helper still running when the wait ends is left
+// running and resolves with `exit: null`.
+export const defaultSpawnHandoff: SpawnHandoff = (executable, args, cwd) =>
+  spawnHandoff(executable, args, { cwd, waitMs: HANDOFF_WAIT_MS, stderrTailChars: HANDOFF_STDERR_TAIL });
+
 export interface OpenOptions {
   agent?: string;
   terminal?: string;
@@ -122,6 +166,8 @@ export interface OpenOptions {
   userConfigEnv?: Partial<UserConfigEnv>;
   probe?: ExecutableProbe;
   spawnDetached?: SpawnDetached;
+  /** Spawner for built-in terminals whose executable hands the launch to another process. */
+  spawnHandoff?: SpawnHandoff;
   /** Test doubles for launcher CLI calls, keyed by launcher id. */
   terminalRunners?: Record<string, TerminalRunner>;
 }
@@ -216,7 +262,7 @@ export async function openTask(root: string, selector: string, options: OpenOpti
   // static-argv terminal: it takes the imperative path of its own CLI. A custom
   // terminal of the same name still wins, matching the custom-first rule the static
   // adapters already use.
-  const launcher = terminalCatalog.customTerminals[terminalName] ? undefined : findTerminalLauncher(terminalName);
+  const launcher = customTerminalConfig(terminalCatalog, terminalName) ? undefined : findTerminalLauncher(terminalName);
   if (launcher) {
     const mode = launcher.resolveMode(requested);
     const outcome = await launcher.launch({
@@ -280,20 +326,47 @@ export async function openTask(root: string, selector: string, options: OpenOpti
   if (dryRun) {
     return result;
   }
+  // A spawn failure (ENOENT/EACCES after resolution, OS refusal) must not be
+  // reported as a successful launch.
+  const spawnFailure = (error: unknown) => {
+    /* c8 ignore next -- injected/real spawners reject with Error instances; the String() fallback guards a non-Error throw that no spawner path produces. */
+    const message = error instanceof Error ? error.message : String(error);
+    return validationError('Failed to launch the terminal.', 'The terminal executable could not be started; verify it is installed and launchable.', {
+      terminal: result.terminal.id,
+      executable: invocation.executable,
+      reason: message
+    });
+  };
+  if (terminal.handoff) {
+    // The helper exits once it has handed the launch on, so its exit status is
+    // observed: a non-zero (or signalled) exit is a failed launch. A helper that
+    // is still running when the wait ends keeps the launched result.
+    let handoff: HandoffOutcome;
+    try {
+      handoff = await (options.spawnHandoff ?? defaultSpawnHandoff)(invocation.executable, invocation.args, invocation.cwd);
+    } catch (error) {
+      throw spawnFailure(error);
+    }
+    if (handoff.exit && handoff.exit.status !== 0) {
+      throw validationError('Failed to launch the terminal.', terminal.handoff.failureHint, {
+        terminal: result.terminal.id,
+        executable: invocation.executable,
+        diagnosis: 'terminal-launch-failed',
+        status: handoff.exit.status,
+        signal: handoff.exit.signal,
+        stderrTail: handoff.exit.stderrTail
+      });
+    }
+    result.pid = handoff.pid;
+    result.launched = true;
+    return result;
+  }
   const spawnDetached = options.spawnDetached ?? defaultSpawnDetached;
   let outcome: SpawnOutcome;
   try {
     outcome = await spawnDetached(invocation.executable, invocation.args, invocation.cwd);
   } catch (error) {
-    // A spawn failure (ENOENT/EACCES after resolution, OS refusal) must not be
-    // reported as a successful launch.
-    /* c8 ignore next -- injected/real spawners reject with Error instances; the String() fallback guards a non-Error throw that no spawner path produces. */
-    const message = error instanceof Error ? error.message : String(error);
-    throw validationError('Failed to launch the terminal.', 'The terminal executable could not be started; verify it is installed and launchable.', {
-      terminal: result.terminal.id,
-      executable: invocation.executable,
-      reason: message
-    });
+    throw spawnFailure(error);
   }
   result.pid = outcome.pid;
   result.launched = true;

@@ -1,10 +1,10 @@
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { makeTempDir } from './testing/index.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sourceScript = path.join(repoRoot, 'scripts', 'postinstall.mjs');
@@ -122,7 +122,7 @@ export async function installSkill(...args) {
 }
 
 async function makeFixture(install: FixtureInstall = 'mock'): Promise<Fixture> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-postinstall-'));
+  const root = await makeTempDir('chora-postinstall-');
   const home = path.join(root, 'home');
   const claudeHome = path.join(home, '.claude');
   const agentRoot = path.join(root, 'agent-root');

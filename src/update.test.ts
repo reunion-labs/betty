@@ -17,6 +17,8 @@ import {
   registerManagedSkill, selectedRoot, updatePackage, updatePaths, type Installation
 } from './update-store.js';
 import { remoteLocateArgv, remoteReadOnlyEnv } from './remote-task.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDirSync } from './testing/index.js';
 
 const registry = 'https://registry.example.test';
 const temporaries: string[] = [];
@@ -32,7 +34,7 @@ function payload(root: string, version: string): void {
   write(path.join(root, 'skills/chora/references/detail.md'), `resource ${version}\n`);
 }
 function fixture(skills = true) {
-  const temporary = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'agent-updater-')));
+  const temporary = fs.realpathSync(makeTempDirSync('agent-updater-'));
   const prefix = path.join(temporary, 'prefix');
   const root = path.join(prefix, 'lib/node_modules/@reunion-labs/chora');
   const home = path.join(temporary, 'home');
@@ -1136,7 +1138,11 @@ describe('update process lock ownership and automatic scheduling', () => {
     expect((await updateSkill({ run: runner })).updated).toBe(true);
     expect(fs.existsSync(f.paths.lock)).toBe(false);
     const release = acquireUpdateLock(f.root)!;
-    await expect(installSkill({ source, run: runner })).rejects.toMatchObject({ code: 'VALIDATION_ERROR', message: expect.stringContaining('owns this installation') });
+    await expect(installSkill({ source, run: runner })).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: expect.stringContaining('owns this installation'),
+      hint: expect.stringMatching(/\(inspect `chora update status --json`\).* `chora update recover --json` takes over a lock/)
+    });
     await expect(updateSkill({ run: runner })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
     expect((await installSkill({ source, run: runner, dryRun: true })).dryRun).toBe(true);
     expect((await updateSkill({ run: runner, dryRun: true })).dryRun).toBe(true);
@@ -1191,6 +1197,465 @@ describe('update process lock ownership and automatic scheduling', () => {
     expect(acquireUpdateLock(f.root, true)).toBeNull();
   });
 
+  it('lets automatic and explicit updates take over a lock whose recorded owner is gone', async () => {
+    const f = fixture();
+    const crashed = (token: string) => {
+      fs.mkdirSync(f.paths.lock);
+      atomicJson(path.join(f.paths.lock, 'owner.json'), { pid: 99999999, token, startedAt: 1, host: os.hostname() });
+    };
+    crashed('interrupted-check');
+    expect(await executeUpdate({ ...options(f), runner: fakeRunner(f), check: true })).toMatchObject({ phase: 'available', locked: false });
+    crashed('crashed-worker');
+    const runner = fakeRunner(f);
+    expect(await executeUpdate({ ...options(f), runner, automatic: true })).toMatchObject({ phase: 'updated', locked: false });
+    expect(runner.mock.calls.filter(([, args]) => args[1] === 'install')).toHaveLength(1);
+    expect(state(f)).toMatchObject({ phase: 'updated' });
+    // Neither the abandoned primary nor a recovery directory is left behind.
+    expect(fs.readdirSync(path.dirname(f.paths.lock)).filter((name) => /^(?:lock|abandoned-lock-)/.test(name))).toEqual([]);
+  });
+
+  it('keeps live, unprobeable, unreadable and ownerless locks busy for ordinary callers without touching recovery', async () => {
+    const f = fixture();
+    const updates = path.dirname(f.paths.lock);
+    const recoveryEntries = () => fs.readdirSync(updates).filter((name) => name.startsWith('lock.'));
+    fs.mkdirSync(f.paths.lock);
+    const owner = path.join(f.paths.lock, 'owner.json');
+    const runner = fakeRunner(f);
+    for (const content of [{ pid: process.pid, token: 'live', host: os.hostname() }, { token: 'no-pid' }, { pid: 0 }, { pid: '99999999' }, null, 7]) {
+      atomicJson(owner, content);
+      expect(acquireUpdateLock(f.root)).toBeNull();
+      expect(await executeUpdate({ ...options(f), runner, automatic: true })).toMatchObject({ phase: 'busy', locked: true });
+    }
+    write(owner, '{broken-json');
+    expect(acquireUpdateLock(f.root)).toBeNull();
+    expect(await executeUpdate({ ...options(f), runner })).toMatchObject({ phase: 'busy', locked: true });
+    fs.rmSync(owner);
+    const old = new Date(Date.now() - UPDATE_TIMEOUT_MS - 1000);
+    fs.utimesSync(f.paths.lock, old, old);
+    // A lock without its owner file stays for `update recover` and its grace.
+    expect(acquireUpdateLock(f.root)).toBeNull();
+    atomicJson(owner, { pid: 99999999, host: os.hostname() });
+    vi.spyOn(process, 'kill').mockImplementation(() => { throw Object.assign(new Error('denied'), { code: 'EPERM' }); });
+    expect(acquireUpdateLock(f.root)).toBeNull();
+    expect(runner).not.toHaveBeenCalled();
+    expect(recoveryEntries()).toEqual([]);
+    expect(readJson(owner)).toEqual({ pid: 99999999, host: os.hostname() });
+  });
+
+  it('lets bundled Skill commands take over a lock whose recorded owner is gone', async () => {
+    const f = fixture();
+    fs.rmSync(path.join(f.root, 'skills/chora'), { recursive: true });
+    fs.cpSync(path.join(store.packageRoot(), 'skills/chora'), path.join(f.root, 'skills/chora'), { recursive: true });
+    registerManagedSkill('chora', f.root, f.home);
+    vi.stubEnv('CHORA_UPDATE_ROOT', f.root);
+    vi.spyOn(os, 'homedir').mockReturnValue(f.home);
+    vi.spyOn(store, 'selectedRoot').mockReturnValue(store.packageRoot());
+    const runner = vi.fn<typeof shell.run>((_command, args) => {
+      expect(readJson(path.join(f.paths.lock, 'owner.json'))).toMatchObject({ pid: process.pid });
+      for (const parent of ['.agents/skills', '.claude/skills']) fs.cpSync(args[2], path.join(f.home, parent, 'chora'), { recursive: true });
+      return { stdout: 'installed', stderr: '', status: 0 };
+    });
+    fs.mkdirSync(f.paths.lock);
+    // An owner that recorded no host (an earlier release) is left to update recover.
+    atomicJson(path.join(f.paths.lock, 'owner.json'), { pid: 99999999, token: 'skill', startedAt: 1 });
+    await expect(updateSkill({ run: runner })).rejects.toMatchObject({ code: 'VALIDATION_ERROR', message: expect.stringContaining('owns this installation'), hint: expect.stringContaining('earlier release') });
+    expect(runner).not.toHaveBeenCalled();
+    atomicJson(path.join(f.paths.lock, 'owner.json'), { pid: 99999999, token: 'skill', startedAt: 1, host: os.hostname() });
+    expect((await updateSkill({ run: runner })).updated).toBe(true);
+    expect(fs.existsSync(f.paths.lock)).toBe(false);
+    expect(runner).toHaveBeenCalledOnce();
+  });
+
+  it('treats an owner recorded in an earlier boot as gone even when its PID now belongs to another process', async () => {
+    const f = fixture();
+    const bootIdFile = '/proc/sys/kernel/random/boot_id';
+    let boot: string | Error = '8e2b5c1a-0f4d-4a7e-9a51-3c6d2e1f0b7a\n';
+    const readFile = fs.readFileSync;
+    vi.spyOn(fs, 'readFileSync').mockImplementation(((file: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+      if (String(file) !== bootIdFile) return (readFile as (...args: unknown[]) => unknown)(file, ...rest);
+      if (boot instanceof Error) throw boot;
+      return boot;
+    }) as typeof fs.readFileSync);
+    const ownerFile = path.join(f.paths.lock, 'owner.json');
+    const release = acquireUpdateLock(f.root)!;
+    expect(readJson(ownerFile)).toMatchObject({ pid: process.pid, bootId: '8e2b5c1a-0f4d-4a7e-9a51-3c6d2e1f0b7a' });
+    // Same boot, live PID: busy for every caller.
+    expect(acquireUpdateLock(f.root)).toBeNull();
+    expect(acquireUpdateLock(f.root, true)).toBeNull();
+    // Rebooted: the recorded PID answers, but it is not the owner any more.
+    boot = 'c0ffee00-1111-4222-8333-444455556666\n';
+    const recovered = acquireUpdateLock(f.root)!;
+    expect(recovered).toBeTypeOf('function');
+    expect(readJson(ownerFile)).toMatchObject({ pid: process.pid, bootId: 'c0ffee00-1111-4222-8333-444455556666' });
+    release();
+    expect(fs.existsSync(f.paths.lock)).toBe(true);
+    // Without a readable boot ID the rule is skipped: the PID decides, and new owners record none.
+    boot = Object.assign(new Error('no procfs'), { code: 'ENOENT' });
+    expect(acquireUpdateLock(f.root)).toBeNull();
+    recovered();
+    acquireUpdateLock(f.root)!;
+    expect(readJson(ownerFile)).not.toHaveProperty('bootId');
+    fs.rmSync(f.paths.lock, { recursive: true });
+    for (const malformed of ['', 'not-a-boot-id\n']) {
+      boot = malformed;
+      const owner = acquireUpdateLock(f.root)!;
+      expect(readJson(ownerFile)).not.toHaveProperty('bootId');
+      owner();
+    }
+    // A recovery owner from an earlier boot is reclaimed the same way.
+    boot = 'c0ffee00-1111-4222-8333-444455556666\n';
+    fs.mkdirSync(f.paths.lock);
+    atomicJson(ownerFile, { pid: process.pid, bootId: '8e2b5c1a-0f4d-4a7e-9a51-3c6d2e1f0b7a', host: os.hostname() });
+    atomicJson(path.join(`${f.paths.lock}.recovery`, 'owner-aaaaaaaa.json'), { pid: process.pid, bootId: '8e2b5c1a-0f4d-4a7e-9a51-3c6d2e1f0b7a', host: os.hostname() });
+    const afterReboot = acquireUpdateLock(f.root)!;
+    expect(afterReboot).toBeTypeOf('function');
+    expect(fs.existsSync(`${f.paths.lock}.recovery`)).toBe(false);
+    afterReboot();
+    expect(fs.existsSync(f.paths.lock)).toBe(false);
+  });
+
+  it('reads the macOS boot session UUID through sysctl and skips the rule when it cannot', () => {
+    const f = fixture();
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform') as PropertyDescriptor;
+    Object.defineProperty(process, 'platform', { ...platform, value: 'darwin' });
+    try {
+      const run = vi.spyOn(shell, 'run').mockReturnValue({ stdout: '5A4D3C2B-1E0F-4A9B-8C7D-6E5F4A3B2C1D\n', stderr: '', status: 0 });
+      const ownerFile = path.join(f.paths.lock, 'owner.json');
+      acquireUpdateLock(f.root)!();
+      expect(run).toHaveBeenCalledWith('/usr/sbin/sysctl', ['-n', 'kern.bootsessionuuid'], expect.objectContaining({ allowFailure: true }));
+      const release = acquireUpdateLock(f.root)!;
+      expect(readJson(ownerFile)).toMatchObject({ bootId: '5A4D3C2B-1E0F-4A9B-8C7D-6E5F4A3B2C1D' });
+      release();
+      run.mockReturnValue({ stdout: '', stderr: 'unknown oid', status: 1 });
+      acquireUpdateLock(f.root)!;
+      expect(readJson(ownerFile)).not.toHaveProperty('bootId');
+    } finally {
+      Object.defineProperty(process, 'platform', platform);
+    }
+  });
+
+  it('leaves the locks of another host to update recover, which judges them by their PID alone', async () => {
+    const f = fixture();
+    const ownerFile = path.join(f.paths.lock, 'owner.json');
+    const recovery = `${f.paths.lock}.recovery`;
+    const otherBoot = 'c0ffee00-1111-4222-8333-444455556666';
+    const hostname = vi.spyOn(os, 'hostname').mockReturnValue('this-host');
+    // New owners record their host; without a host name they record none.
+    const release = acquireUpdateLock(f.root)!;
+    expect(readJson(ownerFile)).toMatchObject({ pid: process.pid, host: 'this-host' });
+    release();
+    hostname.mockReturnValueOnce('');
+    const unnamed = acquireUpdateLock(f.root)!;
+    expect(readJson(ownerFile)).not.toHaveProperty('host');
+    unnamed();
+    // An owner on another host (a shared network home, a container) whose PID is not
+    // running here, or whose boot ID is not this one: ordinary callers stay busy and
+    // never touch the recovery lock.
+    fs.mkdirSync(f.paths.lock);
+    const runner = fakeRunner(f);
+    for (const owner of [{ pid: 99999999, token: 'remote', host: 'other-host' }, { pid: process.pid, token: 'remote', host: 'other-host', bootId: otherBoot }]) {
+      atomicJson(ownerFile, owner);
+      expect(acquireUpdateLock(f.root)).toBeNull();
+      expect(await executeUpdate({ ...options(f), runner, automatic: true })).toMatchObject({ phase: 'busy', locked: true });
+      expect(await executeUpdate({ ...options(f), runner, check: true })).toMatchObject({ phase: 'busy', locked: true });
+    }
+    expect(runner).not.toHaveBeenCalled();
+    expect(fs.readdirSync(path.dirname(f.paths.lock)).filter((name) => name.startsWith('lock.'))).toEqual([]);
+    // recover never compares another host's boot ID with this one: its PID answers here, so it stays.
+    expect(acquireUpdateLock(f.root, true)).toBeNull();
+    expect(readJson(ownerFile)).toMatchObject({ token: 'remote' });
+    // A recovery owner of another host is left alone by ordinary callers as well.
+    atomicJson(ownerFile, { pid: 99999999, token: 'local', host: 'this-host' });
+    atomicJson(path.join(recovery, 'owner-cccccccc.json'), { pid: 99999999, host: 'other-host' });
+    expect(acquireUpdateLock(f.root)).toBeNull();
+    expect(fs.readdirSync(recovery)).toEqual(['owner-cccccccc.json']);
+    expect(readJson(ownerFile)).toMatchObject({ token: 'local' });
+    // recover takes both over by their PIDs, as it always has.
+    atomicJson(ownerFile, { pid: 99999999, token: 'remote', host: 'other-host' });
+    const recovered = acquireUpdateLock(f.root, true)!;
+    expect(recovered).toBeTypeOf('function');
+    expect(fs.existsSync(recovery)).toBe(false);
+    expect(readJson(ownerFile)).toMatchObject({ pid: process.pid, host: 'this-host' });
+    recovered();
+    expect(fs.existsSync(f.paths.lock)).toBe(false);
+  });
+
+  it('leaves a lock of the same host name in another PID namespace to update recover', async () => {
+    const f = fixture();
+    const ownerFile = path.join(f.paths.lock, 'owner.json');
+    const recovery = `${f.paths.lock}.recovery`;
+    const nsFile = '/proc/self/ns/pid';
+    let namespace: string | Error = 'pid:[4026531836]';
+    const readlink = fs.readlinkSync;
+    vi.spyOn(fs, 'readlinkSync').mockImplementation(((file: fs.PathLike, ...rest: unknown[]) => {
+      if (String(file) !== nsFile) return (readlink as (...args: unknown[]) => unknown)(file, ...rest);
+      if (namespace instanceof Error) throw namespace;
+      return namespace;
+    }) as typeof fs.readlinkSync);
+    vi.spyOn(os, 'hostname').mockReturnValue('this-host');
+    // New owners record their PID namespace; where it cannot be read they record none.
+    const release = acquireUpdateLock(f.root)!;
+    expect(readJson(ownerFile)).toMatchObject({ pid: process.pid, host: 'this-host', pidNamespace: 'pid:[4026531836]' });
+    release();
+    namespace = Object.assign(new Error('no procfs'), { code: 'ENOENT' });
+    acquireUpdateLock(f.root)!();
+    const unread = acquireUpdateLock(f.root)!;
+    expect(readJson(ownerFile)).not.toHaveProperty('pidNamespace');
+    unread();
+    // The same host name, another PID namespace (a host-network container or pod): its PID is
+    // not running here, but that proves nothing, so no ordinary caller takes the lock over.
+    namespace = 'pid:[4026531836]';
+    fs.mkdirSync(f.paths.lock);
+    const runner = fakeRunner(f);
+    atomicJson(ownerFile, { pid: 99999999, token: 'other-ns', host: 'this-host', pidNamespace: 'pid:[4026532999]' });
+    expect(acquireUpdateLock(f.root)).toBeNull();
+    expect(await executeUpdate({ ...options(f), runner, automatic: true })).toMatchObject({ phase: 'busy', locked: true });
+    expect(await executeUpdate({ ...options(f), runner, check: true })).toMatchObject({ phase: 'busy', locked: true });
+    // A recorded namespace cannot be compared where this process has none to read.
+    namespace = Object.assign(new Error('no procfs'), { code: 'ENOENT' });
+    atomicJson(ownerFile, { pid: 99999999, token: 'other-ns', host: 'this-host', pidNamespace: 'pid:[4026531836]' });
+    expect(acquireUpdateLock(f.root)).toBeNull();
+    expect(runner).not.toHaveBeenCalled();
+    expect(fs.existsSync(recovery)).toBe(false);
+    // A recovery owner in another namespace is left alone by ordinary callers too.
+    namespace = 'pid:[4026531836]';
+    atomicJson(ownerFile, { pid: 99999999, token: 'local', host: 'this-host', pidNamespace: 'pid:[4026531836]' });
+    atomicJson(path.join(recovery, 'owner-dddddddd.json'), { pid: 99999999, host: 'this-host', pidNamespace: 'pid:[4026532999]' });
+    expect(acquireUpdateLock(f.root)).toBeNull();
+    expect(fs.readdirSync(recovery)).toEqual(['owner-dddddddd.json']);
+    // The same namespace, or an owner of this host that recorded none (macOS, or /proc unreadable), is still taken over when gone.
+    fs.rmSync(recovery, { recursive: true });
+    const same = acquireUpdateLock(f.root)!;
+    expect(same).toBeTypeOf('function');
+    same();
+    fs.mkdirSync(f.paths.lock);
+    atomicJson(ownerFile, { pid: 99999999, token: 'old', host: 'this-host' });
+    acquireUpdateLock(f.root)!();
+    // recover judges the other namespace's owner by its PID, as it always has.
+    fs.mkdirSync(f.paths.lock);
+    atomicJson(ownerFile, { pid: 99999999, token: 'other-ns', host: 'this-host', pidNamespace: 'pid:[4026532999]' });
+    const recovered = acquireUpdateLock(f.root, true)!;
+    expect(recovered).toBeTypeOf('function');
+    recovered();
+  });
+
+  it('leaves a lock whose owner recorded no host (an earlier release) to update recover, which judges it by its PID alone', async () => {
+    const f = fixture();
+    const ownerFile = path.join(f.paths.lock, 'owner.json');
+    const recovery = `${f.paths.lock}.recovery`;
+    const bootIdFile = '/proc/sys/kernel/random/boot_id';
+    const readFile = fs.readFileSync;
+    vi.spyOn(fs, 'readFileSync').mockImplementation(((file: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+      if (String(file) !== bootIdFile) return (readFile as (...args: unknown[]) => unknown)(file, ...rest);
+      return '8e2b5c1a-0f4d-4a7e-9a51-3c6d2e1f0b7a\n';
+    }) as typeof fs.readFileSync);
+    vi.spyOn(os, 'hostname').mockReturnValue('this-host');
+    // An earlier release recorded the PID, the token and the start time only. That its PID is
+    // not running here proves nothing: it may run on another host, or in a container, that
+    // shares this installation. No ordinary caller takes it over or touches the recovery lock.
+    fs.mkdirSync(f.paths.lock);
+    const earlier = { pid: 99999999, token: 'earlier-release', startedAt: 1 };
+    atomicJson(ownerFile, earlier);
+    const runner = fakeRunner(f);
+    expect(acquireUpdateLock(f.root)).toBeNull();
+    expect(await executeUpdate({ ...options(f), runner, automatic: true })).toMatchObject({ phase: 'busy', locked: true });
+    expect(await executeUpdate({ ...options(f), runner, check: true })).toMatchObject({ phase: 'busy', locked: true });
+    expect(await executeUpdate({ ...options(f), runner })).toMatchObject({ phase: 'busy', locked: true });
+    expect(runner).not.toHaveBeenCalled();
+    expect(fs.readdirSync(path.dirname(f.paths.lock)).filter((name) => name.startsWith('lock.'))).toEqual([]);
+    expect(readJson(ownerFile)).toEqual(earlier);
+    // Nor is a boot ID compared without a host (a process that could not read its host name):
+    // the PID answers, so even recover leaves it.
+    atomicJson(ownerFile, { pid: process.pid, token: 'unnamed', bootId: 'c0ffee00-1111-4222-8333-444455556666' });
+    expect(acquireUpdateLock(f.root)).toBeNull();
+    expect(acquireUpdateLock(f.root, true)).toBeNull();
+    expect(readJson(ownerFile)).toMatchObject({ token: 'unnamed' });
+    // A recovery owner without a host is left alone by ordinary callers as well, even when the
+    // lock's own owner is this host's and gone.
+    atomicJson(ownerFile, { pid: 99999999, token: 'local', host: 'this-host' });
+    atomicJson(path.join(recovery, 'owner-eeeeeeee.json'), { pid: 99999999, startedAt: 1 });
+    expect(acquireUpdateLock(f.root)).toBeNull();
+    expect(await executeUpdate({ ...options(f), runner, automatic: true })).toMatchObject({ phase: 'busy', locked: true });
+    expect(runner).not.toHaveBeenCalled();
+    expect(fs.readdirSync(recovery)).toEqual(['owner-eeeeeeee.json']);
+    expect(readJson(ownerFile)).toMatchObject({ token: 'local' });
+    // recover takes both over by their PIDs, as it always has.
+    atomicJson(ownerFile, earlier);
+    const recovered = acquireUpdateLock(f.root, true)!;
+    expect(recovered).toBeTypeOf('function');
+    expect(fs.existsSync(recovery)).toBe(false);
+    expect(readJson(ownerFile)).toMatchObject({ pid: process.pid, host: 'this-host' });
+    recovered();
+    expect(fs.existsSync(f.paths.lock)).toBe(false);
+    // So does `update recover` itself, and the update then runs.
+    fs.mkdirSync(f.paths.lock);
+    atomicJson(ownerFile, earlier);
+    expect(await executeUpdate({ ...options(f), runner, recover: true })).toMatchObject({ phase: 'updated', locked: false });
+  });
+
+  it('leaves the crash lock of an earlier start of this container to recover, which needs the owner file gone while that PID is in use here', async () => {
+    const f = fixture();
+    const ownerFile = path.join(f.paths.lock, 'owner.json');
+    const nsFile = '/proc/self/ns/pid';
+    const readlink = fs.readlinkSync;
+    vi.spyOn(fs, 'readlinkSync').mockImplementation(((file: fs.PathLike, ...rest: unknown[]) => {
+      if (String(file) !== nsFile) return (readlink as (...args: unknown[]) => unknown)(file, ...rest);
+      return 'pid:[4026532111]';
+    }) as typeof fs.readlinkSync);
+    vi.spyOn(os, 'hostname').mockReturnValue('pod-0');
+    // The container restarted under the same host name, in a new PID namespace. The lock its
+    // earlier start left counts as another namespace's, and the PID it recorded now belongs to
+    // another process of this container.
+    fs.mkdirSync(f.paths.lock);
+    atomicJson(ownerFile, { pid: process.pid, token: 'earlier-start', startedAt: 1, host: 'pod-0', pidNamespace: 'pid:[4026532000]' });
+    const runner = fakeRunner(f);
+    expect(await executeUpdate({ ...options(f), runner, automatic: true })).toMatchObject({ phase: 'busy', locked: true });
+    // recover probes that PID here, finds it running and stays busy too.
+    expect(await executeUpdate({ ...options(f), runner, recover: true })).toMatchObject({ phase: 'busy', locked: true });
+    expect(runner).not.toHaveBeenCalled();
+    // Without the owner file the lock is one without an owner, which recover takes over five
+    // minutes after the file went.
+    fs.rmSync(ownerFile);
+    const removed = fs.statSync(f.paths.lock).mtimeMs;
+    expect(acquireUpdateLock(f.root, false, removed + UPDATE_TIMEOUT_MS + 1)).toBeNull();
+    expect(acquireUpdateLock(f.root, true, removed + UPDATE_TIMEOUT_MS - 1)).toBeNull();
+    const recovered = acquireUpdateLock(f.root, true, removed + UPDATE_TIMEOUT_MS + 1)!;
+    expect(recovered).toBeTypeOf('function');
+    expect(readJson(ownerFile)).toMatchObject({ pid: process.pid, host: 'pod-0', pidNamespace: 'pid:[4026532111]' });
+    recovered();
+    expect(fs.existsSync(f.paths.lock)).toBe(false);
+  });
+
+  it('still takes over when the abandoned primary cannot be removed after its rename', () => {
+    const f = fixture();
+    fs.mkdirSync(f.paths.lock);
+    atomicJson(path.join(f.paths.lock, 'owner.json'), { pid: 99999999, host: os.hostname() });
+    const rm = fs.rmSync;
+    vi.spyOn(fs, 'rmSync').mockImplementation((target, opts) => {
+      if (path.basename(String(target)).startsWith('abandoned-lock-')) throw Object.assign(new Error('removal denied'), { code: 'EACCES' });
+      rm(target, opts);
+    });
+    const release = acquireUpdateLock(f.root);
+    expect(release).toBeTypeOf('function');
+    expect(fs.readdirSync(path.dirname(f.paths.lock)).filter((name) => name.startsWith('abandoned-lock-'))).toHaveLength(1);
+    release!();
+  });
+
+  it('leaves the lock to a caller that took over the dead owner between its own owner check and its recovery lock', () => {
+    const f = fixture();
+    fs.mkdirSync(f.paths.lock);
+    const ownerFile = path.join(f.paths.lock, 'owner.json');
+    atomicJson(ownerFile, { pid: 99999999, token: 'dead', host: os.hostname() });
+    const recovery = `${f.paths.lock}.recovery`;
+    const readdir = fs.readdirSync;
+    const other: { started: boolean; release?: (() => void) | null } = { started: false };
+    vi.spyOn(fs, 'readdirSync').mockImplementation(((target: fs.PathLike, ...rest: unknown[]) => {
+      if (String(target) === recovery && !other.started) {
+        // Another worker judged the same owner dead and finishes its takeover first.
+        other.started = true;
+        other.release = acquireUpdateLock(f.root);
+      }
+      return (readdir as (...args: unknown[]) => unknown)(target, ...rest);
+    }) as typeof fs.readdirSync);
+    expect(acquireUpdateLock(f.root)).toBeNull();
+    expect(other.release).toBeTypeOf('function');
+    // The re-check under the recovery lock found a live owner: the other caller's lock stays as it wrote it.
+    const current = readJson<{ pid: number; token: string }>(ownerFile)!;
+    expect(current.pid).toBe(process.pid);
+    expect(current.token).not.toBe('dead');
+    expect(fs.readdirSync(path.dirname(f.paths.lock)).filter((name) => /^(?:lock|abandoned-lock-)/.test(name))).toEqual(['lock']);
+    other.release!();
+    expect(fs.existsSync(f.paths.lock)).toBe(false);
+  });
+
+  it('stays busy for ordinary callers while a live process holds the recovery lock of a dead owner', async () => {
+    const f = fixture();
+    fs.mkdirSync(f.paths.lock);
+    const ownerFile = path.join(f.paths.lock, 'owner.json');
+    atomicJson(ownerFile, { pid: 99999999, token: 'dead', host: os.hostname() });
+    const recovery = `${f.paths.lock}.recovery`;
+    atomicJson(path.join(recovery, 'owner-bbbbbbbb.json'), { pid: process.pid, startedAt: Date.now(), host: os.hostname() });
+    const runner = fakeRunner(f);
+    expect(acquireUpdateLock(f.root)).toBeNull();
+    expect(await executeUpdate({ ...options(f), runner, automatic: true })).toMatchObject({ phase: 'busy', locked: true });
+    expect(await executeUpdate({ ...options(f), runner, check: true })).toMatchObject({ phase: 'busy', locked: true });
+    expect(runner).not.toHaveBeenCalled();
+    expect(readJson(ownerFile)).toEqual({ pid: 99999999, token: 'dead', host: os.hostname() });
+    expect(fs.readdirSync(recovery)).toEqual(['owner-bbbbbbbb.json']);
+    // No candidate recovery directory (lock.recovery-*) is left behind either.
+    expect(fs.readdirSync(path.dirname(f.paths.lock)).filter((name) => /^(?:lock|abandoned-lock-)/.test(name)).sort()).toEqual(['lock', 'lock.recovery']);
+  });
+
+  it('surfaces a filesystem error of a dead-owner takeover, and never reaches the recovery lock for a live owner', async () => {
+    const f = fixture();
+    fs.mkdirSync(f.paths.lock);
+    const ownerFile = path.join(f.paths.lock, 'owner.json');
+    const recovery = `${f.paths.lock}.recovery`;
+    const readdir = fs.readdirSync;
+    const probe = vi.spyOn(fs, 'readdirSync').mockImplementation(((target: fs.PathLike, ...rest: unknown[]) => {
+      if (String(target) === recovery) throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
+      return (readdir as (...args: unknown[]) => unknown)(target, ...rest);
+    }) as typeof fs.readdirSync);
+    const recoveryProbes = () => probe.mock.calls.filter(([target]) => String(target) === recovery).length;
+    const runner = fakeRunner(f);
+    atomicJson(ownerFile, { pid: process.pid, token: 'live', host: os.hostname() });
+    expect(acquireUpdateLock(f.root)).toBeNull();
+    expect(await executeUpdate({ ...options(f), runner, automatic: true })).toMatchObject({ phase: 'busy' });
+    expect(recoveryProbes()).toBe(0);
+    atomicJson(ownerFile, { pid: 99999999, token: 'dead', host: os.hostname() });
+    expect(() => acquireUpdateLock(f.root)).toThrow('permission denied');
+    await expect(executeUpdate({ ...options(f), runner, check: true })).rejects.toMatchObject({ code: 'EACCES' });
+    expect(recoveryProbes()).toBe(2);
+    expect(runner).not.toHaveBeenCalled();
+    expect(readJson(ownerFile)).toEqual({ pid: 99999999, token: 'dead', host: os.hostname() });
+  });
+
+  it('allows exactly one of several real concurrent ordinary callers to take over a dead owner', async () => {
+    const f = fixture();
+    fs.mkdirSync(f.paths.lock);
+    atomicJson(path.join(f.paths.lock, 'owner.json'), { pid: 99999999, token: 'dead', host: os.hostname() });
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+    const gate = path.join(f.temporary, 'go'), finish = path.join(f.temporary, 'finish');
+    const scripts = Array.from({ length: 4 }, (_, index) => `
+      import fs from 'node:fs';
+      import { setTimeout } from 'node:timers/promises';
+      import { acquireUpdateLock } from './src/update.ts';
+      fs.writeFileSync(${JSON.stringify(path.join(f.temporary, `ready-${index}`))}, 'ready');
+      while (!fs.existsSync(${JSON.stringify(gate)})) await setTimeout(5);
+      const release = acquireUpdateLock(${JSON.stringify(f.root)});
+      fs.writeFileSync(${JSON.stringify(path.join(f.temporary, `result-${index}`))}, JSON.stringify({ pid: process.pid, acquired: Boolean(release) }));
+      if (release) {
+        while (!fs.existsSync(${JSON.stringify(finish)})) await setTimeout(5);
+        release();
+      }
+    `);
+    const children = scripts.map((script) => shell.runBounded(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], { cwd: repoRoot, timeoutMs: externalTimeout(10000) }));
+    try {
+      await vi.waitFor(() => {
+        for (let index = 0; index < scripts.length; index++) expect(fs.existsSync(path.join(f.temporary, `ready-${index}`))).toBe(true);
+      }, { timeout: externalTimeout(5000) });
+      fs.writeFileSync(gate, 'go');
+      await vi.waitFor(() => {
+        for (let index = 0; index < scripts.length; index++) expect(fs.existsSync(path.join(f.temporary, `result-${index}`))).toBe(true);
+      }, { timeout: externalTimeout(5000) });
+      const results = scripts.map((_, index) => readJson<{ pid: number; acquired: boolean }>(path.join(f.temporary, `result-${index}`))!);
+      const winners = results.filter((result) => result.acquired);
+      expect(winners).toHaveLength(1);
+      expect(readJson(path.join(f.paths.lock, 'owner.json'))).toMatchObject({ pid: winners[0].pid });
+      // The winner still runs: nobody else takes the lock from it.
+      expect(acquireUpdateLock(f.root)).toBeNull();
+      expect(acquireUpdateLock(f.root, true)).toBeNull();
+      expect(readJson(path.join(f.paths.lock, 'owner.json'))).toMatchObject({ pid: winners[0].pid });
+    } finally {
+      fs.writeFileSync(gate, 'go');
+      fs.writeFileSync(finish, 'finish');
+      const results = await Promise.all(children);
+      for (const result of results) expect(result, result.stderr).toMatchObject({ status: 0 });
+    }
+    expect(fs.existsSync(f.paths.lock)).toBe(false);
+    expect(fs.readdirSync(path.dirname(f.paths.lock)).filter((name) => /^(?:lock|abandoned-lock-)/.test(name))).toEqual([]);
+  });
+
   it('recovers the secondary owner left by a process that crashes immediately after acquiring recovery', async () => {
     const f = fixture();
     fs.mkdirSync(f.paths.lock);
@@ -1207,7 +1672,7 @@ describe('update process lock ownership and automatic scheduling', () => {
       acquireUpdateLock(${JSON.stringify(f.root)}, true);
       process.exit(20);
     `;
-    expect(await shell.runBounded(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], { cwd: repoRoot, timeoutMs: 5000 })).toMatchObject({ status: 19 });
+    expect(await shell.runBounded(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], { cwd: repoRoot, timeoutMs: externalTimeout(5000) })).toMatchObject({ status: 19 });
     const recovery = `${f.paths.lock}.recovery`;
     const ownerFiles = fs.readdirSync(recovery);
     expect(ownerFiles).toHaveLength(1);
@@ -1244,15 +1709,15 @@ describe('update process lock ownership and automatic scheduling', () => {
         release();
       }
     `);
-    const children = scripts.map((script) => shell.runBounded(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], { cwd: repoRoot, timeoutMs: 10000 }));
+    const children = scripts.map((script) => shell.runBounded(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], { cwd: repoRoot, timeoutMs: externalTimeout(10000) }));
     try {
       await vi.waitFor(() => {
         for (let index = 0; index < scripts.length; index++) expect(fs.existsSync(path.join(f.temporary, `ready-${index}`))).toBe(true);
-      }, { timeout: 5000 });
+      }, { timeout: externalTimeout(5000) });
       fs.writeFileSync(gate, 'go');
       await vi.waitFor(() => {
         for (let index = 0; index < scripts.length; index++) expect(fs.existsSync(path.join(f.temporary, `result-${index}`))).toBe(true);
-      }, { timeout: 5000 });
+      }, { timeout: externalTimeout(5000) });
       const results = scripts.map((_, index) => readJson<{ pid: number; acquired: boolean }>(path.join(f.temporary, `result-${index}`))!);
       const winners = results.filter((result) => result.acquired);
       expect(winners).toHaveLength(1);

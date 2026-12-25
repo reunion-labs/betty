@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { cliName } from './distribution.js';
 import { exists, removeTree } from './fsutil.js';
 import { rootPaths } from './paths.js';
 
@@ -32,25 +33,140 @@ export function spawnBackgroundReclaim(target: string): number | null {
   return child.pid ?? null;
 }
 
-// Synchronously remove every leftover `*.terminating-*` sentinel under tasks/ and
-// archive/. This is the safety net that reclaims sentinels left by interrupted
-// background reclaims or crashes mid-teardown, and the worker behind `chora
-// gc`. It is idempotent: a second run over an already-clean root reaps nothing.
-export async function reapTerminating(root: string): Promise<{ reaped: string[] }> {
+// The sentinels under tasks/ and archive/, in the order gc removes them: a task root
+// renamed at the commit point of `end --execute`, and the archive staging directory
+// `<task-id>.terminating-*` that a run left before it could rename it into place.
+async function terminatingEntries(root: string): Promise<Array<{ target: string; entry: string; kind: 'task' | 'archive-staging' }>> {
   const { tasks, archive } = rootPaths(root);
-  const reaped: string[] = [];
-  for (const dir of [tasks, archive]) {
+  const found: Array<{ target: string; entry: string; kind: 'task' | 'archive-staging' }> = [];
+  for (const [dir, kind] of [[tasks, 'task'], [archive, 'archive-staging']] as const) {
     if (!(await exists(dir))) {
       continue;
     }
     for (const entry of await fs.readdir(dir)) {
-      if (!isTerminatingName(entry)) {
-        continue;
+      if (isTerminatingName(entry)) {
+        found.push({ target: path.join(dir, entry), entry, kind });
       }
-      const target = path.join(dir, entry);
-      await removeTree(target);
-      reaped.push(target);
     }
   }
-  return { reaped };
+  return found;
+}
+
+// Whether an archive staging directory holds files that an `end --execute` moved out
+// of the task: protected-untracked/<repo>/ for files moved out of the repos,
+// task-files/ for drafts moved from the task root. Either may be their only copy.
+// Presence alone counts (not non-emptiness): the directory only exists because a run
+// stopped before the archive rename. `end` refuses on the same test (stranded-staging).
+// It fails closed: only a missing entry (ENOENT, or ENOTDIR when the staging is not a directory) counts as absent, so a
+// directory that cannot be searched (EACCES) counts as holding protected files and only --delete-protected removes it.
+export async function holdsProtectedFiles(staging: string): Promise<boolean> {
+  return (await mayExist(path.join(staging, 'protected-untracked'))) || mayExist(path.join(staging, 'task-files'));
+}
+
+async function mayExist(entry: string): Promise<boolean> {
+  try {
+    await fs.access(entry);
+    return true;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return code !== 'ENOENT' && code !== 'ENOTDIR';
+  }
+}
+
+/** Why `gc` leaves an archive staging directory: its task is locked by a live process, or it holds protected files. */
+export type GcSkipReason = 'task-locked' | 'holds-protected-files';
+
+export interface GcOptions {
+  /** Also remove the staging directories that hold protected files (never one whose task is locked). */
+  deleteProtected?: boolean;
+}
+
+export interface TerminatingSentinel {
+  path: string;
+  kind: 'task' | 'archive-staging';
+  /** Always false for a task root: teardown moved its protected files into the archive before renaming it. */
+  holdsProtectedFiles: boolean;
+  /** Archive staging only: the id of the task whose `end --execute` staged it. */
+  taskId?: string;
+  /**
+   * Archive staging only: that task's workspace lock is held by a live process. Its `end --execute` may still be
+   * writing this directory, and the files it moved exist nowhere else until it renames the directory into place.
+   */
+  taskLocked?: boolean;
+  /** Why `gc` with the same options leaves it, or null when it removes it. */
+  skipReason: GcSkipReason | null;
+}
+
+export interface GcSkipped {
+  path: string;
+  kind: 'archive-staging';
+  reason: GcSkipReason;
+  taskId: string;
+}
+
+// The one classification of `gc` and `gc --dry-run`, so that the two cannot disagree: each sentinel, whether a
+// staging directory still holds protected files, whether its task is locked by a live process, and so whether gc
+// leaves it. A locked task's staging is always left: its end --execute may move protected files into it after gc has
+// looked. The Hook modules load only here, so the commands that import this module to skip sentinels stay light.
+async function classifyTerminating(root: string, options: GcOptions): Promise<TerminatingSentinel[]> {
+  const entries = await terminatingEntries(root);
+  // The locks are read after the listing: an end --execute holds its task's workspace lock from before it creates its
+  // staging until it has renamed it, so a staging listed while its end runs is marked, however soon that end started.
+  // The protected files are looked for after the locks: an unlocked staging has no end left to move files into it.
+  const [{ listHookLocks }, { processAlive }] = await Promise.all([import('./hooks-lock.js'), import('./hooks-process.js')]);
+  const locked = new Set((await listHookLocks(root)).filter((owner) => owner.runId === null && processAlive(owner.pid)).map((owner) => owner.taskId));
+  const sentinels: TerminatingSentinel[] = [];
+  for (const { target, entry, kind } of entries) {
+    if (kind === 'task') {
+      sentinels.push({ path: target, kind, holdsProtectedFiles: false, skipReason: null });
+      continue;
+    }
+    const taskId = entry.slice(0, entry.indexOf(TERMINATING_INFIX));
+    const holds = await holdsProtectedFiles(target);
+    const taskLocked = locked.has(taskId);
+    const skipReason = taskLocked ? 'task-locked' : holds && options.deleteProtected !== true ? 'holds-protected-files' : null;
+    sentinels.push({ path: target, kind, holdsProtectedFiles: holds, taskId, taskLocked, skipReason });
+  }
+  return sentinels;
+}
+
+// What `gc` would do, read-only (`gc --dry-run`): every sentinel, with why gc given the same `--delete-protected`
+// would leave it.
+export async function previewTerminating(root: string, options: GcOptions = {}): Promise<{ dryRun: true; sentinels: TerminatingSentinel[] }> {
+  return { dryRun: true, sentinels: await classifyTerminating(root, options) };
+}
+
+// What to do about the staging directories gc left: first those that hold protected files, then those of a locked task.
+function skippedHint(skipped: GcSkipped[]): string {
+  const name = cliName();
+  const advice: string[] = [];
+  if (skipped.some((entry) => entry.reason === 'holds-protected-files')) {
+    advice.push(
+      `gc left the staging directories that hold protected files: they may be the only copy of files that an interrupted end --execute moved out of its task. \`${name} gc --dry-run --json\` lists them with holdsProtectedFiles true. For each, copy anything under protected-untracked/<repo>/ that is missing from that task's repos back to its path and anything under task-files/ that is missing from the task root back beside it, or confirm that it is not needed, then run \`${name} gc --delete-protected --json\`.`
+    );
+  }
+  if (skipped.some((entry) => entry.reason === 'task-locked')) {
+    advice.push(
+      `A directory skipped as task-locked belongs to a task whose workspace lock a live process holds, such as an end --execute that is still running: it is left until that process has finished, and \`${name} gc --dry-run --json\` then shows what is left.`
+    );
+  }
+  return advice.join(' ');
+}
+
+// Synchronously remove the leftover `*.terminating-*` sentinels under tasks/ and archive/, except the archive staging
+// directories the classification leaves (`skipped`, with a `hint` when there is any). This is the safety net that
+// reclaims sentinels left by interrupted background reclaims or crashes mid-teardown, and the worker behind `chora
+// gc`. It is idempotent: a second run over an already-clean root reaps nothing.
+export async function reapTerminating(root: string, options: GcOptions = {}): Promise<{ reaped: string[]; skipped: GcSkipped[]; hint?: string }> {
+  const reaped: string[] = [];
+  const skipped: GcSkipped[] = [];
+  for (const sentinel of await classifyTerminating(root, options)) {
+    if (sentinel.skipReason !== null) {
+      skipped.push({ path: sentinel.path, kind: 'archive-staging', reason: sentinel.skipReason, taskId: sentinel.taskId as string });
+      continue;
+    }
+    await removeTree(sentinel.path);
+    reaped.push(sentinel.path);
+  }
+  return skipped.length === 0 ? { reaped, skipped } : { reaped, skipped, hint: skippedHint(skipped) };
 }

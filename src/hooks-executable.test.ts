@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hookExecutableProblem, nativeExecutableProblem } from './hooks-executable.js';
+import { makeTempDir } from './testing/index.js';
 
 type Order = 'LE' | 'BE';
 interface Cpu { arch: string; order: Order; bits: 32 | 64; machine: number; flags: number }
@@ -101,7 +102,7 @@ async function on<T>(property: 'platform' | 'arch', value: string, run: () => Pr
 }
 
 let base: string;
-beforeEach(async () => { base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-hook-executable-')); });
+beforeEach(async () => { base = await makeTempDir('chora-hook-executable-'); });
 afterEach(async () => { vi.restoreAllMocks(); await fs.rm(base, { recursive: true, force: true }); });
 async function file(name: string, contents: string | Buffer, mode = 0o755): Promise<string> {
   const target = path.join(base, name);

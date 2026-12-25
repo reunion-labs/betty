@@ -1,14 +1,14 @@
 import fs from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { makeTempDir } from './testing/index.js';
 
 const requireFromModule = createRequire(import.meta.url);
 const packageJson = requireFromModule('../package.json') as { version: string };
 
 async function makeMockedTaskRoot(options: { manifest: boolean }): Promise<{ root: string; taskRoot: string }> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-mocked-root-'));
+  const root = await makeTempDir('chora-mocked-root-');
   const taskRoot = path.join(root, 'tasks', 'task-mocked-1');
   await fs.mkdir(path.join(taskRoot, 'context'), { recursive: true });
   if (options.manifest) {
@@ -23,6 +23,7 @@ interface RunIndexEntry {
   ok: boolean;
   error: { code: string; message: string } | null;
   dir: string;
+  durationMs?: number;
 }
 
 async function readRunIndex(taskRoot: string): Promise<RunIndexEntry[]> {
@@ -184,7 +185,8 @@ describe('chora CLI mocked private output branches', () => {
         command: 'add-repo',
         ok: false,
         error: { code: 'UNEXPECTED_ERROR', message: 'string failure' },
-        dir: expect.stringMatching(/^chora-add-repo-\d+$/)
+        dir: expect.stringMatching(/^chora-add-repo-\d+$/),
+        durationMs: expect.any(Number)
       }
     ]);
     expect(JSON.parse(await fs.readFile(path.join(runsDir, lines[0].dir, 'command-result.json'), 'utf8'))).toEqual({
@@ -192,6 +194,9 @@ describe('chora CLI mocked private output branches', () => {
       command: 'add-repo',
       error: { code: 'UNEXPECTED_ERROR', message: 'string failure' },
       loggedAt: lines[0].loggedAt,
+      startedAt: expect.any(String),
+      durationMs: lines[0].durationMs,
+      version: expect.any(String),
       logDir: path.join(runsDir, lines[0].dir)
     });
   });

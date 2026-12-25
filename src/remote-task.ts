@@ -2,7 +2,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { displayName, productEnv } from './distribution.js';
 import { validationError } from './errors.js';
-import { remoteKeys, remotePathSchema, remoteTextSchema, type RemoteTargetConfig } from './remote-config.js';
+import { remoteKeys, remotePathSchema, remoteTextSchema, zodIssuePaths, type RemoteTargetConfig } from './remote-config.js';
 import { isTerminatingName } from './reclaim.js';
 import { run, type RunOptions, type RunResult } from './shell.js';
 
@@ -11,7 +11,9 @@ export const REMOTE_OUTPUT_LIMIT = 1024 * 1024;
 
 export function assertRemoteOutputLimit(result: RunResult, label: string): void {
   if (result.outputLimitExceeded || Buffer.byteLength(result.stdout, 'utf8') + Buffer.byteLength(result.stderr, 'utf8') > REMOTE_OUTPUT_LIMIT) {
-    throw validationError(`${label} output exceeds the size limit.`);
+    throw validationError(`${label} output exceeds the size limit.`,
+      `Combined stdout and stderr are capped at ${REMOTE_OUTPUT_LIMIT} bytes. Make the command print less: over SSH, look for a remote login script that prints in non-interactive sessions; for a driver, move logging off stdout and stderr.`,
+      { limitBytes: REMOTE_OUTPUT_LIMIT });
   }
 }
 
@@ -72,6 +74,14 @@ const POSIX_SHELL_SCOPE = 'run in a POSIX shell (bash/zsh on macOS or Linux; Git
 // Ordered, self-contained diagnostics for agents guiding a user whose SSH path
 // fails. They intentionally never include remote stderr: SSH messages are
 // locale-dependent and the design never parses them for business decisions.
+// Every remote argv element is single-quoted, so the remote shell never expands
+// a leading "~" in the configured executable.
+function tildeExecutableNote(target: RemoteTargetConfig): string {
+  return target.executable.startsWith('~')
+    ? ` The configured executable "${target.executable}" starts with "~", which is passed quoted and never expanded: set ${remoteKeys().executable} to an absolute path.`
+    : '';
+}
+
 export function sshGuidanceChecks(target: RemoteTargetConfig, remoteVersionArgv: string[]): string[] {
   const alias = target.ssh_host;
   return [
@@ -79,7 +89,7 @@ export function sshGuidanceChecks(target: RemoteTargetConfig, remoteVersionArgv:
     `Non-interactive login: ${POSIX_SHELL_SCOPE}: "${nonInteractiveSshCommandLine(target, ['true'])}" must exit 0. The options mirror the real locate call exactly, including RemoteCommand=none, so a configured RemoteCommand directive cannot change the result. If it fails, first run "ssh ${alias}" interactively and read the actual cause; install a key (for example ssh-copy-id ${alias}) only after the output confirms an authentication failure.`,
     `Host key trust: StrictHostKeyChecking=yes is used, so connect once interactively with "ssh ${alias}" and accept the fingerprint, or pre-populate known_hosts.`,
     `Network reachability: the connect timeout is ${target.connect_timeout_seconds} seconds; check VPN, network and any ProxyJump when the host is unreachable.`,
-    `Remote executable on the non-interactive PATH: ${POSIX_SHELL_SCOPE}: "${nonInteractiveSshCommandLine(target, remoteVersionArgv)}" (an interactive shell is not evidence, because it may load a different PATH). If it cannot find "${target.executable}", fix the non-login PATH or set ${remoteKeys().executable} to an absolute path in launch.yaml.`
+    `Remote executable on the non-interactive PATH: ${POSIX_SHELL_SCOPE}: "${nonInteractiveSshCommandLine(target, remoteVersionArgv)}" (an interactive shell is not evidence, because it may load a different PATH). If it cannot find "${target.executable}", fix the non-login PATH or set ${remoteKeys().executable} to an absolute path in launch.yaml.${tildeExecutableNote(target)}`
   ];
 }
 
@@ -98,15 +108,21 @@ function parseJson(value: string): unknown {
 export function parseRemoteLocation(stdout: string, selector: string): RemoteLocation {
   const parsed = z.object({ ok: z.literal(true), command: z.literal('locate'), data: remoteLocationSchema }).safeParse(parseJson(stdout));
   if (!parsed.success) {
-    throw validationError('Remote locate returned an incompatible response.', `Use a remote ${displayName()} CLI with locate protocol version 1 on Linux.`);
+    throw validationError('Remote locate returned an incompatible response.', `Use a remote ${displayName()} CLI with locate protocol version 1 on Linux; details.issues names the response fields that failed.`,
+      { issues: zodIssuePaths(parsed.error) });
   }
   const result = parsed.data.data;
-  if (result.selector !== selector ||
-      ![result.taskName, result.task.id, result.task.slug].includes(selector) ||
-      result.taskName !== path.posix.basename(result.taskRoot) ||
-      result.tasksRoot !== path.posix.join(result.agentRoot, 'tasks') ||
-      path.posix.dirname(result.taskRoot) !== result.tasksRoot || isTerminatingName(result.taskName)) {
-    throw validationError('Remote locate identity or containment mismatch.', 'Inspect the remote active task and retry with its exact directory name.');
+  const failedChecks = ([
+    ['selector', result.selector === selector],
+    ['identity', [result.taskName, result.task.id, result.task.slug].includes(selector)],
+    ['taskName', result.taskName === path.posix.basename(result.taskRoot)],
+    ['tasksRoot', result.tasksRoot === path.posix.join(result.agentRoot, 'tasks')],
+    ['containment', path.posix.dirname(result.taskRoot) === result.tasksRoot],
+    ['terminating', !isTerminatingName(result.taskName)]
+  ] as const).filter(([, passed]) => !passed).map(([check]) => check);
+  if (failedChecks.length > 0) {
+    throw validationError('Remote locate identity or containment mismatch.', 'Inspect the remote active task and retry with its exact directory name; details.failedChecks names the checks the answer failed.',
+      { failedChecks });
   }
   return result;
 }
@@ -156,7 +172,7 @@ export function discoverRemoteTask(
         });
     }
     throw validationError('Remote locate is unavailable.',
-      `SSH could not run ${displayName()} on ${target.ssh_host}: the Host alias is missing, non-interactive key login or host-key trust failed, the host was unreachable within ${target.connect_timeout_seconds}s, or the remote executable was not found by the non-interactive shell. Follow error.details.checks in order and re-run; raw SSH stderr is intentionally omitted.`,
+      `SSH could not run ${displayName()} on ${target.ssh_host}: the Host alias is missing, non-interactive key login or host-key trust failed, the host was unreachable within ${target.connect_timeout_seconds}s, or the remote executable was not found by the non-interactive shell. Follow error.details.checks in order and re-run; raw SSH stderr is intentionally omitted.${tildeExecutableNote(target)}`,
       {
         diagnosis: 'ssh-or-remote-executable-unavailable',
         status: result.status, remoteVersion: null,

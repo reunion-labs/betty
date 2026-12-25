@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -16,6 +15,8 @@ import { readRegistry, requireRepo, scanRepos } from './registry.js';
 import { git, run } from './shell.js';
 import { addReposToTask, endTask, startTask } from './task.js';
 import { lockedWorktrees } from './worktree.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDir } from './testing/index.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tsx = createRequire(import.meta.url).resolve('tsx');
@@ -28,12 +29,9 @@ let sources = '';
 let source = '';
 
 beforeEach(async () => {
-  base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-pool-race-'));
+  base = await makeTempDir('chora-pool-race-');
   root = path.join(base, 'root');
   sources = path.join(base, 'sources');
-  await fs.writeFile(path.join(base, 'user.gitconfig'), '');
-  vi.stubEnv('GIT_CONFIG_GLOBAL', path.join(base, 'user.gitconfig'));
-  vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
   vi.stubEnv('CHORA_CONFIG_HOME', path.join(base, 'config'));
   vi.stubEnv('CHORA_POOL_AUTOFILL', '0');
   await initRoot(root);
@@ -123,7 +121,7 @@ describe('two processes never get the same entry', () => {
     const registered = git(['--git-dir', mirrorPath(root, 'alpha'), 'worktree', 'list', '--porcelain']).stdout;
     expect(registered.split('\n').filter((line) => line.startsWith('worktree ') && line.includes('/tasks/'))).toHaveLength(3);
     expect(registered).not.toContain('prunable');
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('across processes: four start together for two entries and two of them win', async () => {
     const sha = await pool(2);
@@ -144,7 +142,7 @@ describe('two processes never get the same entry', () => {
     const runs = [1, 2, 3, 4].map((index) =>
       node(script, [src('pool-claim.ts'), root, mirrorPath(root, 'alpha'), claimOptions(sha, index).repoPath, sha, source, path.join(base, `ready-${index}`), goFile])
     );
-    await vi.waitFor(async () => expect((await fs.readdir(base)).filter((name) => name.startsWith('ready-'))).toHaveLength(4), { timeout: 60_000, interval: 20 });
+    await vi.waitFor(async () => expect((await fs.readdir(base)).filter((name) => name.startsWith('ready-'))).toHaveLength(4), { timeout: externalTimeout(60_000), interval: 20 });
     await fs.writeFile(goFile, '');
     const results = await Promise.all(runs);
 
@@ -161,7 +159,7 @@ describe('two processes never get the same entry', () => {
       await expectHealthyCheckout(claimOptions(sha, index).repoPath, sha);
     }
     expect(await listPool(poolPaths(root, 'alpha'))).toMatchObject({ ready: [], claimed: [], worktrees: [] });
-  }, 120_000);
+  }, externalTimeout(120_000));
 
   it('claims racing a prune of the whole pool: every entry ends up with one owner, a task or the trash', async () => {
     const sha = await pool(2);
@@ -183,7 +181,7 @@ describe('two processes never get the same entry', () => {
     const listed = git(['--git-dir', mirrorPath(root, 'alpha'), 'worktree', 'list', '--porcelain']).stdout;
     expect(listed.split('\n').filter((line) => line.startsWith('worktree ') && line.includes('/pool/'))).toEqual([]);
     expect(listed.split('\n').filter((line) => line.startsWith('worktree ') && line.includes('/tasks/'))).toHaveLength(claimed.length);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('two fills of one repo: one runs, the other reports busy', async () => {
     await setPoolRepo(root, 'alpha', { depth: '1', maxSize: '1g' });
@@ -220,7 +218,7 @@ describe('a process that dies in the middle', () => {
     expect(after.claimed).toEqual([]);
     expect(after.ready.map((candidate) => candidate.id)).toEqual([result.built[0].id]);
     expect(after.worktrees).toEqual([result.built[0].id]);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('while filling: the lock, the unfinished build and its tree are taken over', async () => {
     await setPoolRepo(root, 'alpha', { depth: '1', maxSize: '1g' });
@@ -253,7 +251,7 @@ describe('a process that dies in the middle', () => {
     expect((await readPoolState(paths)).building).toBeNull();
     // The dead process's worktree is unregistered as well as deleted.
     expect(git(['--git-dir', mirrorPath(root, 'alpha'), 'worktree', 'list']).stdout.split('\n').filter((line) => line.includes('/pool/'))).toHaveLength(1);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('a start does not wait for a fill that is running, and the pool is repaired afterwards', async () => {
     await setPoolRepo(root, 'alpha', { depth: '1', maxSize: '1g' });
@@ -268,7 +266,7 @@ describe('a process that dies in the middle', () => {
     const result = (await fillPool(root, ['alpha'], { settleMs: 0 })).repos[0];
     expect(result.built).toHaveLength(1);
     expect(git(['--git-dir', mirrorPath(root, 'alpha'), 'worktree', 'list']).stdout.split('\n').filter((line) => /\/(tasks|pool)\//.test(line))).toHaveLength(2);
-  }, 60_000);
+  }, externalTimeout(60_000));
 });
 
 // A `git` that kills the process which ran it (its parent) when its arguments
@@ -332,7 +330,7 @@ describe('a claim killed while it moves the entry', () => {
     expect(lockedWorktrees(options.mirror)).toEqual([]);
     expect(await fs.readdir(path.join(options.mirror, 'worktrees'))).toEqual([filled.built[0].id]);
     expect((await listPool(paths)).ready.map((entry) => entry.id)).toEqual([filled.built[0].id]);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('after the move: the checkout belongs to the task, and the sweep only unlocks it', async () => {
     const { sha, checkout, mirror } = await startKilledAfterTheMove();
@@ -348,7 +346,7 @@ describe('a claim killed while it moves the entry', () => {
     await expectHealthyCheckout(checkout, sha);
     expect(git(['--git-dir', mirror, 'worktree', 'list', '--porcelain']).stdout).toContain(`worktree ${await fs.realpath(checkout)}`);
     expect((await listPool(paths)).claimed).toEqual([]);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('after the move: starting the task again unlocks the checkout, quarantines it and creates a good one', async () => {
     const { taskRoot, checkout, mirror } = await startKilledAfterTheMove();
@@ -357,12 +355,12 @@ describe('a claim killed while it moves the entry', () => {
     expect(resumed).toMatchObject({ resumed: true, mainOperation: 'succeeded' });
     // The killed claim took the only entry, so this checkout is a normal one.
     expect(resumed.worktreePool).toEqual([expect.objectContaining({ outcome: 'fallback', reason: 'no-ready-entry' })]);
-    expect(git(['branch', '--show-current'], checkout).stdout.trim()).toMatch(/^task\/killed\/alpha\//);
+    expect(git(['branch', '--show-current'], checkout).stdout.trim()).toMatch(/^task\/killed\/[0-9a-f]{8}$/);
     expect(await fs.readdir(path.join(taskRoot, 'quarantine'))).toHaveLength(1);
     expect(lockedWorktrees(mirror)).toEqual([]);
     // Both the quarantined and the new checkout are registered; nothing else is.
     expect(await fs.readdir(path.join(mirror, 'worktrees'))).toHaveLength(2);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('after the move: add-repo, killed the same way, finishes the repo when it is run again', async () => {
     await pool(1);
@@ -384,10 +382,10 @@ describe('a claim killed while it moves the entry', () => {
     const resumed = await addReposToTask(root, taskRoot, ['alpha'], {}, { refreshLocal: false });
     expect(resumed).toMatchObject({ addedRepos: ['alpha'], alreadyPresentRepos: [], mainOperation: 'succeeded' });
     expect(resumed.worktreePool).toEqual([expect.objectContaining({ outcome: 'fallback', reason: 'no-ready-entry' })]);
-    expect(git(['branch', '--show-current'], checkout).stdout.trim()).toMatch(/^task\/grow\/alpha\//);
+    expect(git(['branch', '--show-current'], checkout).stdout.trim()).toMatch(/^task\/grow\/[0-9a-f]{8}$/);
     expect(await fs.readdir(path.join(taskRoot, 'quarantine'))).toHaveLength(1);
     expect(lockedWorktrees(mirror)).toEqual([]);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('after the move: ending the task leaves no locked registration of its checkout in the mirror', async () => {
     const { taskRoot, mirror } = await startKilledAfterTheMove();
@@ -399,5 +397,5 @@ describe('a claim killed while it moves the entry', () => {
     expect(lockedWorktrees(mirror)).toEqual([]);
     // Git removes the directory with its last registration.
     expect(await fs.readdir(path.join(mirror, 'worktrees')).catch(() => [])).toEqual([]);
-  }, 60_000);
+  }, externalTimeout(60_000));
 });

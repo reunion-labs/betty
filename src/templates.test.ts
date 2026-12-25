@@ -1,12 +1,14 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resetDistribution, setDistribution } from './distribution.js';
-import { clearStartFailure, recordStartFailure, renderTaskFiles, taskSurfaceContents } from './templates.js';
+import { clearStartFailure, recordStartFailure, renderTaskFiles, replaceTaskFile, taskSurfaceContents } from './templates.js';
 import type { ContextSeed, Manifest } from './types.js';
+import { makeTempDir } from './testing/index.js';
 
 const CREATED_AT = '2026-05-25T00:00:00.000Z';
+const INFRASTRUCTURE_RULE =
+  '- Do not edit `cache`, `archive`, `quarantine`, or other infrastructure paths unless the task explicitly says so: other tasks share the mirrors under `cache`, and `archive` and `quarantine` hold what the CLI set aside, which can be the only copy of work.';
 const VALIDATION_HEADER = '# Validation\n\n| Date | Check | How | Result | Evidence |\n| --- | --- | --- | --- | --- |\n';
 
 function manifestFor(id: string, workspaceName: string | null = null): Manifest {
@@ -31,7 +33,7 @@ function manifestFor(id: string, workspaceName: string | null = null): Manifest 
 }
 
 async function render(id: string, seed: ContextSeed = {}, workspaceName: string | null = null) {
-  const taskRoot = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'chora-templates-')), `task-${id}`);
+  const taskRoot = path.join(await makeTempDir('chora-templates-'), `task-${id}`);
   const manifest = manifestFor(id, workspaceName);
   await renderTaskFiles(taskRoot, manifest, seed);
   const read = (file: string) => fs.readFile(path.join(taskRoot, file), 'utf8');
@@ -47,7 +49,7 @@ function section(markdown: string, heading: string): string {
 }
 
 describe('rendered AGENTS.md', () => {
-  it('adds startup steps 6 and 7 and a Record Keeping section between Working Rules and Tooling', async () => {
+  it('adds startup steps 5 and 6 and a Record Keeping section between Working Rules and Tooling', async () => {
     const { taskRoot, manifest, read } = await render('agents01');
     const agents = await read('AGENTS.md');
 
@@ -65,9 +67,8 @@ describe('rendered AGENTS.md', () => {
         '2. Treat `context/current-task.md` as the current state of the task and keep it current as described in Record Keeping.',
         '3. If a missing fact can be discovered from the repos, explore first.',
         '4. Ask the user only for product intent, acceptance criteria, destructive actions, or other high-impact missing decisions.',
-        '5. Keep business commands inside the repository paths listed in Active Repositories.',
-        '6. Before changing a repository, read its own `AGENTS.md` or contributor guide and follow its workflow.',
-        '7. Read files that an integration keeps under `context/<integration>/`, such as a dispatch handoff; `context/current-task.md` remains the source of current facts.'
+        '5. Before changing a repository, read its own `AGENTS.md` or contributor guide and follow its workflow.',
+        '6. Read files that an integration keeps under `context/<integration>/`, such as a dispatch handoff; `context/current-task.md` remains the source of current facts.'
       ].join('\n')
     );
     expect(section(agents, '## Record Keeping')).toBe(
@@ -84,8 +85,65 @@ describe('rendered AGENTS.md', () => {
       ].join('\n')
     );
     expect(section(agents, '## Working Rules')).not.toContain('validation.md');
+    expect(section(agents, '## Tooling')).toContain(
+      '- Use `chora doctor task-agents01 --json` to verify workspace health. It exits 1 whenever `ok` is false, uncommitted changes included, with the result in `error.details`; `operational: true` there means the workspace is usable, and the error\'s hint says whether a repair applies.\n'
+    );
     expect(agents).not.toContain('whiteboard');
     expect(agents).toBe(taskSurfaceContents(taskRoot, manifest)['AGENTS.md']);
+  });
+
+  it('says each Working Rule once, with the reason for each prohibition', async () => {
+    const { read } = await render('rules01');
+    expect(section(await read('AGENTS.md'), '## Working Rules')).toBe(
+      [
+        '- Treat `context/manifest.yaml` as the source of truth for repo paths, sources, base refs, and branches.',
+        "- Edit business code and run repo commands, with an explicit cwd, only in each repository's `Path` under Active Repositories. `Path` is relative to Task Root; `Source` and `Local Path` name the registered source the checkout was created from, which lies outside this task: do not edit, build, or commit there.",
+        '- Do not run install, build, test, lint, commit, or push from the task root: it is not a repository, so those commands reach no repository or an enclosing one.',
+        '- Each task-local repo has Git `origin` pointed at the remote (`git_url`) when available, so commands from its `Path` target the configured source.',
+        '- Worktree materialized repos use the task mirror as their Git common-dir: do not prune or rebuild that mirror while the task is active, because the checkout cannot work without it.',
+        INFRASTRUCTURE_RULE
+      ].join('\n')
+    );
+  });
+
+  it('explains the materialization only where a source-backed repo needs it, and the origin only where a task-local repo has one', () => {
+    const source = { checkout: { type: 'full' }, materialization: { type: 'dangerously-cursor-source', cursor_only: true, source_path: '/tmp/repo-a' } };
+    const fullCheckout = '- Full checkout repos are materialized by `runtime.materialization.type`: worktree is the default, and dangerously-cursor-source uses the registered source path.';
+    const sourceOnly = manifestFor('rules02');
+    sourceOnly.repos['repo-a'].runtime = source;
+    const sourceRules = section(taskSurfaceContents('/tmp/task-rules02', sourceOnly)['AGENTS.md'], '## Working Rules');
+    expect(sourceRules).toBe(
+      [
+        '- Treat `context/manifest.yaml` as the source of truth for repo paths, sources, base refs, and branches.',
+        "- Edit business code and run repo commands, with an explicit cwd, only in each repository's `Path` under Active Repositories.",
+        '- Do not run install, build, test, lint, commit, or push from the task root: it is not a repository, so those commands reach no repository or an enclosing one.',
+        fullCheckout,
+        INFRASTRUCTURE_RULE
+      ].join('\n')
+    );
+
+    const mixed = manifestFor('rules03');
+    mixed.repos['repo-b'] = { ...structuredClone(mixed.repos['repo-a']), path: 'repos/repo-b', runtime: source };
+    const mixedRules = section(taskSurfaceContents('/tmp/task-rules03', mixed)['AGENTS.md'], '## Working Rules');
+    expect(mixedRules).toContain(
+      "\n- Edit business code and run repo commands, with an explicit cwd, only in each repository's `Path` under Active Repositories. A task-local repo's `Path` is relative to Task Root; its `Source` and `Local Path` name the registered source it was created from, which lies outside this task: do not edit, build, or commit there.\n"
+    );
+    expect(mixedRules).toContain('\n- Task-local full checkout repos have Git `origin` pointed at the remote (`git_url`).\n');
+    expect(mixedRules).toContain('Worktree materialized repos use the task mirror');
+    expect(mixedRules).toContain(`\n${fullCheckout}\n`);
+  });
+
+  it('adds the Read Only rule only to a task that has a read-only repository', () => {
+    const readOnlyRule = '- A repository marked `Read Only: true` was registered read-only: read it, but do not edit, commit, or push in it.';
+    const manifest = manifestFor('rules04');
+    expect(taskSurfaceContents('/tmp/task-rules04', manifest)['AGENTS.md']).not.toContain('Read Only: true');
+    expect(taskSurfaceContents('/tmp/task-rules04', manifest)['AGENTS.md']).not.toContain(readOnlyRule);
+    manifest.repos['repo-a'].read_only = true;
+    const agents = taskSurfaceContents('/tmp/task-rules04', manifest)['AGENTS.md'];
+    expect(agents).toContain('  - Read Only: true\n');
+    expect(section(agents, '## Working Rules')).toContain(
+      `the checkout cannot work without it.\n${readOnlyRule}\n${INFRASTRUCTURE_RULE}`
+    );
   });
 
   it('does not depend on the context seed', async () => {
@@ -235,7 +293,7 @@ describe('rendered repository-free surfaces', () => {
   }
 
   async function renderNoRepos(id: string, seed: ContextSeed = {}) {
-    const taskRoot = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'chora-templates-')), `task-${id}`);
+    const taskRoot = path.join(await makeTempDir('chora-templates-'), `task-${id}`);
     const manifest = noRepoManifest(id);
     await renderTaskFiles(taskRoot, manifest, seed);
     const read = (file: string) => fs.readFile(path.join(taskRoot, file), 'utf8');
@@ -275,6 +333,7 @@ describe('rendered repository-free surfaces', () => {
     expect(workingRules).toContain('Do not run install, build, test, lint, commit, or push commands against imagined repositories');
     expect(workingRules).toContain('- If code changes become necessary, add the first repository with `chora add-repo task-noagents01 --repo <name>` (or a business selection)');
     expect(workingRules).not.toContain('source of truth for repo paths');
+    expect(workingRules.split('\n').at(-1)).toBe(INFRASTRUCTURE_RULE);
     expect(agents).toBe(taskSurfaceContents(taskRoot, manifest)['AGENTS.md']);
   });
 
@@ -313,7 +372,7 @@ describe('rendered repository-free surfaces', () => {
         [['A', 'B', 'C'], 'A, B, C, and other non-code work', 'A, B and C', 'A/B/C']
       ] as const) {
         wording({ nonCodeArtifacts: [...artifacts] });
-        const taskRoot = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'chora-templates-')), 'task-worded01');
+        const taskRoot = path.join(await makeTempDir('chora-templates-'), 'task-worded01');
         await renderTaskFiles(taskRoot, noRepoManifest('worded01'), {});
         const files = {
           'AGENTS.md': await fs.readFile(path.join(taskRoot, 'AGENTS.md'), 'utf8'),
@@ -378,7 +437,7 @@ describe('rendered child task surfaces', () => {
   }
 
   it('adds a Parent Task section after Task Identity and a Base Commit line to every repository', async () => {
-    const taskRoot = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'chora-templates-')), 'task-slug-child01-child01');
+    const taskRoot = path.join(await makeTempDir('chora-templates-'), 'task-slug-child01-child01');
     const manifest = childManifest('child01');
     await renderTaskFiles(taskRoot, manifest, {});
     const agents = await fs.readFile(path.join(taskRoot, 'AGENTS.md'), 'utf8');
@@ -497,7 +556,7 @@ describe('start failure note', () => {
   });
 
   it('never throws and reports false when current-task.md is missing, has no Current State section, or cannot be written', async () => {
-    const missingRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-templates-missing-'));
+    const missingRoot = await makeTempDir('chora-templates-missing-');
     await expect(recordStartFailure(missingRoot, { code: 'UNEXPECTED_ERROR', message: 'x' })).resolves.toBe(false);
     await expect(clearStartFailure(missingRoot)).resolves.toBe(false);
     await expect(fs.readdir(missingRoot)).resolves.toEqual([]);
@@ -527,5 +586,145 @@ describe('start failure note', () => {
     } finally {
       await fs.chmod(rendered.currentTaskPath, 0o644);
     }
+  });
+});
+
+describe('replaceTaskFile', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const leftovers = async (taskRoot: string) =>
+    [...(await fs.readdir(taskRoot)), ...(await fs.readdir(path.join(taskRoot, 'context')))].filter((name) => name.includes('.tmp-'));
+
+  it('keeps the old file when the write fails, and leaves no temporary file behind', async () => {
+    const { taskRoot, currentTaskPath } = await render('replace-write');
+    const before = await fs.readFile(currentTaskPath, 'utf8');
+    vi.spyOn(fs, 'writeFile').mockImplementationOnce(async (file) => {
+      await fs.appendFile(file as string, 'partial');
+      throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+    });
+    await expect(replaceTaskFile(taskRoot, currentTaskPath, 'new content')).rejects.toMatchObject({ code: 'ENOSPC' });
+    expect(await fs.readFile(currentTaskPath, 'utf8')).toBe(before);
+    expect(await leftovers(taskRoot)).toEqual([]);
+  });
+
+  it('keeps the old file when the rename fails', async () => {
+    const { taskRoot, read } = await render('replace-rename');
+    const before = await read('AGENTS.md');
+    vi.spyOn(fs, 'rename').mockRejectedValueOnce(new Error('rename failed'));
+    await expect(replaceTaskFile(taskRoot, path.join(taskRoot, 'AGENTS.md'), 'new content')).rejects.toThrow('rename failed');
+    expect(await read('AGENTS.md')).toBe(before);
+    expect(await leftovers(taskRoot)).toEqual([]);
+  });
+
+  it('keeps the mode of the file it replaces and creates a missing one', async () => {
+    const { taskRoot, currentTaskPath } = await render('replace-mode');
+    await fs.chmod(currentTaskPath, 0o600);
+    await replaceTaskFile(taskRoot, currentTaskPath, 'changed');
+    expect(await fs.readFile(currentTaskPath, 'utf8')).toBe('changed');
+    expect((await fs.stat(currentTaskPath)).mode & 0o777).toBe(0o600);
+    const created = path.join(taskRoot, 'NEW.md');
+    await replaceTaskFile(taskRoot, created, 'fresh');
+    expect(await fs.readFile(created, 'utf8')).toBe('fresh');
+    expect(await leftovers(taskRoot)).toEqual([]);
+  });
+
+  it.skipIf(process.getuid?.() === 0)('refuses a read-only file and leaves it and the directory clean', async () => {
+    const { taskRoot, currentTaskPath } = await render('replace-readonly');
+    const before = await fs.readFile(currentTaskPath, 'utf8');
+    await fs.chmod(currentTaskPath, 0o444);
+    await expect(replaceTaskFile(taskRoot, currentTaskPath, 'new content')).rejects.toMatchObject({ code: 'EACCES' });
+    expect(await fs.readFile(currentTaskPath, 'utf8')).toBe(before);
+    expect(await leftovers(taskRoot)).toEqual([]);
+  });
+
+  it('writes through a dangling symlink as before, which creates the file it names', async () => {
+    const { taskRoot } = await render('replace-dangling');
+    const link = path.join(taskRoot, 'DANGLING.md');
+    const named = path.join(taskRoot, 'nowhere.md');
+    await fs.symlink(named, link);
+    await replaceTaskFile(taskRoot, link, 'content');
+    expect((await fs.lstat(link)).isSymbolicLink()).toBe(true);
+    expect(await fs.readFile(named, 'utf8')).toBe('content');
+    expect(await leftovers(taskRoot)).toEqual([]);
+  });
+
+  it('writes a file with another hard link in place, so both names see the change', async () => {
+    const { taskRoot, currentTaskPath } = await render('replace-hardlink');
+    const other = path.join(await makeTempDir('chora-templates-hard-'), 'notes.md');
+    await fs.link(currentTaskPath, other);
+    await replaceTaskFile(taskRoot, currentTaskPath, 'both names');
+    expect(await fs.readFile(other, 'utf8')).toBe('both names');
+    expect((await fs.stat(currentTaskPath)).nlink).toBe(2);
+    expect(await leftovers(taskRoot)).toEqual([]);
+  });
+
+  it('stages the copy under context/ when the task root is reached through a symlinked directory', async () => {
+    const { taskRoot, read } = await render('replace-linked-root');
+    const linkedRoot = path.join(await makeTempDir('chora-templates-linked-'), 'task');
+    await fs.symlink(taskRoot, linkedRoot);
+    const realRename = fs.rename.bind(fs);
+    const staged: string[] = [];
+    vi.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+      staged.push(String(from));
+      return realRename(from, to);
+    });
+    await replaceTaskFile(linkedRoot, path.join(linkedRoot, 'AGENTS.md'), 'through the linked root');
+    // A crash between the write and the rename leaves the copy where it was staged: never at the task root.
+    expect(staged.map((file) => path.dirname(file))).toEqual([path.join(linkedRoot, 'context')]);
+    expect((await fs.lstat(path.join(taskRoot, 'AGENTS.md'))).isFile()).toBe(true);
+    expect(await read('AGENTS.md')).toBe('through the linked root');
+    expect(await leftovers(taskRoot)).toEqual([]);
+  });
+
+  it('writes in place when the rename crosses file systems', async () => {
+    const { taskRoot, read } = await render('replace-exdev');
+    vi.spyOn(fs, 'rename').mockRejectedValueOnce(Object.assign(new Error('cross-device link not permitted'), { code: 'EXDEV' }));
+    await replaceTaskFile(taskRoot, path.join(taskRoot, 'AGENTS.md'), 'across file systems');
+    expect(await read('AGENTS.md')).toBe('across file systems');
+    expect(await leftovers(taskRoot)).toEqual([]);
+  });
+
+  it.skipIf(process.getuid?.() === 0)('writes in place through a symlink whose target directory cannot be written', async () => {
+    const { taskRoot, currentTaskPath } = await render('replace-locked-dir');
+    const directory = await makeTempDir('chora-templates-locked-');
+    const elsewhere = path.join(directory, 'notes.md');
+    await fs.writeFile(elsewhere, 'linked');
+    await fs.rm(currentTaskPath);
+    await fs.symlink(elsewhere, currentTaskPath);
+    await fs.chmod(directory, 0o555);
+    try {
+      await replaceTaskFile(taskRoot, currentTaskPath, 'in place');
+    } finally {
+      await fs.chmod(directory, 0o755);
+    }
+    expect(await fs.readFile(elsewhere, 'utf8')).toBe('in place');
+    expect((await fs.lstat(currentTaskPath)).isSymbolicLink()).toBe(true);
+    expect(await fs.readdir(directory)).toEqual(['notes.md']);
+    expect(await leftovers(taskRoot)).toEqual([]);
+  });
+
+  it('replaces the target of a symlink and keeps the link', async () => {
+    const { taskRoot, currentTaskPath } = await render('replace-link');
+    const elsewhere = path.join(await makeTempDir('chora-templates-link-'), 'notes.md');
+    await fs.writeFile(elsewhere, 'linked');
+    await fs.rm(currentTaskPath);
+    await fs.symlink(elsewhere, currentTaskPath);
+    await replaceTaskFile(taskRoot, currentTaskPath, 'through the link');
+    expect((await fs.lstat(currentTaskPath)).isSymbolicLink()).toBe(true);
+    expect(await fs.readFile(elsewhere, 'utf8')).toBe('through the link');
+    expect(await leftovers(taskRoot)).toEqual([]);
+  });
+
+  it('keeps current-task.md whole when syncing the constraint, recording or clearing a start failure fails', async () => {
+    const { taskRoot, currentTaskPath, manifest } = await render('replace-callers');
+    const before = await fs.readFile(currentTaskPath, 'utf8');
+    vi.spyOn(fs, 'rename').mockRejectedValue(new Error('rename failed'));
+    await expect(recordStartFailure(taskRoot, { code: 'UNEXPECTED_ERROR', message: 'x' })).resolves.toBe(false);
+    await expect(clearStartFailure(taskRoot)).resolves.toBe(false);
+    await expect(renderTaskFiles(taskRoot, { ...manifest, repos: {} }, {})).rejects.toThrow('rename failed');
+    expect(await fs.readFile(currentTaskPath, 'utf8')).toBe(before);
+    expect(await leftovers(taskRoot)).toEqual([]);
   });
 });

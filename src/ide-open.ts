@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import net from 'node:net';
 import path from 'node:path';
 import { validationError } from './errors.js';
 import { resolveActiveTask } from './locate.js';
@@ -20,7 +21,15 @@ export const SUPPORTED_IDES = ['cursor'] as const;
 export type IdeId = (typeof SUPPORTED_IDES)[number];
 
 const IPC_HOOK_ENV = 'VSCODE_IPC_HOOK_CLI';
+const TERM_PROGRAM_ENV = 'TERM_PROGRAM';
 const TERM_PROGRAM_VERSION_ENV = 'TERM_PROGRAM_VERSION';
+// Cursor and VS Code integrated terminals set TERM_PROGRAM=vscode. A terminal
+// multiplexer (tmux 3.2+) overwrites both variables with its own name and
+// version in every pane, so its version can never pin a Cursor install.
+const IDE_TERM_PROGRAM = 'vscode';
+// The connect probe sends no bytes; a live socket accepts at once, a stale one
+// is refused at once, so the bound only guards a connect that never settles.
+const IPC_CONNECT_PROBE_TIMEOUT_MS = 2_000;
 const OUTPUT_TAIL_LIMIT = 2000;
 const VERSION_PROBE_TIMEOUT_MS = 15_000;
 const OPEN_TIMEOUT_MS = 30_000;
@@ -62,6 +71,7 @@ type ChannelReason =
   | 'no-ipc-hook'
   | 'ipc-hook-not-a-socket'
   | 'ipc-hook-wrong-owner'
+  | 'ipc-hook-unreachable'
   | 'no-running-server'
   | 'multiple-running-servers'
   | 'session-version-not-running'
@@ -352,6 +362,25 @@ async function assembleRemoteCli(
   };
 }
 
+// Connect to the inherited IPC socket and close it again without writing a
+// byte, so the IDE sees no request. Resolves false only when the connect was
+// observed to fail (no listener: the window that owned the hook is gone); a
+// connect that neither succeeds nor fails within the bound is not counted as a
+// failure and the channel checks continue as before.
+export function probeIpcSocket(socketPath: string, timeoutMs = IPC_CONNECT_PROBE_TIMEOUT_MS): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    const socket = net.createConnection(socketPath);
+    const finish = (reachable: boolean) => {
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(reachable);
+    };
+    const timer = setTimeout(() => finish(true), timeoutMs);
+    socket.once('connect', () => finish(true));
+    socket.once('error', () => finish(false));
+  });
+}
+
 async function probeChannel(
   ide: IdeId,
   env: NodeJS.ProcessEnv,
@@ -392,7 +421,15 @@ async function probeChannel(
   if (servers.length === 0) {
     return withoutCli('unavailable', 'no-running-server', null);
   }
-  const pinnedVersion = base.termProgramVersion;
+  // Only with a server running can anything listen on the hook; without one a
+  // dead socket is expected and no-running-server is the cause to report.
+  if (!(await probeIpcSocket(hook))) {
+    return withoutCli('unavailable', 'ipc-hook-unreachable', null);
+  }
+  // channel.termProgramVersion keeps the raw value; it pins only when it came
+  // from the IDE's own terminal, never from a multiplexer pane.
+  const termProgram = (env[TERM_PROGRAM_ENV] ?? '').trim();
+  const pinnedVersion = termProgram === '' || termProgram === IDE_TERM_PROGRAM ? base.termProgramVersion : null;
   let matched: IdeServerInstance;
   if (pinnedVersion) {
     const pin = servers.filter((server) => server.version === pinnedVersion);
@@ -433,8 +470,9 @@ function channelError(
     'ipc-hook-not-a-socket': `The inherited IPC hook is stale. Close the ${productName} Remote-SSH window for this host and reconnect, then rerun from its integrated terminal.`,
     'ipc-hook-wrong-owner': 'The inherited IPC hook belongs to another user. Run the command from your own Cursor Remote-SSH integrated terminal.',
     'no-running-server': `No running ${productName} server owned by this user was found. Connect to this host in ${productName} (Remote-SSH) and rerun from its integrated terminal.`,
-    'multiple-running-servers': `Several ${productName} server installs are running. Rerun from the integrated terminal of the target ${productName} window (its TERM_PROGRAM_VERSION pins the exact install), or close windows belonging to stale installs. Details list every same-user candidate; none is guessed.`,
-    'session-version-not-running': `The terminal's ${productName} version does not match any running same-user server. Reconnect the ${productName} Remote-SSH window so its server matches the client, then rerun from that window's integrated terminal.`,
+    'ipc-hook-unreachable': `Nothing accepts connections on the inherited IPC hook, so the ${productName} window that owned it is gone. A terminal multiplexer session (tmux, screen) keeps the hook of the window that started it; run the command directly in the integrated terminal of the ${productName} Remote-SSH window now connected to this host, not inside the multiplexer, or reconnect that window and retry.`,
+    'multiple-running-servers': `Several ${productName} server installs are running. Rerun directly in the integrated terminal of the target ${productName} window (its TERM_PROGRAM_VERSION pins the exact install; inside a terminal multiplexer pane such as tmux that variable is the multiplexer's, so it pins nothing), or close windows belonging to stale installs. Details list every same-user candidate; none is guessed.`,
+    'session-version-not-running': `The terminal's ${productName} version does not match any running same-user server. A terminal multiplexer session (tmux, screen) keeps the version of the window that started it; run directly in the integrated terminal of the ${productName} window now connected, or reconnect the ${productName} Remote-SSH window so its server matches the client, then rerun from that window's integrated terminal.`,
     'remote-cli-missing': `The matched ${productName} server install has no bin/remote-cli/cursor. The install is incomplete; reconnect the Remote-SSH window to reinstall the server.`,
     'remote-cli-not-executable': `The matched ${productName} remote-cli is not executable. Repair the server install by reconnecting the Remote-SSH window.`,
     'node-missing': `The matched ${productName} server install is missing its bundled node runtime. Reconnect the Remote-SSH window to repair the install.`,

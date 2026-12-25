@@ -1,10 +1,10 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hookInterpreter, planHooks, readHookConfig, reposWithHooksOff } from './hooks-config.js';
 import { writeRegistry } from './registry.js';
 import type { Manifest } from './types.js';
+import { makeTempDir } from './testing/index.js';
 
 let base: string;
 let root: string;
@@ -17,7 +17,7 @@ async function config(hooks: unknown[] = [hook], extra: Record<string, unknown> 
   await fs.writeFile(path.join(repoRoot, '.chora/hooks.json'), JSON.stringify({ schema_version: 1, hooks, ...extra }));
 }
 beforeEach(async () => {
-  base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-hook-config-'));
+  base = await makeTempDir('chora-hook-config-');
   root = path.join(base, 'root'); taskRoot = path.join(base, 'task'); repoRoot = path.join(taskRoot, 'repos', 'one'); configHome = path.join(base, 'config');
   await fs.mkdir(path.join(repoRoot, '.chora'), { recursive: true });
   await fs.mkdir(path.join(repoRoot, 'scripts')); await fs.mkdir(configHome);
@@ -75,12 +75,13 @@ describe('strict two-scope Hook configuration', () => {
     await config([{ ...hook, interpreter: undefined, resources: ['scripts/data.txt', 'scripts/run.sh'] }]);
     const first = (await readHookConfig(repoRoot, 'repo'))!;
     expect(first.files).toHaveLength(3);
-    expect(await hookInterpreter(first.hooks[0])).toBe(await fs.realpath('/bin/sh'));
-    expect(await hookInterpreter({ ...first.hooks[0], type: 'script', script: 'scripts/run.sh', args: [], interpreter: undefined })).toBeNull();
+    expect(await hookInterpreter(first.hooks[0], first.configPath)).toBe(await fs.realpath('/bin/sh'));
+    expect(await hookInterpreter({ ...first.hooks[0], type: 'script', script: 'scripts/run.sh', args: [], interpreter: undefined }, first.configPath)).toBeNull();
     await fs.chmod(path.join(repoRoot, 'scripts/data.txt'), 0o600);
     expect((await readHookConfig(repoRoot, 'repo'))!.digest).not.toBe(first.digest);
     await config([{ ...hook, resources: ['scripts'] }]);
-    await expect(readHookConfig(repoRoot, 'repo')).rejects.toThrow('regular files');
+    await expect(readHookConfig(repoRoot, 'repo')).rejects.toMatchObject({ code: 'CONFIG_ERROR', message: expect.stringContaining('regular files'),
+      details: { path: path.join(repoRoot, 'scripts'), configPath: path.join(repoRoot, '.chora/hooks.json'), hookId: 'one' } });
     await config([{ ...hook, resources: ['missing.txt'] }]);
     await expect(readHookConfig(repoRoot, 'repo')).rejects.toMatchObject({ code: 'ENOENT' });
   });
@@ -88,17 +89,20 @@ describe('strict two-scope Hook configuration', () => {
   it('rejects symlinked configs, base directories, resource ancestors, and resource files', async () => {
     await config();
     const linkedRepo = path.join(base, 'linked'); await fs.symlink(repoRoot, linkedRepo);
-    await expect(readHookConfig(linkedRepo, 'repo')).rejects.toThrow('real directory');
+    await expect(readHookConfig(linkedRepo, 'repo')).rejects.toMatchObject({ code: 'CONFIG_ERROR', message: expect.stringContaining('real directory'),
+      details: { base: linkedRepo, configPath: path.join(linkedRepo, '.chora/hooks.json') } });
     const cfg = path.join(repoRoot, '.chora/hooks.json'); await fs.rename(cfg, path.join(base, 'config.json')); await fs.symlink(path.join(base, 'config.json'), cfg);
-    await expect(readHookConfig(repoRoot, 'repo')).rejects.toThrow('symlinks');
+    // The configuration file itself names no Hook; a script or resource names the Hook that declares it.
+    const symlinked = (file: string, hookId?: string) => ({ code: 'CONFIG_ERROR', message: expect.stringContaining('symlinks'), details: { path: file, configPath: cfg, ...(hookId ? { hookId } : {}) } });
+    await expect(readHookConfig(repoRoot, 'repo')).rejects.toMatchObject(symlinked(cfg));
     await fs.unlink(cfg); await config();
     await fs.rename(path.join(repoRoot, 'scripts'), path.join(base, 'scripts'));
     await fs.symlink(path.join(base, 'scripts'), path.join(repoRoot, 'scripts'));
-    await expect(readHookConfig(repoRoot, 'repo')).rejects.toThrow('symlinks');
+    await expect(readHookConfig(repoRoot, 'repo')).rejects.toMatchObject(symlinked(path.join(repoRoot, 'scripts'), 'one'));
     await fs.unlink(path.join(repoRoot, 'scripts')); await fs.rename(path.join(base, 'scripts'), path.join(repoRoot, 'scripts'));
     await fs.rename(path.join(repoRoot, 'scripts/run.sh'), path.join(base, 'script.sh'));
     await fs.symlink(path.join(base, 'script.sh'), path.join(repoRoot, 'scripts/run.sh'));
-    await expect(readHookConfig(repoRoot, 'repo')).rejects.toThrow('symlinks');
+    await expect(readHookConfig(repoRoot, 'repo')).rejects.toMatchObject(symlinked(path.join(repoRoot, 'scripts/run.sh'), 'one'));
   });
 
   it('does not treat read errors as missing configuration and refuses missing interpreters only for executable plans', async () => {
@@ -110,7 +114,8 @@ describe('strict two-scope Hook configuration', () => {
     expect(await planHooks(root, taskRoot, manifest, 'workspace.create.after')).toEqual([]);
     await writeRegistry(root, { repos: {} });
     await config([{ ...hook, interpreter: './tool' }]);
-    await expect(planHooks(root, taskRoot, manifest, 'workspace.create.after')).rejects.toThrow('PATH name or absolute');
+    await expect(planHooks(root, taskRoot, manifest, 'workspace.create.after')).rejects.toMatchObject({ code: 'CONFIG_ERROR', message: expect.stringContaining('PATH name or absolute'),
+      details: { configPath: path.join(repoRoot, '.chora/hooks.json'), hookId: 'one', interpreter: './tool' } });
     const stat = vi.spyOn(fs, 'lstat').mockRejectedValueOnce(Object.assign(new Error('permission denied'), { code: 'EACCES' }));
     await expect(readHookConfig(repoRoot, 'repo')).rejects.toThrow('permission denied'); stat.mockRestore();
   });

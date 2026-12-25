@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Chora gc result data",
+  "description": "`gc` removes the `*.terminating-*` sentinels under `tasks/` and `archive/` and lists what it removed, except the archive staging directories whose task is locked by a live process and, without `--delete-protected`, those that still hold protected files: it lists those in `skipped`. `gc --dry-run` removes nothing and lists every sentinel, saying for each archive staging directory whether it still holds protected files, whether its task is locked by a live process, and why `gc` with the same `--delete-protected` would leave it.",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reaped",
+        "skipped"
+      ],
+      "properties": {
+        "reaped": {
+          "description": "Absolute paths of the sentinels removed: those under `tasks/` first, then those under `archive/`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "skipped": {
+          "description": "The archive staging directories `gc` left, in the order of the listing (empty when it left none).",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "kind",
+              "reason",
+              "taskId"
+            ],
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "kind": {
+                "const": "archive-staging"
+              },
+              "reason": {
+                "enum": [
+                  "task-locked",
+                  "holds-protected-files"
+                ],
+                "description": "`task-locked`: the task's workspace lock is held by a live process (its `end --execute` may still be moving files into the directory); never removed, also with `--delete-protected`. `holds-protected-files`: the directory holds `protected-untracked/` or `task-files/`, which may be the only copy of files moved out of the task; removed only with `--delete-protected`. When both hold, `task-locked`."
+              },
+              "taskId": {
+                "type": "string",
+                "description": "The id of the task whose `end --execute` staged it: the name before `.terminating-`."
+              }
+            }
+          }
+        },
+        "hint": {
+          "type": "string",
+          "description": "Present only when `skipped` is not empty: what to do about the directories left, with the complete `gc --dry-run --json` and, for those that hold protected files, `gc --delete-protected --json` commands."
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "dryRun",
+        "sentinels"
+      ],
+      "properties": {
+        "dryRun": {
+          "const": true
+        },
+        "sentinels": {
+          "description": "Every sentinel `gc` would consider, in the order it would remove them; `skipReason` says which ones it would leave.",
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "path",
+                  "kind",
+                  "holdsProtectedFiles",
+                  "skipReason"
+                ],
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "const": "task",
+                    "description": "A task root that `end --execute` renamed at its commit point; its protected files were archived before the rename."
+                  },
+                  "holdsProtectedFiles": {
+                    "const": false
+                  },
+                  "skipReason": {
+                    "const": null,
+                    "description": "A task root is always removed."
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "path",
+                  "kind",
+                  "holdsProtectedFiles",
+                  "taskId",
+                  "taskLocked",
+                  "skipReason"
+                ],
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "const": "archive-staging",
+                    "description": "`archive/<task-id>.terminating-*`: the staging directory of an `end --execute` that has not renamed it into `archive/<task-id>/`."
+                  },
+                  "holdsProtectedFiles": {
+                    "type": "boolean",
+                    "description": "The directory holds `protected-untracked/` or `task-files/`, which may be the only copy of files moved out of the task, or it cannot be looked into (for example without search permission). The same test as `end`'s `stranded-staging` blocker and refusal."
+                  },
+                  "taskId": {
+                    "type": "string",
+                    "description": "The id of the task whose `end --execute` staged it: the name before `.terminating-`."
+                  },
+                  "taskLocked": {
+                    "type": "boolean",
+                    "description": "That task's workspace lock is held by a live process, so its `end --execute` may still be running and writing this directory."
+                  },
+                  "skipReason": {
+                    "enum": [
+                      "task-locked",
+                      "holds-protected-files",
+                      null
+                    ],
+                    "description": "Why `gc` with the same `--delete-protected` would leave this directory (as `skipped[].reason` of that run), or null when it would remove it."
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

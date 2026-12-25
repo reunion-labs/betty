@@ -1,12 +1,12 @@
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { CliError } from './errors.js';
 import * as shell from './shell.js';
+import { makeTempDir } from './testing/index.js';
 import {
   buildInstallCommand,
   buildUpdateCommand,
@@ -34,7 +34,7 @@ async function writePackageJson(dir: string, value: Record<string, unknown>): Pr
 
 describe('skill helpers', () => {
   it('resolves source from argument or bundled skill directory', async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-skill-pkg-'));
+    const dir = await makeTempDir('agent-skill-pkg-');
     await fs.mkdir(path.join(dir, 'skills', skillName()), { recursive: true });
     await fs.writeFile(path.join(dir, 'skills', skillName(), 'SKILL.md'), '# skill\n');
     const packageJsonPath = await writePackageJson(dir, {
@@ -49,7 +49,7 @@ describe('skill helpers', () => {
   });
 
   it.each(bundledSkillNames())('resolves an explicit local %s source even when the default bundle is missing', async (skill) => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-explicit-skill-'));
+    const dir = await makeTempDir('agent-explicit-skill-');
     const source = path.join(dir, 'local-skill');
     await fs.mkdir(source);
     await fs.writeFile(path.join(source, 'SKILL.md'), `---\nname: ${skill}\n---\n`);
@@ -77,7 +77,7 @@ describe('skill helpers', () => {
   });
 
   it('throws when the bundled source is missing and no source argument is provided', async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-skill-pkg-'));
+    const dir = await makeTempDir('agent-skill-pkg-');
     const packageJsonPath = await writePackageJson(dir, { name: '@reunion-labs/chora' });
 
     expect(() => resolveSource(undefined, packageJsonPath)).toThrow(CliError);
@@ -257,7 +257,7 @@ describe('skill helpers', () => {
   });
 
   it('resolves named skill updates from the global skills lock', async () => {
-    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-skill-home-'));
+    const home = await makeTempDir('agent-skill-home-');
     vi.stubEnv('HOME', home);
     try {
       const lockDir = path.join(home, '.agents');
@@ -304,7 +304,7 @@ describe('skill helpers', () => {
   });
 
   it('resolves global lock source fallback forms for named updates', async () => {
-    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-skill-home-'));
+    const home = await makeTempDir('agent-skill-home-');
     vi.stubEnv('HOME', home);
     try {
       const lockDir = path.join(home, '.agents');
@@ -438,7 +438,7 @@ describe('skill helpers', () => {
   });
 
   it('rejects named updates when the skill is not in the skills lock', async () => {
-    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-skill-home-'));
+    const home = await makeTempDir('agent-skill-home-');
     vi.stubEnv('HOME', home);
     try {
       await updateSkill({
@@ -461,7 +461,7 @@ describe('skill helpers', () => {
   });
 
   it('rejects named updates when the global skills lock has no skills object', async () => {
-    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-skill-home-'));
+    const home = await makeTempDir('agent-skill-home-');
     vi.stubEnv('HOME', home);
     try {
       const lockDir = path.join(home, '.agents');
@@ -482,7 +482,7 @@ describe('skill helpers', () => {
   });
 
   it('rejects named updates when the global skills lock has an invalid skills object', async () => {
-    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-skill-home-'));
+    const home = await makeTempDir('agent-skill-home-');
     vi.stubEnv('HOME', home);
     try {
       const lockDir = path.join(home, '.agents');
@@ -503,7 +503,7 @@ describe('skill helpers', () => {
   });
 
   it('resolves named project updates from the project skills lock', async () => {
-    const project = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-skill-project-'));
+    const project = await makeTempDir('agent-skill-project-');
     const originalCwd = process.cwd();
     try {
       process.chdir(project);
@@ -538,7 +538,7 @@ describe('skill helpers', () => {
   });
 
   it('includes project scope in the missing project lock update hint', async () => {
-    const project = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-skill-project-'));
+    const project = await makeTempDir('agent-skill-project-');
     const originalCwd = process.cwd();
     try {
       process.chdir(project);
@@ -558,7 +558,7 @@ describe('skill helpers', () => {
   });
 
   it('rejects project lock entries without an updateable source', async () => {
-    const project = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-skill-project-'));
+    const project = await makeTempDir('agent-skill-project-');
     const realProject = await fs.realpath(project);
     const originalCwd = process.cwd();
     try {
@@ -597,7 +597,7 @@ describe('skill helpers', () => {
   });
 
   it('rejects project node_modules lock entries without an updateable source', async () => {
-    const project = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-skill-project-'));
+    const project = await makeTempDir('agent-skill-project-');
     const originalCwd = process.cwd();
     try {
       process.chdir(project);
@@ -630,7 +630,7 @@ describe('skill helpers', () => {
   });
 
   it('rejects project lock entries that omit source', async () => {
-    const project = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-skill-project-'));
+    const project = await makeTempDir('agent-skill-project-');
     const originalCwd = process.cwd();
     try {
       process.chdir(project);
@@ -662,7 +662,7 @@ describe('skill helpers', () => {
   });
 
   it('rejects global lock entries without an updateable source', async () => {
-    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-skill-home-'));
+    const home = await makeTempDir('agent-skill-home-');
     vi.stubEnv('HOME', home);
     try {
       const lockDir = path.join(home, '.agents');
@@ -693,7 +693,7 @@ describe('skill helpers', () => {
   });
 
   it('tailors the update failure hint to a named skill', async () => {
-    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-skill-home-'));
+    const home = await makeTempDir('agent-skill-home-');
     vi.stubEnv('HOME', home);
     let captured: CliError | undefined;
     try {
@@ -779,7 +779,7 @@ describe('skill helpers', () => {
 
 describe('sync-skill-version script', () => {
   async function makeFixture(initialPkgVersion: string, initialSkillFrontmatter: string) {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-skill-sync-'));
+    const dir = await makeTempDir('agent-skill-sync-');
     const packageJsonPath = path.join(dir, 'package.json');
     const skillFile = path.join(dir, 'SKILL.md');
     await fs.writeFile(packageJsonPath, `${JSON.stringify({ version: initialPkgVersion }, null, 2)}\n`);
@@ -796,7 +796,7 @@ describe('sync-skill-version script', () => {
   }
 
   it.each(['--check', '--dry-run', 'apply'])('applies %s consistently to the default bundled skill file', async (mode) => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-skill-sync-'));
+    const root = await makeTempDir('agent-skill-sync-');
     await fs.mkdir(path.join(root, 'scripts'));
     await fs.copyFile(syncSkillVersionScript, path.join(root, 'scripts', 'sync-skill-version.mjs'));
     await fs.symlink(path.join(repoRoot, 'node_modules'), path.join(root, 'node_modules'), 'dir');
@@ -885,7 +885,7 @@ describe('sync-skill-version script', () => {
   });
 
   it('rejects missing frontmatter', async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-skill-sync-'));
+    const dir = await makeTempDir('agent-skill-sync-');
     const packageJsonPath = path.join(dir, 'package.json');
     const skillFile = path.join(dir, 'SKILL.md');
     await fs.writeFile(packageJsonPath, `${JSON.stringify({ version: '1.0.0' }, null, 2)}\n`);
@@ -916,7 +916,7 @@ describe('sync-skill-version script', () => {
   });
 
   it('rejects an invalid package.json version', async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-skill-sync-'));
+    const dir = await makeTempDir('agent-skill-sync-');
     const packageJsonPath = path.join(dir, 'package.json');
     const skillFile = path.join(dir, 'SKILL.md');
     await fs.writeFile(packageJsonPath, `${JSON.stringify({ version: '' }, null, 2)}\n`);
@@ -948,7 +948,7 @@ describe('check-changelog script', () => {
   }
 
   async function makeFixture(version: string, changelog: string) {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-changelog-check-'));
+    const dir = await makeTempDir('agent-changelog-check-');
     const packageJsonPath = path.join(dir, 'package.json');
     const changelogPath = path.join(dir, 'CHANGELOG.md');
     await fs.writeFile(packageJsonPath, `${JSON.stringify({ version }, null, 2)}\n`);
@@ -987,7 +987,7 @@ describe('validate-skill metadata.version check', () => {
   }
 
   async function setupSkillDir(frontmatter: string) {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-skill-validate-'));
+    const dir = await makeTempDir('agent-skill-validate-');
     const skillDir = path.join(dir, 'chora');
     await fs.mkdir(path.join(skillDir, 'agents'), { recursive: true });
     await fs.writeFile(

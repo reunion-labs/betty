@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchBaseRef } from './base-ref.js';
 import { ensureMirror, fetchRegisteredCache, mirrorPath } from './cache.js';
+import { externalTimeout } from './testing/external-timeout.js';
 
 const MIRROR_REMOTE = 'chora-source';
 import { CliError } from './errors.js';
@@ -18,6 +18,7 @@ import { addRepo, readRegistry, requireRepo } from './registry.js';
 import * as shell from './shell.js';
 import { addReposToTask, doctorTask, startTask } from './task.js';
 import type { ResolvedRepoSource } from './types.js';
+import { makeTempDir } from './testing/index.js';
 
 // Calls made by the helpers below must not go through the spy of the one test
 // that replaces shell.git for the code under test.
@@ -36,7 +37,7 @@ let root = '';
 let counter = 0;
 
 beforeEach(async () => {
-  base = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-base-ref-'));
+  base = await makeTempDir('chora-base-ref-');
   root = path.join(base, 'root');
   // No user or system Git config. `protocol.version = 0` is what makes the
   // origins below really refuse: the `uploadpack.*` policy is enforced by
@@ -499,10 +500,27 @@ describe('fetchBaseRef with a branch name', () => {
     const hosting = await createHosting('repo-a', 'refuse', 'trunk');
     const mirror = await mirrorOf(hosting);
 
-    const error = failure(traceGit(() => fetchBaseRef(mirror, hosting.origin, 'main', DEST_REF)));
+    const traced = traceGit(() => fetchBaseRef(mirror, hosting.origin, 'main', DEST_REF));
+    const error = failure(traced);
 
     expect(error.message).toContain(`fetch ${hosting.origin} +main:${DEST_REF} failed`);
     expect(error.hint).toMatch(/couldn't find remote ref main/);
+    // The first fetch is the one reported, with a short sentence ahead of what Git printed; the fallback to master
+    // adds what it printed, and no third fetch runs only to throw.
+    expect(error.hint).toMatch(/^The remote has no ref named main: check the branch name \(start and add-repo take --base-ref <branch>\)\. fatal: couldn't find remote ref main/);
+    expect((error.details as { stderr: string }).stderr).toMatch(/^fatal: couldn't find remote ref main/);
+    expect(error.details).toMatchObject({ alternate: { baseRef: 'master', status: expect.any(Number), stderr: expect.stringMatching(/couldn't find remote ref master/) } });
+    expect(traced.fetches).toHaveLength(2);
+  });
+
+  it('runs one fetch for a branch that has no fallback, and the error has no alternate', async () => {
+    const hosting = await createHosting('repo-a');
+    const mirror = await mirrorOf(hosting);
+
+    const traced = traceGit(() => fetchBaseRef(mirror, hosting.origin, 'no-such-branch', DEST_REF));
+
+    expect(traced.fetches).toHaveLength(1);
+    expect(failure(traced).details).not.toHaveProperty('alternate');
   });
 
   it.each([
@@ -577,7 +595,7 @@ describe('start, add-repo and pool fill at a frozen commit', () => {
     const resumed = await startTask(root, 'frozen-start', ['repo-a'], { baseRefs: { 'repo-a': frozen } }, options);
     expect(resumed).toMatchObject({ taskRoot, resumed: true, doctor: { ok: true } });
     expect(git(['rev-parse', 'HEAD'], worktree).stdout.trim()).toBe(frozen);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('starts a task at a commit pushed after the mirror was last refreshed', async () => {
     const hosting = await createHosting('repo-a');
@@ -597,7 +615,7 @@ describe('start, add-repo and pool fill at a frozen commit', () => {
     expect(repo).toMatchObject({ base_ref: frozen, base_ref_resolved_sha: frozen });
     expect(refTarget(mirror, `refs/remotes/${MIRROR_REMOTE}/develop`)).toBe(tip);
     expect(started).toMatchObject({ doctor: { ok: true } });
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('adds a repository at a commit pushed after that repository\'s mirror was last refreshed', async () => {
     const first = await createHosting('repo-a');
@@ -623,7 +641,7 @@ describe('start, add-repo and pool fill at a frozen commit', () => {
     expect(git(['rev-parse', 'HEAD'], path.join(taskRoot, repo.path)).stdout.trim()).toBe(frozen);
     expect(refTarget(mirror, `refs/remotes/${MIRROR_REMOTE}/develop`)).toBe(tip);
     expect((await doctorTask(taskRoot)).ok).toBe(true);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('reports GIT_CACHE_ERROR with the original Git failure and a hint when no branch has the commit', async () => {
     const hosting = await createHosting('repo-a');
@@ -653,7 +671,7 @@ describe('start, add-repo and pool fill at a frozen commit', () => {
     expect(envelope.error.hint).toContain('Commit is not in the mirror after refreshing branches.');
     expect(envelope.error.hint).toMatch(UNADVERTISED);
     expect(refNames(mirrorPath(root, 'repo-a'), 'refs/chora')).toEqual([]);
-  }, 60_000);
+  }, externalTimeout(60_000));
 
   it('lets a pool follow a commit pushed after the mirror was last refreshed', async () => {
     const hosting = await createHosting('repo-a');
@@ -672,5 +690,5 @@ describe('start, add-repo and pool fill at a frozen commit', () => {
     expect(filled.followed).toMatchObject({ baseRef: pinned, sha: pinned });
     expect(filled.built).toHaveLength(1);
     expect(refTarget(mirror, `refs/remotes/${MIRROR_REMOTE}/develop`)).toBe(tip);
-  }, 60_000);
+  }, externalTimeout(60_000));
 });

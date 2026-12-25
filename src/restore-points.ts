@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { z } from 'zod';
+import { cliName } from './distribution.js';
 import { configError } from './errors.js';
 import { ensureDir, removeTree, writeJson } from './fsutil.js';
 import { manifestRepoSchema } from './manifest.js';
@@ -16,6 +17,8 @@ export const RESTORE_POINT_FILE = 'restore-point.json';
 export const RESTORE_POINT_STAGING_PREFIX = '.staging-';
 
 const RESTORE_POINT_ID = /^\d{8}T\d{9}Z-[0-9a-f]{8}$/;
+// An id has a four-digit year, so its time must be before 10000-01-01T00:00:00.000Z.
+const LAST_ID_TIME_LIMIT = Date.UTC(10000, 0, 1);
 
 export function isRestorePointId(value: string): boolean {
   return RESTORE_POINT_ID.test(value);
@@ -93,9 +96,21 @@ export function restorePointRelativePath(repo: string, id: string): string {
   return `context/restore-points/${repo}/${id}`;
 }
 
-// Ids sort in time order: UTC timestamp to the millisecond, then a random suffix.
-export function newRestorePointId(now: Date = new Date()): string {
-  return `${now.toISOString().replace(/[-:.]/g, '')}-${crypto.randomBytes(4).toString('hex')}`;
+// Ids sort in time order: UTC timestamp to the millisecond, then a random suffix. `after` is the repository's current
+// latest id: when the clock is not past it (it stepped back), the new id takes the millisecond after it, so the new
+// point still sorts last.
+export function newRestorePointId(now: Date = new Date(), after?: string): string {
+  let time = now.getTime();
+  if (after !== undefined && isRestorePointId(after)) {
+    const [, year, month, day, clock, millis] = /^(\d{4})(\d{2})(\d{2})T(\d{6})(\d{3})Z/.exec(after)!;
+    const afterTime = Date.parse(`${year}-${month}-${day}T${clock.slice(0, 2)}:${clock.slice(2, 4)}:${clock.slice(4)}.${millis}Z`);
+    // A latest id in the right shape whose date does not exist (a hand-renamed directory) gives no bound, and neither
+    // does one whose next millisecond is in year 10000, which has no id (its ISO form is `+010000-...`).
+    if (Number.isFinite(afterTime) && afterTime + 1 < LAST_ID_TIME_LIMIT) {
+      time = Math.max(time, afterTime + 1);
+    }
+  }
+  return `${new Date(time).toISOString().replace(/[-:.]/g, '')}-${crypto.randomBytes(4).toString('hex')}`;
 }
 
 function parsePoint(value: unknown, file: string): RestorePoint {
@@ -121,7 +136,7 @@ async function repoEntries(taskRoot: string, repo: string): Promise<string[]> {
 }
 
 async function pointIds(taskRoot: string, repo: string): Promise<string[]> {
-  return (await repoEntries(taskRoot, repo)).filter((name) => !name.startsWith(RESTORE_POINT_STAGING_PREFIX)).sort();
+  return (await repoEntries(taskRoot, repo)).filter(isRestorePointId).sort();
 }
 
 export async function readRestorePoint(taskRoot: string, repo: string, id: string): Promise<RestorePoint> {
@@ -222,7 +237,7 @@ export async function restorePointHints(taskRoot: string, repos: string[]): Prom
         restorePointId: point.id,
         removedAt: point.removedAt,
         path: restorePointRelativePath(repo, point.id),
-        hint: `add-repo created a new checkout of ${repo}; it did not restore the removed one. To get the removed one back, run remove-repo --repo ${repo} for the new checkout, then restore-repo --repo ${repo} --restore-point ${point.id}; or skip add-repo and run restore-repo --repo ${repo} directly.`
+        hint: `add-repo created a new checkout of ${repo}; it did not restore the removed one. To get the removed one back, run \`${cliName()} remove-repo ${path.basename(taskRoot)} --repo ${repo}\` for the new checkout, then \`${cliName()} restore-repo ${path.basename(taskRoot)} --repo ${repo} --restore-point ${point.id}\`; or skip add-repo and run \`${cliName()} restore-repo ${path.basename(taskRoot)} --repo ${repo}\` directly.`
       });
     }
   }

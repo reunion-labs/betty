@@ -1,17 +1,17 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import YAML from 'yaml';
 import { describe, expect, it } from 'vitest';
 import { readLaunchConfig } from './user-config.js';
 import { isBoundedDriverOptions, isSafeText } from './remote-config.js';
+import { makeTempDir } from './testing/index.js';
 
 const target = { ssh_host: 'dev-main', task_root: "/home/用户/Task Spaces/it's fine" };
 const argvApp = { kind: 'argv-v1', executable: 'remote-client', platforms: ['linux'], open_args: ['--host', '{{sshHost}}', '{{remoteTaskRoot}}'] };
 const driverApp = { kind: 'exec-json-v1', executable: 'remote-driver', platforms: ['darwin', 'linux', 'win32'] };
 
 async function parse(config: unknown) {
-  const configDir = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-remote-config-'));
+  const configDir = await makeTempDir('chora-remote-config-');
   const configPath = path.join(configDir, 'launch.yaml');
   const raw = YAML.stringify(config);
   await fs.writeFile(configPath, raw);

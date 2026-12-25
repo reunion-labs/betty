@@ -1,8 +1,7 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { resetTestDistribution, useFakeCheckoutProvider } from './testing/index.js';
+import { resetTestDistribution, useFakeCheckoutProvider, makeTempDir } from './testing/index.js';
 import { repoWorkingPath } from './manifest.js';
 import { materializationType, repoUsesMirror, sourceMaterializationPath } from './materialization.js';
 import { git } from './shell.js';
@@ -78,7 +77,7 @@ describe('materialization and worktree boundaries', () => {
   });
 
   it('adds an existing mirror branch without resetting it', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-worktree-existing-branch-'));
+    const root = await makeTempDir('chora-worktree-existing-branch-');
     const source = path.join(root, 'source');
     const mirror = path.join(root, 'mirror.git');
     const repoPath = path.join(root, 'task-repo');

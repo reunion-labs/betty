@@ -3,7 +3,8 @@ import path from 'node:path';
 import { fetchBaseRef } from './base-ref.js';
 import { mirrorPath } from './cache.js';
 import { readCheckoutWorkers } from './config.js';
-import { errorSummary, gitError, validationError } from './errors.js';
+import { cliName } from './distribution.js';
+import { blockingError, errorSummary, gitError, validationError } from './errors.js';
 import { ensureDir, exists } from './fsutil.js';
 import { expectedOrigin } from './materialization.js';
 import { rootPaths } from './paths.js';
@@ -25,6 +26,7 @@ import {
   readPoolState,
   releaseClaim,
   writePoolState,
+  type PoolLock,
   type PoolPaths,
   type PoolState
 } from './pool-store.js';
@@ -44,7 +46,14 @@ export interface PoolFillOptions {
   // Pause between the checkout and the index refresh, so that the files are no
   // longer racily clean when their stat data is recorded.
   settleMs?: number;
+  // How long each fetch of the followed base may take (POOL_FETCH_TIMEOUT_MS).
+  fetchTimeoutMs?: number;
 }
+
+// The fill fetches incrementally, right after the fetch of the start that
+// dispatched it: a fetch that takes longer has stalled, and would otherwise keep
+// the fill lock, and with it every refill, waiting for hours.
+export const POOL_FETCH_TIMEOUT_MS = 10 * 60 * 1000;
 
 export interface PoolRepoFill {
   repo: string;
@@ -71,6 +80,10 @@ interface FillContext {
   origin: string;
   workers: number;
   settleMs: number;
+  // Renews the fill lock; throws when another fill has taken it over.
+  renew: () => Promise<void>;
+  // Throws, without renewing, when another fill has taken the lock over.
+  checkHeld: () => Promise<void>;
   state: PoolState;
   followed: NonNullable<PoolState['followed']>;
   result: PoolRepoFill;
@@ -91,16 +104,36 @@ async function fillRepo(root: string, repo: string, options: PoolFillOptions): P
   }
   const entry = requireRepo(await readRegistry(root), repo);
   const mirror = mirrorPath(root, repo);
+  const paths = poolPaths(root, repo);
   if (!(await exists(mirror))) {
+    // Only a diagnostic: a record that cannot be written leaves the result as it is.
+    await recordSkippedFill(paths, `The mirror of ${repo} does not exist: run \`${cliName()} cache fetch ${repo} --json\`.`).catch(() => undefined);
     return emptyRepoFill(repo, 'skipped', 'mirror-missing');
   }
-  const paths = poolPaths(root, repo);
   const lock = await acquirePoolLock(paths);
   if (!lock) {
     return emptyRepoFill(repo, 'busy', 'fill-running');
   }
   try {
-    return await fillLocked(root, repo, configured, entry, paths, options);
+    return await fillLocked(root, repo, configured, entry, paths, options, lock);
+  } finally {
+    await lock.release();
+  }
+}
+
+// A fill of a configured, registered repo that could not start leaves its reason
+// in `fill.last` of `pool status`, where a background worker's outcome is read.
+// Only under the lock, so that it never overwrites the state of a fill that runs.
+async function recordSkippedFill(paths: PoolPaths, error: string): Promise<void> {
+  const lock = await acquirePoolLock(paths);
+  if (!lock) {
+    return;
+  }
+  try {
+    const state = await readPoolState(paths);
+    state.building = null;
+    state.lastFill = { at: new Date().toISOString(), status: 'failed', built: 0, advanced: 0, discarded: 0, degraded: null, error };
+    await writePoolState(paths, state);
   } finally {
     await lock.release();
   }
@@ -112,14 +145,20 @@ async function fillLocked(
   configured: PoolRepoConfig,
   entry: RepoRegistryEntry,
   paths: PoolPaths,
-  options: PoolFillOptions
+  options: PoolFillOptions,
+  lock: PoolLock
 ): Promise<PoolRepoFill> {
   const mirror = mirrorPath(root, repo);
   const result = emptyRepoFill(repo, 'ok');
   const state = await readPoolState(paths);
-  // Whoever held the lock before has ended, so a build it left unfinished is dead.
-  state.building = null;
   try {
+    // Whoever held the lock before has ended, so a build it left unfinished is
+    // dead. Saved at once: the cleanup below removes its tree, and `pool status`
+    // must not go on reporting it as interrupted meanwhile.
+    if (state.building !== null) {
+      state.building = null;
+      await writePoolState(paths, state);
+    }
     // A rename moves a tree only within one filesystem: entries built elsewhere could never become task checkouts.
     if ((await fs.stat(paths.dir)).dev !== (await fs.stat(rootPaths(root).tasks)).dev) {
       throw validationError(
@@ -134,8 +173,16 @@ async function fillLocked(
     await applyPoolCleanup(paths, mirror, cleanup, 'sync');
     result.cleaned = cleanup.map(({ kind, id }) => ({ kind, id }));
     const storage = rootPaths(root).storage;
-    const base = fetchBaseRef(mirror, origin, settings.baseRef, `${storage.refNamespace}pool/${repo}`, storage.mirrorRemote);
+    const base = fetchBaseRef(mirror, origin, settings.baseRef, `${storage.refNamespace}pool/${repo}`, storage.mirrorRemote, {
+      timeoutMs: options.fetchTimeoutMs ?? POOL_FETCH_TIMEOUT_MS
+    });
     state.followed = { baseRef: base.baseRef, sha: base.sha, resolvedAt: new Date().toISOString() };
+    const lost = () =>
+      blockingError(
+        `Another fill took over the fill lock of ${repo}.`,
+        'This fill had not renewed it for 6 hours; it stopped and left the pool and its state to the other fill.',
+        { repo }
+      );
     const context: FillContext = {
       repo,
       settings,
@@ -144,6 +191,16 @@ async function fillLocked(
       origin,
       workers: await readCheckoutWorkers(root),
       settleMs: options.settleMs ?? 1100,
+      renew: async () => {
+        if (!(await lock.renew())) {
+          throw lost();
+        }
+      },
+      checkHeld: async () => {
+        if (!(await lock.held())) {
+          throw lost();
+        }
+      },
       state,
       followed: state.followed,
       result
@@ -153,6 +210,12 @@ async function fillLocked(
   } catch (error) {
     result.status = 'failed';
     result.error = errorSummary(error);
+  }
+  result.followed = state.followed;
+  // A fill that lost its lock (see above, or in a step that failed afterwards)
+  // records nothing: the state belongs to the fill that took the lock over.
+  if (!(await lock.held())) {
+    return result;
   }
   state.building = null;
   state.lastFill = {
@@ -164,7 +227,6 @@ async function fillLocked(
     degraded: result.degraded,
     error: result.error
   };
-  result.followed = state.followed;
   await writePoolState(paths, state);
   return result;
 }
@@ -207,13 +269,17 @@ async function maintainEntries(context: FillContext): Promise<void> {
           bytes: stats.bytes
         });
         result.advanced.push({ id: entry.id, from: entry.meta.commit, to: followed.sha, changedPaths: changed });
-        continue;
       } catch {
         reason = 'advance-failed';
       }
     }
-    await discardClaim(paths, mirror, claim, 'sync');
-    result.discarded.push({ id: entry.id, reason });
+    if (reason !== null) {
+      await discardClaim(paths, mirror, claim, 'sync');
+      result.discarded.push({ id: entry.id, reason });
+    }
+    // Outside the advance: the entry is back in the pool by now, and a renewal
+    // that fails must not discard it.
+    await context.renew();
   }
 }
 
@@ -254,12 +320,18 @@ async function buildEntry(context: FillContext, stats: TreeStats): Promise<void>
   const id = newEntryId();
   const worktree = path.join(paths.worktrees, id);
   const started = Date.now();
+  // The build is recorded in the state, which belongs to the lock's owner: a fill
+  // that lost the lock (since its last renewal, or before its first, for example
+  // while it cleaned up) must not replace the build of the fill that took over.
+  await context.checkHeld();
   state.building = { id, pid: process.pid, startedAt: new Date(started).toISOString() };
   await writePoolState(paths, state);
   try {
     await ensureDir(paths.worktrees);
     addPoolWorktree({ mirror, repoName: repo, worktreePath: worktree, sha: followed.sha, origin: context.origin, checkoutWorkers: context.workers });
     await settle(context, worktree, followed.sha);
+    // Before the entry is published: a fill whose lock was taken over publishes nothing.
+    await context.renew();
     await publishEntry(paths, {
       schemaVersion: 1,
       id,

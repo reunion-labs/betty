@@ -1,5 +1,4 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
@@ -8,6 +7,8 @@ import { describe, expect, it } from 'vitest';
 import { runCli } from './index.js';
 import { writeManifest } from './manifest.js';
 import { quotePosix } from './remote-task.js';
+import { externalTimeout } from './testing/external-timeout.js';
+import { makeTempDir } from './testing/index.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -41,7 +42,7 @@ async function writeExecutable(filename: string, script: string) {
 }
 
 async function fixture() {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-remote-cli-'));
+  const root = await makeTempDir('chora-remote-cli-');
   const remoteRoot = path.join(root, "remote 任务's agent");
   const taskRoot = path.join(remoteRoot, 'tasks', "task-任务's demo-deadbeef");
   await writeManifest(taskRoot, {
@@ -122,15 +123,21 @@ describe('remote open CLI with isolated SSH and App executables', () => {
   });
 
   it.each([
-    ['--target', 'dev'], ['--app', 'client'],
-    ['--target', 'dev', '--app', 'client', '--agent', 'codex'],
-    ['--target', 'dev', '--app', 'client', '--terminal', 'kitty'],
-    ['--target', 'dev', '--app', 'client', '--mode', 'tab'],
-    ['--target', '', '--app', 'client'], ['--target', 'dev', '--app', '']
-  ].map((flags) => ({ flags })))('rejects incomplete or conflicting explicit selectors %# before configuration or SSH', async ({ flags }) => {
+    { flags: ['--target', 'dev'], missing: ['--app'], conflicting: [] },
+    { flags: ['--app', 'client'], missing: ['--target'], conflicting: [] },
+    { flags: ['--target', 'dev', '--app', 'client', '--agent', 'codex'], missing: [], conflicting: ['--agent'] },
+    { flags: ['--target', 'dev', '--app', 'client', '--terminal', 'kitty'], missing: [], conflicting: ['--terminal'] },
+    { flags: ['--target', 'dev', '--app', 'client', '--mode', 'tab'], missing: [], conflicting: ['--mode'] },
+    { flags: ['--target', '', '--app', 'client'], missing: ['--target'], conflicting: [] },
+    { flags: ['--target', 'dev', '--app', ''], missing: ['--app'], conflicting: [] },
+    { flags: ['--app', 'client', '--agent', 'codex', '--mode', 'tab'], missing: ['--target'], conflicting: ['--agent', '--mode'] }
+  ])('rejects incomplete or conflicting explicit selectors %# before configuration or SSH', async ({ flags, missing, conflicting }) => {
     const result = await cli(['open', 'demo', ...flags]);
     expect(result.exitCode).toBe(1);
-    expect(JSON.parse(result.stderr)).toMatchObject({ ok: false, command: 'open', error: { code: 'VALIDATION_ERROR', message: 'Remote open requires both --target and --app and rejects --agent, --terminal and --mode.' } });
+    expect(JSON.parse(result.stderr)).toMatchObject({ ok: false, command: 'open', error: {
+      code: 'VALIDATION_ERROR', message: 'Remote open requires both --target and --app and rejects --agent, --terminal and --mode.',
+      hint: expect.stringContaining('Pass both --target <id> and --app <id>'), details: { missing, conflicting }
+    } });
   });
 
   it('runs real locate over fake SSH and launches argv without shell interpolation or remote workspace writes', async () => {
@@ -165,7 +172,7 @@ describe('remote open CLI with isolated SSH and App executables', () => {
         await assertSchema('open-result.schema.json', invalidIdentity, false);
       }
     }
-    await expect.poll(async () => JSON.parse(await fs.readFile(f.appTrace, 'utf8')), { timeout: 5000 }).toEqual(['--host', 'dev-main', '--root', await fs.realpath(f.taskRoot)]);
+    await expect.poll(async () => JSON.parse(await fs.readFile(f.appTrace, 'utf8')), { timeout: externalTimeout(5000) }).toEqual(['--host', 'dev-main', '--root', await fs.realpath(f.taskRoot)]);
     const trace = (await fs.readFile(f.sshTrace, 'utf8')).trim().split('\n').map((line) => JSON.parse(line) as string[]);
     expect(trace).toHaveLength(2);
     expect(trace.every((args) => args.at(-1)?.includes("'locate' '--' 'demo'"))).toBe(true);

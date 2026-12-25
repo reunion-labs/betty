@@ -1,6 +1,5 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import { describe, expect, it } from 'vitest';
 import {
   BUILTIN_TERMINALS,
@@ -21,6 +20,7 @@ import {
   type TerminalCatalog
 } from './terminals.js';
 import type { UserConfigEnv } from './user-config.js';
+import { makeTempDir } from './testing/index.js';
 
 function probe(overrides: Partial<ExecutableProbe> & { present?: string[]; apps?: string[] } = {}): ExecutableProbe {
   const present = new Set((overrides.present ?? []).map((p) => p));
@@ -74,7 +74,7 @@ describe('terminal executable resolution', () => {
   });
 
   it('uses the default filesystem probe to detect launchable files and app bundles', async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'chora-probe-'));
+    const dir = await makeTempDir('chora-probe-');
     const execFile = path.join(dir, 'runnable');
     const plainFile = path.join(dir, 'plain');
     const appDir = path.join(dir, 'Some.app');
@@ -117,6 +117,16 @@ describe('builtin terminal catalog', () => {
     };
     expect(availableTerminalNames(catalog)).toContain('zterm');
     expect(availableTerminalNames(catalog)).toContain('gnome-terminal');
+  });
+
+  it('marks only the built-ins whose executable hands the launch to another process', () => {
+    const handoffs = Object.keys(BUILTIN_TERMINALS).filter((id) => {
+      const [platform] = BUILTIN_TERMINALS[id].platforms;
+      return resolveTerminal(id, emptyCatalog(platform)).handoff !== null;
+    });
+    expect(handoffs).toEqual(['terminal-app', 'iterm2', 'gnome-terminal']);
+    const custom: TerminalCatalog = { platform: 'linux', customTerminals: { zterm: { executable: 'osascript', window_args: ['--cwd', CWD_PLACEHOLDER] } } };
+    expect(resolveTerminal('zterm', custom).handoff).toBeNull();
   });
 
   it('builds tab and window invocations for every builtin adapter without a shell', () => {

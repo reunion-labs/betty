@@ -2,7 +2,7 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import { configError } from './errors.js';
 import { exists } from './fsutil.js';
-import { readManifest } from './manifest.js';
+import { readManifestIf } from './manifest.js';
 import { rootPaths } from './paths.js';
 
 const SUBSTRING_MIN_LENGTH = 3;
@@ -38,8 +38,7 @@ export async function resolveTask(root: string, input: string): Promise<string> 
       substringMatches.push(taskRoot);
     }
     try {
-      const manifest = await readManifest(taskRoot);
-      if (manifest.task.slug === trimmed || manifest.task.id === trimmed) {
+      if (await readManifestIf(taskRoot, (task) => task.slug === trimmed || task.id === trimmed)) {
         identityMatches.push(taskRoot);
       }
     } catch {

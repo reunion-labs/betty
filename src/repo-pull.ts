@@ -211,7 +211,7 @@ async function fetchMirrorForRepo(
       lastFetchAt: null,
       error: {
         code: 'UNEXPECTED_ERROR',
-        /* c8 ignore next - non-Error throws are not produced by readJson / git / ensureMirror today; this fallback mirrors the defensive guard used in src/index.ts. */
+        /* c8 ignore next - non-Error throws are not produced by readJson / git / ensureMirror today; this fallback mirrors the defensive guard used in src/cli/command-log.ts. */
         message: error instanceof Error ? error.message : String(error)
       }
     };
