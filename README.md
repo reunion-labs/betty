@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/reunion-labs/betty/main/assets/betty.png" alt="Betty, a small librarian with long blonde ringlets, leaning out of a terminal window that opens into a library" width="200">
+</p>
+
 # Betty
 
 Betty (/ˈbɛti/) — a place for the work, not a way of working.

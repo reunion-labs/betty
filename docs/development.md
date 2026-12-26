@@ -14,6 +14,7 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md) for the contribution workflow. This pa
 | `skills/betty/` | the Skill that teaches an agent to operate the installed CLI; shipped in the npm package |
 | `scripts/` | `docs-check.mjs`, `validate-skill.mjs`, `sync-skill-version.mjs`, `check-changelog.mjs`, `rename.mjs` (see [Renaming the product](#renaming-the-product)) and the package `postinstall.mjs` |
 | `examples/`, `fixtures/` | configuration examples and acceptance fixtures |
+| `assets/` | the image at the top of the README; not shipped in the npm package |
 | `.github/` | CI, release workflow, issue and pull request templates |
 
 The core bundles no plugin. Its provider and launcher code paths are tested with the fixtures of `@reunion-labs/betty/testing` (`fakeCheckoutProvider`, `fakeTerminalLauncher`, `fakePlugin`), never with a real plugin. A test (`plugin-boundaries.test.ts`) fails if a core source file imports a plugin or a scoped package.
