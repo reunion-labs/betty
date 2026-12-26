@@ -34,7 +34,7 @@ The core bundles no plugin. Its provider and launcher code paths are tested with
 
 Install with `corepack enable && pnpm install --frozen-lockfile`.
 
-`package.json` also carries the registry metadata that `npm publish --provenance` needs: `repository.url` (it must match the GitHub repository that runs the release workflow), `homepage` and `bugs`. CI (`.github/workflows/ci.yml`) runs `pnpm validate`, then checks the packed file list with `npm pack --dry-run --json --ignore-scripts` (the build is already done, and `prepack` would mix its output into the JSON), and scans the history for secrets with a pinned, checksum-verified gitleaks CLI (see [releasing](releasing.md)).
+`package.json` also carries the registry metadata that npm's trusted publishing needs: `repository.url` (it must match the GitHub repository that runs the release workflow), `homepage` and `bugs`. CI (`.github/workflows/ci.yml`) runs `pnpm validate`, then checks the packed file list with `npm pack --dry-run --json --ignore-scripts` (the build is already done, and `prepack` would mix its output into the JSON), and scans the history for secrets with a pinned, checksum-verified gitleaks CLI (see [releasing](releasing.md)).
 
 ## Test isolation
 

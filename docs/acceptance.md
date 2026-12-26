@@ -30,7 +30,7 @@ lifecycle suites deterministic under disk I/O load; do not bypass
 
 Documentation-check regressions must accept version-only package changes in unstaged, staged, mixed and committed `--base` ranges, using the same merge-base comparison as the file diff. They must reject non-version changes hidden in HEAD or the index by a working-tree revert, malformed/missing/noncanonical versions, non-regular files and unresolved index entries. The exemption must not suppress other changed-file rules or replace the release gate. The bundled-copy check must fail, even with a valid sync decision, when `skills/betty/references/lifecycle-hooks.md` differs from `docs/lifecycle-hooks.md` by any byte (including line endings), when only one of them exists, and when either is not a regular file.
 
-Package metadata and CI: `package.json` must keep `repository.url`, `homepage` and `bugs` (required by `npm publish --provenance`), and `node scripts/rename.mjs --to <name>` must rewrite the package name inside them. In a standalone copy of the package, `pnpm install --frozen-lockfile`, `pnpm validate` and the `Check packed files` step of `ci.yml` (`npm pack --dry-run --json --ignore-scripts`, whose stdout must be pure JSON) must pass in that order.
+Package metadata and CI: `package.json` must keep `repository.url`, `homepage` and `bugs` (required by npm's trusted publishing, used by the release workflow), and `node scripts/rename.mjs --to <name>` must rewrite the package name inside them. In a standalone copy of the package, `pnpm install --frozen-lockfile`, `pnpm validate` and the `Check packed files` step of `ci.yml` (`npm pack --dry-run --json --ignore-scripts`, whose stdout must be pure JSON) must pass in that order.
 
 ## Tool tests
 
