@@ -33,7 +33,7 @@ Material outside Git is copied only by an explicit list, and anything not named 
 
 ## Working in a child task
 
-The child task's `AGENTS.md` has a `## Parent Task` section and one extra `Base Commit` line per repo. Do not modify the parent task or other child tasks; to view the parent task read-only use `betty status <parent-id> --json`; `ls` adds `parentId` to child tasks.
+The child task's `AGENTS.md` has a `## Parent Task` section and one extra `Base Commit` line per repo. Do not modify the parent task or other child tasks; to view the parent task read-only use `betty status <parent-id> --json`; `ls` adds `parentId` to child tasks, and `betty ls --parent <parent> --json` lists the children of an active parent, except one whose manifest cannot be read, which only `ls` without `--parent` shows.
 
 ## Handing the result back
 

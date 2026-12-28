@@ -52,7 +52,7 @@ When you only need the verdict of a doctor report, add the global `--brief` (`be
 
 | `details.subcode` | What to do |
 | --- | --- |
-| `task-not-found` | No active or ended task has this name; look it up with `ls` |
+| `task-not-found` | No active or ended task has this name; look it up with `ls --match <text>` |
 | `task-archived` | The task has ended. Read its files in `details.archived[].archiveRoot` (newest first); do not recreate it only to read them |
 | `task-ambiguous` | Pass one of the directory names in `details.matches` |
 | `lock-held` | `retryable: true`: wait and rerun the same command instead of unlocking; the holder ends, or the rerun recovers its lock. If the lock is still refused after a long wait, check whether the PID in `details.owner` still belongs to a betty process; if it does not, follow [hooks.md](references/hooks.md#a-pid-that-no-longer-belongs-to-betty). `false`: a rerun cannot get the lock; do what the hint says first ([hooks.md](references/hooks.md#which-lock-is-it)) |
@@ -64,13 +64,22 @@ When you only need the verdict of a doctor report, add the global `--brief` (`be
 ## Finding a task
 
 ```bash
+betty ls --match <text> --fields name,slug,workspaceName,root --json
+betty ls --limit 10 --json
 betty ls --json
 betty locate <task> --json
 ```
 
-Each `ls` item contains `name`, `id`, `slug`, `workspaceName`, `workspaceFile`, `workspacePath`, `root`, `createdAt`, `repoCount`, and child tasks additionally carry `parentId`. A task whose manifest cannot be read is listed as `{ name, root, error }` instead (`error.code` `CONFIG_ERROR`, `error.details.filePath` the file to fix), and `ls` still succeeds, so check every item for `error` rather than relying on the exit code. A zero-repo task has `repoCount` 0, its `status` returns `repos: {}`, and `doctor` runs only the task structure and entry-file checks. `locate` resolves one active task to its canonical paths, read-only.
+Narrow the list instead of reading all of it when there are many tasks. The options can be combined; they filter, then cut, then select fields:
 
-The `<task>` argument of a command can be the task directory name, the absolute task root, or the manifest's `slug` or `id`; exact matches win, a substring of the directory name is tried last, and more than one match is a `CONFIG_ERROR`. `locate` accepts only an exact directory name, `id` or `slug`.
+- `--match <text>`: the text is in the directory name, slug or workspace name, in any case.
+- `--parent <task>`: the direct child tasks of an active task. For an ended task it normally fails with `task-archived`, because children end before their parent. A child whose manifest cannot be read is missing here without a sign: look for items with an `error` in `ls` without `--parent`.
+- `--limit <n>`: the n newest tasks, newest first. Exactly n entries can mean that there are more.
+- `--fields <a,b,c>`: only these fields. Besides the ones below it takes `repos` (`name`, `path`, `taskBranch`, `baseRef`, `checkout`, `readOnly`), `businesses` (names, `[]` when there is none), `realPath` and `lastActivityAt` (the newest of the creation and the changes of `context/current-task.md` and the files in `context/notes/`; it does not see code changes, other files in `context/` or the work of child tasks, so a parent that coordinates several children can look untouched for a long time, and an old time alone does not make a task safe to end).
+
+Each `ls` item contains `name`, `id`, `slug`, `workspaceName`, `workspaceFile`, `workspacePath`, `root`, `createdAt`, `repoCount`, and child tasks additionally carry `parentId`. A task whose manifest cannot be read is listed as `{ name, root, error }` instead (`error.code` `CONFIG_ERROR`, `error.details.filePath` the file to fix), and `ls` still succeeds, so check every item for `error` rather than relying on the exit code; `--fields` never shortens such an item. A zero-repo task has `repoCount` 0, its `status` returns `repos: {}`, and `doctor` runs only the task structure and entry-file checks. `locate` resolves one active task to its canonical paths, read-only.
+
+The `<task>` argument of a command can be the task directory name, the absolute task root, or the manifest's `slug` or `id`; exact matches win, a substring of the directory name is tried last, and more than one match is a `CONFIG_ERROR`. `locate` and `ls --parent` accept only an exact directory name, `id` or `slug`, and no path.
 
 After entering the task root, read in order `AGENTS.md`, `context/current-task.md`, `context/manifest.yaml`. When the user asks to open the workspace (Codex, Cursor, Claude or a terminal), first read the opening reference that the table at the end names and decide local versus remote by its rules; do not try a GUI launch command directly.
 

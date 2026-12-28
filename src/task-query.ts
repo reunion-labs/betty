@@ -59,8 +59,7 @@ async function taskDirectories(root: string): Promise<Array<{ name: string; task
   return found;
 }
 
-async function taskEntry(name: string, taskRoot: string): Promise<Record<string, unknown>> {
-  const manifest = await readManifest(taskRoot);
+function taskEntry(name: string, taskRoot: string, manifest: Manifest): Record<string, unknown> {
   let workspaceFile: string;
   try {
     workspaceFile = workspaceFileName(manifest);
@@ -90,33 +89,54 @@ async function taskEntry(name: string, taskRoot: string): Promise<Record<string,
 export async function listTasks(root: string): Promise<Array<Record<string, unknown>>> {
   const result: Array<Record<string, unknown>> = [];
   for (const { name, taskRoot } of await taskDirectories(root)) {
-    result.push(await taskEntry(name, taskRoot));
+    result.push(taskEntry(name, taskRoot, await readManifest(taskRoot)));
   }
   return result;
 }
 
 /**
- * What `ls` prints: the entries of `listTasks`, except that a task whose manifest cannot be read, parsed or validated
- * (or whose entry cannot be built from it) stays in its place as `{ name, root, error }`, `error` having the members
- * of the `error` of a failure envelope. The directory name and root still say that it is a task. A task that goes
- * away while it is read is left out.
+ * The entry that `build` makes of a task, or, when it fails, `{ name, root, error }`, `error` having the members of the
+ * `error` of a failure envelope: the directory name and root still say that it is a task. Null when the task went away
+ * while it was read.
  */
-export async function listTasksTolerant(root: string): Promise<Array<Record<string, unknown>>> {
-  const result: Array<Record<string, unknown>> = [];
+export async function taskEntryOrFailure(name: string, taskRoot: string, build: () => Promise<Record<string, unknown>>): Promise<Record<string, unknown> | null> {
+  try {
+    return await build();
+  } catch (error: unknown) {
+    // The directory was listed with its manifest. When the manifest is gone now, the task went away meanwhile (an
+    // end --execute renames the task root): it is left out, as a directory without a manifest is.
+    if (!(await exists(path.join(taskRoot, manifestRelativePath)))) {
+      return null;
+    }
+    const failure = asCliError(error);
+    return { name, root: taskRoot, error: { code: failure.code, message: failure.message, hint: failure.hint, details: failure.details } };
+  }
+}
+
+/** A task directory with its entry in `ls`; `manifest` is null when it, or an entry from it, could not be read. */
+export interface ScannedTask {
+  name: string;
+  taskRoot: string;
+  manifest: Manifest | null;
+  entry: Record<string, unknown>;
+}
+
+/** Every task in the order of the directory, one whose manifest cannot be read, parsed or validated included (see `taskEntryOrFailure`). */
+export async function scanTasks(root: string): Promise<ScannedTask[]> {
+  const tasks: ScannedTask[] = [];
   for (const { name, taskRoot } of await taskDirectories(root)) {
-    try {
-      result.push(await taskEntry(name, taskRoot));
-    } catch (error: unknown) {
-      // The directory was listed with its manifest. When the manifest is gone now, the task went away meanwhile (an
-      // end --execute renames the task root): it is left out, as a directory without a manifest is.
-      if (!(await exists(path.join(taskRoot, manifestRelativePath)))) {
-        continue;
-      }
-      const failure = asCliError(error);
-      result.push({ name, root: taskRoot, error: { code: failure.code, message: failure.message, hint: failure.hint, details: failure.details } });
+    let manifest: Manifest | null = null;
+    const entry = await taskEntryOrFailure(name, taskRoot, async () => {
+      const read = await readManifest(taskRoot);
+      const built = taskEntry(name, taskRoot, read);
+      manifest = read;
+      return built;
+    });
+    if (entry) {
+      tasks.push({ name, taskRoot, manifest, entry });
     }
   }
-  return result;
+  return tasks;
 }
 
 /** The task and its repos; the command `status` adds the Hook runs, which are recorded in the agent root (`taskHookStatus`). */

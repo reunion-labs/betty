@@ -4,6 +4,7 @@
 
 ```bash
 betty ls --json
+betty ls --match <text> --limit 10 --json
 betty status <task> --json
 betty doctor <task> --json
 betty hooks status --task-id <manifest-task-id> --json

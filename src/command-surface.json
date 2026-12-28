@@ -34,7 +34,7 @@
       "                                 run)",
       "  restore-repo [options] <task>  Restore repos removed with remove-repo from",
       "                                 their restore points (no lifecycle Hooks run)",
-      "  ls                             List tasks",
+      "  ls [options]                   List tasks",
       "  status <task>                  Show the paths, branch, HEAD, dirty files and",
       "                                 origin of each repo of a task, and its latest",
       "                                 Hook runs",
@@ -901,10 +901,44 @@
       "List tasks",
       "",
       "Options:",
-      "  -h, --help  display help for command",
+      "  --match <text>    only tasks whose directory name, slug or workspace name",
+      "                    contains the text, in any case",
+      "  --parent <task>   only the direct child tasks of this active task, named by",
+      "                    its directory name, slug or id",
+      "  --limit <n>       only the n newest tasks, newest first",
+      "  --fields <names>  only the named fields, in the order they are named,",
+      "                    separated by commas; any of name, id, slug, workspaceName,",
+      "                    workspaceFile, workspacePath, root, createdAt, repoCount,",
+      "                    parentId, repos, businesses, realPath, lastActivityAt",
+      "  -h, --help        display help for command",
       ""
     ],
-    "options": []
+    "options": [
+      {
+        "flags": "--match <text>",
+        "description": "only tasks whose directory name, slug or workspace name contains the text, in any case",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--parent <task>",
+        "description": "only the direct child tasks of this active task, named by its directory name, slug or id",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--limit <n>",
+        "description": "only the n newest tasks, newest first",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--fields <names>",
+        "description": "only the named fields, in the order they are named, separated by commas; any of name, id, slug, workspaceName, workspaceFile, workspacePath, root, createdAt, repoCount, parentId, repos, businesses, realPath, lastActivityAt",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
   },
   {
     "command": "status",

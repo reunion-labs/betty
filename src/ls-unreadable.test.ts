@@ -8,7 +8,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CliError } from './errors.js';
 import { initRoot } from './init.js';
 import { manifestRelativePath, readManifest } from './manifest.js';
-import { listTasks, listTasksTolerant } from './task.js';
+import { listTasks } from './task.js';
+import { listSelectedTasks } from './task-list.js';
 import { makeTempDir, removeTemporaries, rootPaths, runCli } from './testing/index.js';
 
 const schema = JSON.parse(readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'json-schemas', 'list-result.schema.json'), 'utf8'));
@@ -119,7 +120,7 @@ describe('ls with a task whose manifest cannot be read', () => {
   it('is unchanged when no task is unreadable, and the exported listTasks still fails on the first unreadable manifest', async () => {
     await startGood('good-one');
     const listed = await listTasks(root);
-    expect(await listTasksTolerant(root)).toEqual(listed);
+    expect(await listSelectedTasks(root)).toEqual(listed);
     expect((await ls('--json')).data).toEqual(JSON.parse(JSON.stringify(listed)));
 
     await makeBroken();

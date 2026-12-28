@@ -11,6 +11,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 - `status` reports the Hook runs of the task in `hooks`: how many are in each status, and the newest 20. A failed Hook changes neither its exit code nor the verdict of `doctor`.
 - Each run in the `hooks` of a lifecycle result has `repo`, the name of the repository whose Hook it is, or `null` for a global Hook, and `retryOf`, the id of the run that it retries, or `null`.
 - `hooks status --status <status>` and `--limit <n>` narrow a list of runs.
+- `ls` takes `--match <text>`, `--parent <task>`, `--limit <n>` and `--fields <names>`, so that a caller with many tasks need not read the whole list. `--fields` also gives `repos`, `businesses`, `realPath` and `lastActivityAt`, which the plain listing does not have. Without these options the output is unchanged.
 - An unknown command or option lists the proposed names in `error.details.suggestions`.
 - A command that is given an ended task says so: `error.details.archived` and the hint name its archive directory. The task can be given by id, slug, directory name or former path.
 - A file that a newer version may have written is reported as such. For a higher `schema_version`, `error.details` has `fileVersion` and `supportedVersion`; for unknown keys, `unknownKeys` has their full paths. The hint gives the upgrade command. Such files are still refused.

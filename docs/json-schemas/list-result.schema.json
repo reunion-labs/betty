@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "BettyListCommandResult",
+  "description": "Result of ls. The root of this schema is the listing without --fields, in which every readable task has all required fields. With --fields a task has only the named fields, so nothing is required: validate such a result against #/$defs/selectedFieldsResult instead.",
   "type": "object",
   "required": ["ok", "command", "data"],
   "properties": {
@@ -12,48 +13,23 @@
         "oneOf": [
           {
             "type": "object",
-            "description": "A readable task.",
+            "description": "A readable task. The fields that only --fields gives are in #/$defs/selectedFieldsResult.",
             "required": ["name", "id", "slug", "workspaceName", "workspaceFile", "workspacePath", "root", "createdAt", "repoCount"],
             "properties": {
-              "name": { "type": "string", "minLength": 1 },
-              "id": { "type": "string", "minLength": 1 },
-              "slug": { "type": "string", "minLength": 1 },
-              "workspaceName": { "type": ["string", "null"], "minLength": 1 },
-              "workspaceFile": { "type": "string", "pattern": "\\.code-workspace$" },
-              "workspacePath": { "type": "string", "minLength": 1 },
-              "root": { "type": "string", "minLength": 1 },
-              "createdAt": { "type": "string", "minLength": 1 },
-              "repoCount": { "type": "integer", "minimum": 0 },
-              "parentId": {
-                "type": "string",
-                "minLength": 1,
-                "description": "Present only on child tasks: the id of the parent task (betty child create)."
-              }
+              "name": { "$ref": "#/$defs/name" },
+              "id": { "$ref": "#/$defs/id" },
+              "slug": { "$ref": "#/$defs/slug" },
+              "workspaceName": { "$ref": "#/$defs/workspaceName" },
+              "workspaceFile": { "$ref": "#/$defs/workspaceFile" },
+              "workspacePath": { "$ref": "#/$defs/workspacePath" },
+              "root": { "$ref": "#/$defs/root" },
+              "createdAt": { "$ref": "#/$defs/createdAt" },
+              "repoCount": { "$ref": "#/$defs/repoCount" },
+              "parentId": { "$ref": "#/$defs/parentId" }
             },
             "additionalProperties": false
           },
-          {
-            "type": "object",
-            "description": "A task directory whose manifest cannot be read, parsed or validated, or whose entry cannot be built from it: only the directory's own facts and the error, none of the fields that come from the manifest. The command still succeeds; repair the manifest that error.details.filePath names, then list again.",
-            "required": ["name", "root", "error"],
-            "properties": {
-              "name": { "type": "string", "minLength": 1 },
-              "root": { "type": "string", "minLength": 1 },
-              "error": {
-                "type": "object",
-                "description": "The members of the error of a failure envelope (command-result.schema.json).",
-                "required": ["code", "message"],
-                "properties": {
-                  "code": { "type": "string", "description": "CONFIG_ERROR for a manifest that cannot be read, parsed or validated (details.filePath, and details.line, details.column and details.reason, or details.code and details.reason, or details.issues; details.filePath and details.slug for a slug that leaves no workspace file name); UNEXPECTED_ERROR for any other failure." },
-                  "message": { "type": "string" },
-                  "hint": { "type": "string" },
-                  "details": { "type": "object" }
-                },
-                "additionalProperties": false
-              }
-            },
-            "additionalProperties": false
-          }
+          { "$ref": "#/$defs/unreadableTask" }
         ]
       }
     },
@@ -62,6 +38,114 @@
     "startedAt": { "type": "string" },
     "durationMs": { "type": "integer", "minimum": 0 },
     "version": { "type": "string" }
+  },
+  "$defs": {
+    "name": { "type": "string", "minLength": 1 },
+    "id": { "type": "string", "minLength": 1 },
+    "slug": { "type": "string", "minLength": 1 },
+    "workspaceName": { "type": ["string", "null"], "minLength": 1 },
+    "workspaceFile": { "type": "string", "pattern": "\\.code-workspace$" },
+    "workspacePath": { "type": "string", "minLength": 1 },
+    "root": { "type": "string", "minLength": 1 },
+    "createdAt": { "type": "string", "minLength": 1 },
+    "repoCount": { "type": "integer", "minimum": 0 },
+    "parentId": { "type": "string", "minLength": 1, "description": "Present only on child tasks: the id of the parent task (betty child create)." },
+    "repos": {
+      "type": "array",
+      "description": "The repos of the task as its manifest records them, in its order.",
+      "items": {
+        "type": "object",
+        "required": ["name", "path", "taskBranch", "baseRef", "checkout", "readOnly"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "path": { "type": "string", "minLength": 1, "description": "Relative to root, as in the manifest (logicalPath in status)." },
+          "taskBranch": { "type": "string", "minLength": 1, "description": "The branch of the task, which is not always the one checked out now: that is branch in status." },
+          "baseRef": { "type": "string", "minLength": 1 },
+          "checkout": {
+            "type": "object",
+            "description": "The checkout type, with the selection of a checkout provider, as in status.",
+            "required": ["type"],
+            "properties": {
+              "type": { "type": "string", "minLength": 1 }
+            }
+          },
+          "readOnly": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "businesses": {
+      "type": "array",
+      "description": "The names of the businesses that the repos of the task were selected through, each once; empty when there is none. The manifest records them per repo, as status shows them.",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "realPath": { "type": "string", "minLength": 1, "description": "root with every symbolic link resolved." },
+    "lastActivityAt": { "type": ["string", "null"], "description": "ISO 8601 time: the newest of createdAt and the modification times of context/current-task.md and of the files directly in context/notes/. No other file of the task counts, and no child task. null when one of these files cannot be looked at, or when createdAt is no date and there is none of these files." },
+    "unreadableTask": {
+      "type": "object",
+      "description": "A task directory whose manifest cannot be read, parsed or validated, or whose entry cannot be built from it: only the directory's own facts and the error, none of the fields that come from the manifest. The command still succeeds; repair the manifest that error.details.filePath names, then list again.",
+      "required": ["name", "root", "error"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "root": { "type": "string", "minLength": 1 },
+        "error": {
+          "type": "object",
+          "description": "The members of the error of a failure envelope (command-result.schema.json).",
+          "required": ["code", "message"],
+          "properties": {
+            "code": { "type": "string", "description": "CONFIG_ERROR for a manifest that cannot be read, parsed or validated (details.filePath, and details.line, details.column and details.reason, or details.code and details.reason, or details.issues; details.filePath and details.slug for a slug that leaves no workspace file name); UNEXPECTED_ERROR for any other failure." },
+            "message": { "type": "string" },
+            "hint": { "type": "string" },
+            "details": { "type": "object" }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "selectedFieldsResult": {
+      "description": "Result of ls with --fields. A readable task has the named fields in the order of the option, parentId only when it is a child task; a task whose manifest cannot be read is the same entry as without --fields. To use this definition outside this file, take the whole $defs with it.",
+      "type": "object",
+      "required": ["ok", "command", "data"],
+      "properties": {
+        "ok": { "const": true },
+        "command": { "const": "ls" },
+        "data": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": { "$ref": "#/$defs/name" },
+                  "id": { "$ref": "#/$defs/id" },
+                  "slug": { "$ref": "#/$defs/slug" },
+                  "workspaceName": { "$ref": "#/$defs/workspaceName" },
+                  "workspaceFile": { "$ref": "#/$defs/workspaceFile" },
+                  "workspacePath": { "$ref": "#/$defs/workspacePath" },
+                  "root": { "$ref": "#/$defs/root" },
+                  "createdAt": { "$ref": "#/$defs/createdAt" },
+                  "repoCount": { "$ref": "#/$defs/repoCount" },
+                  "parentId": { "$ref": "#/$defs/parentId" },
+                  "repos": { "$ref": "#/$defs/repos" },
+                  "businesses": { "$ref": "#/$defs/businesses" },
+                  "realPath": { "$ref": "#/$defs/realPath" },
+                  "lastActivityAt": { "$ref": "#/$defs/lastActivityAt" }
+                },
+                "additionalProperties": false
+              },
+              { "$ref": "#/$defs/unreadableTask" }
+            ]
+          }
+        },
+        "loggedAt": { "type": "string" },
+        "logDir": { "type": "string" },
+        "startedAt": { "type": "string" },
+        "durationMs": { "type": "integer", "minimum": 0 },
+        "version": { "type": "string" }
+      },
+      "additionalProperties": false
+    }
   },
   "additionalProperties": false
 }

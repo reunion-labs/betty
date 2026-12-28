@@ -2,7 +2,8 @@
 import fs from 'node:fs/promises';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { initRoot } from './init.js';
-import { listTasks, listTasksTolerant, startTask } from './task.js';
+import { listTasks, startTask } from './task.js';
+import { listSelectedTasks } from './task-list.js';
 import { exists } from './fsutil.js';
 import { makeTempDir, removeTemporaries } from './testing/index.js';
 
@@ -42,7 +43,7 @@ it('lists a task whose entry fails with a plain Error as { name, root, error } w
   await startTask(root, 'fine', [], {});
   await startTask(root, 'drifted', [], {});
   drift.name = 'drifted';
-  const entries = await listTasksTolerant(root);
+  const entries = await listSelectedTasks(root);
   expect(entries).toHaveLength(2);
   expect(entries.find((entry) => entry.slug === 'fine')).toBeDefined();
   const failed = entries.find((entry) => entry.error);
@@ -55,7 +56,7 @@ it('leaves out a task whose root an end --execute renamed after its directory wa
   await startTask(root, 'fine', [], {});
   const ended = (await startTask(root, 'ended', [], {})).taskRoot as string;
   drift.ended = 'task-ended-';
-  const entries = await listTasksTolerant(root);
+  const entries = await listSelectedTasks(root);
   expect(entries.map((entry) => entry.slug)).toEqual(['fine']);
   expect(entries.some((entry) => entry.error)).toBe(false);
   // The task root is where that end put it; ls touched nothing.

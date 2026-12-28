@@ -1,6 +1,7 @@
 import type { Command } from 'commander';
 import { parseRepoBackend } from '../../config.js';
-import { addReposToTask, startTask, listTasksTolerant, statusTask } from '../../task.js';
+import { addReposToTask, startTask, statusTask } from '../../task.js';
+import { LIST_FIELDS, listSelectedTasks, parseListFields, parseMatch } from '../../task-list.js';
 import { removeReposFromTask, restoreReposToTask } from '../../repo-removal.js';
 import { resolveTask } from '../../task-resolver.js';
 import { parseDepsMode } from '../../deps.js';
@@ -8,7 +9,7 @@ import { taskHookStatus } from '../../hooks-status.js';
 import { nonCodeArtifacts } from '../../distribution.js';
 import { action } from '../action.js';
 import { inferTaskRoot } from '../command-log.js';
-import { CONTEXT_OPTION_TEXT, collect, parseBaseRefs, parseHookExecutor, parseSeedPaths, readContextOptions } from '../options.js';
+import { CONTEXT_OPTION_TEXT, collect, parseBaseRefs, parseHookExecutor, parseLimit, parseSeedPaths, readContextOptions } from '../options.js';
 import { rootFrom } from '../root.js';
 import type { CliRuntime } from '../runtime.js';
 
@@ -156,8 +157,13 @@ export function registerTaskCommands(program: Command, runtime: Required<CliRunt
   program
     .command('ls')
     .description('List tasks')
-    .action(() => {
-      return action(program, runtime, 'ls', () => listTasksTolerant(rootFrom(program)));
+    .option('--match <text>', 'only tasks whose directory name, slug or workspace name contains the text, in any case')
+    .option('--parent <task>', 'only the direct child tasks of this active task, named by its directory name, slug or id')
+    .option('--limit <n>', 'only the n newest tasks, newest first')
+    .option('--fields <names>', `only the named fields, in the order they are named, separated by commas; any of ${LIST_FIELDS.join(', ')}`)
+    .action((opts: { match?: string; parent?: string; limit?: string; fields?: string }) => {
+      return action(program, runtime, 'ls', async () =>
+        listSelectedTasks(rootFrom(program), { match: parseMatch(opts.match), parent: opts.parent, limit: parseLimit(opts.limit), fields: parseListFields(opts.fields) }));
     });
 
   program.command('status').description('Show the paths, branch, HEAD, dirty files and origin of each repo of a task, and its latest Hook runs').argument('<task>').action((task: string) => {
