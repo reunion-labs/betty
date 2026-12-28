@@ -48,6 +48,19 @@ When you only need the verdict of a doctor report, add the global `--brief` (`be
 | 5 | `UNEXPECTED_ERROR` | An unclassified failure; keep the full output and report it to the user |
 | 6 | `HOOK_CONFIRMATION_REQUIRED` | A before event has prompts handed to the caller: perform `error.details.prompts`, then rerun the same command with `--confirm <details.token>` ([hooks.md](references/hooks.md#prompt-hook-caller-protocol)) |
 
+`error.details.subcode`, when present, says which failure it is without parsing `message`, and `error.details.retryable` whether the same command, run again unchanged a little later, may succeed. When `retryable` is `true`, wait and rerun it; when it is `false`, change something first; when it is absent, the CLI cannot tell (a Git or network failure, for example), so go by the hint. New values may appear: treat an unknown one as absent.
+
+| `details.subcode` | What to do |
+| --- | --- |
+| `task-not-found` | No active or ended task has this name; look it up with `ls` |
+| `task-archived` | The task has ended. Read its files in `details.archived[].archiveRoot` (newest first); do not recreate it only to read them |
+| `task-ambiguous` | Pass one of the directory names in `details.matches` |
+| `lock-held` | `retryable: true`: wait and rerun the same command instead of unlocking; the holder ends, or the rerun recovers its lock. If the lock is still refused after a long wait, check whether the PID in `details.owner` still belongs to a betty process; if it does not, follow [hooks.md](references/hooks.md#a-pid-that-no-longer-belongs-to-betty). `false`: a rerun cannot get the lock; do what the hint says first ([hooks.md](references/hooks.md#which-lock-is-it)) |
+| `hook-running` | `retryable: true`: wait for the runs (`hooks wait <run-id>`), then rerun. `false`: at least one run has to be inspected and resolved first ([hooks.md](references/hooks.md)) |
+| `unknown-command`, `unknown-option` | Use a name from `details.suggestions` if one fits, else read the `--help` that the hint names |
+| `unsupported-file-version` | A newer version wrote the file (`details.fileVersion` against `details.supportedVersion`): do not edit it, upgrade the CLI |
+| `unknown-key` | Each path in `details.unknownKeys` is a misspelled key, which you correct, or one that a newer version wrote, for which you upgrade the CLI and leave the file alone. For `remote_targets` or `remote_apps` in a `launch.yaml` with `schema_version: 1`, set `schema_version` to 2 |
+
 ## Finding a task
 
 ```bash

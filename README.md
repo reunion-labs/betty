@@ -119,7 +119,7 @@ Nothing loads unless it is listed. See [docs/plugins.md](docs/plugins.md) for th
 
 ## JSON output contract
 
-With `--json`, success is `{ "ok": true, "command", "data" }` on stdout; failure is `{ "ok": false, "command", "error": { "code", "message", "hint", "details" } }` on stderr. Exit codes are stable per error code. See [docs/cli-contract.md](docs/cli-contract.md) for every command and error code, and [docs/json-schemas/](docs/json-schemas/) for JSON Schemas of the result shapes.
+With `--json`, success is `{ "ok": true, "command", "data" }` on stdout; failure is `{ "ok": false, "command", "error": { "code", "message", "hint", "details" } }` on stderr. Exit codes are stable per error code, and `error.details.subcode` and `error.details.retryable` say, for the common failures, which one it is and whether to run the command again. See [docs/cli-contract.md](docs/cli-contract.md) for every command and error code, and [docs/json-schemas/](docs/json-schemas/) for JSON Schemas of the result shapes.
 
 ## Documentation
 

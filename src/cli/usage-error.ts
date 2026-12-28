@@ -1,5 +1,6 @@
 import type { Command, CommanderError } from 'commander';
 import { cliName } from '../distribution.js';
+import { SUBCODES, subcodeDetails, type ErrorSubcode } from '../error-subcodes.js';
 import { CliError } from '../errors.js';
 import { errorEnvelope } from './action.js';
 import { safeWriteCommandLog } from './command-log.js';
@@ -20,12 +21,27 @@ export class UsageError extends CliError {
   }
 }
 
+const USAGE_SUBCODES: Partial<Record<string, ErrorSubcode>> = {
+  'commander.unknownCommand': SUBCODES.unknownCommand,
+  'commander.unknownOption': SUBCODES.unknownOption
+};
+
+// The names Commander proposes for a misspelt command or option. It only puts them into the message, as a last line
+// `(Did you mean ls?)` or `(Did you mean one of a, b?)`; the quoted word before that line is the caller's own text.
+function suggestions(message: string): { suggestions?: string[] } {
+  const listed = /'\n\(Did you mean (?:one of )?([^\n]+)\?\)$/.exec(message);
+  return listed ? { suggestions: listed[1].split(', ') } : {};
+}
+
 function usageError(command: Command, error: CommanderError): UsageError {
+  const subcode = USAGE_SUBCODES[error.code];
   const names: string[] = [];
   for (let current = command; current.parent; current = current.parent) names.unshift(current.name());
   const help = [cliName(), ...names, '--help'].join(' ');
   return new UsageError(names.join(' ') || cliName(), error.message.replace(/^error: /, ''), `Run \`${help}\` for usage.`, {
-    commanderCode: error.code
+    commanderCode: error.code,
+    ...(subcode ? subcodeDetails(subcode, false) : {}),
+    ...suggestions(error.message)
   });
 }
 

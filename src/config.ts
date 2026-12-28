@@ -25,9 +25,10 @@ export function repoBackendWarning(backend: RepoBackend): { warning?: string } {
 const repoBackendSchema = z.enum(['worktree', 'dangerously-cursor-source']);
 const checkoutWorkersSchema = z.number().int().min(1).max(MAX_CHECKOUT_WORKERS);
 
+const CONFIG_SCHEMA_VERSION = 2;
 const configSchema = z
   .object({
-    schema_version: z.literal(2),
+    schema_version: z.literal(CONFIG_SCHEMA_VERSION),
     workspace: z
       .object({
         repo_backend: repoBackendSchema,
@@ -39,7 +40,7 @@ const configSchema = z
 
 export function defaultConfig(): RootConfig {
   return {
-    schema_version: 2,
+    schema_version: CONFIG_SCHEMA_VERSION,
     workspace: {
       repo_backend: DEFAULT_REPO_BACKEND
     }
@@ -52,6 +53,7 @@ const CONFIG_LABEL = 'Agent task config';
 function configFile(root: string): YamlFile {
   return {
     label: CONFIG_LABEL,
+    schemaVersion: CONFIG_SCHEMA_VERSION,
     hint: `Fix <agent-root>/${rootPaths(root).storage.configDirName}/config.yaml (details.line and details.column, or details.issues, say where), or run \`${cliName()} init --repo-backend worktree --json\`, which replaces a config that does not parse or validate.`
   };
 }

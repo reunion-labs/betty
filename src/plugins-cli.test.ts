@@ -125,7 +125,17 @@ export default { apiVersion: 1, name: '${name}', version: '1.0.0', checkoutProvi
     await fs.writeFile(pluginsConfigPath(root), 'schema_version: 7\n');
     const result = await runCli(['--root', root, '--json', 'plugins', 'list']);
     expect(result.exitCode).toBe(0);
-    expect(JSON.parse(result.stdout).data.plugins).toMatchObject([{ name: 'plugins.yaml', status: 'failed', error: { details: { reason: 'invalid-config' } } }]);
+    const envelope = JSON.parse(result.stdout);
+    expect(envelope.data.plugins).toMatchObject([{ name: 'plugins.yaml', status: 'failed', error: { details: { reason: 'invalid-config' } } }]);
+    const validate = await validator('plugins-list-result.schema.json');
+    expect(envelope.data.plugins[0].error.details).toEqual({
+      plugin: null, module: pluginsConfigPath(root), reason: 'invalid-config', subcode: 'unsupported-file-version', retryable: false, fileVersion: 7, supportedVersion: 1
+    });
+    expect(validate(envelope), JSON.stringify(validate.errors)).toBe(true);
+    await fs.writeFile(pluginsConfigPath(root), 'schema_version: 1\npluginz: []\n');
+    const unknown = JSON.parse((await runCli(['--root', root, '--json', 'plugins', 'list'])).stdout);
+    expect(unknown.data.plugins[0].error.details).toMatchObject({ subcode: 'unknown-key', retryable: false, unknownKeys: ['pluginz'] });
+    expect(validate(unknown), JSON.stringify(validate.errors)).toBe(true);
   });
 
   it('validates the schema against both kinds of invalid output', async () => {

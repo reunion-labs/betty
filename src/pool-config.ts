@@ -31,9 +31,10 @@ const poolRepoSchema = z
     path: ['max_bytes']
   });
 
+const POOL_SCHEMA_VERSION = 1;
 const poolConfigSchema = z
   .object({
-    schema_version: z.literal(1),
+    schema_version: z.literal(POOL_SCHEMA_VERSION),
     repos: z.record(z.string().refine(isPoolRepoName, 'Invalid repo name'), poolRepoSchema)
   })
   .strict();
@@ -56,8 +57,9 @@ export function assertPoolRepoName(name: string): void {
 }
 
 export async function readPoolConfig(root: string): Promise<PoolConfig> {
-  return readValidatedYaml(rootPaths(root).poolConfig, poolConfigSchema, { schema_version: 1, repos: {} }, {
+  return readValidatedYaml(rootPaths(root).poolConfig, poolConfigSchema, { schema_version: POOL_SCHEMA_VERSION, repos: {} }, {
     label: 'Pool config',
+    schemaVersion: POOL_SCHEMA_VERSION,
     hint: `Fix or delete <agent-root>/${rootPaths(root).storage.configDirName}/pool.yaml (details.line and details.column, or details.issues, say where).`
   });
 }

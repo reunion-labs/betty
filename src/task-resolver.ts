@@ -1,5 +1,7 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
+import { taskNotFoundError } from './archived-tasks.js';
+import { SUBCODES, subcodeDetails } from './error-subcodes.js';
 import { configError } from './errors.js';
 import { exists } from './fsutil.js';
 import { readManifestIf } from './manifest.js';
@@ -22,7 +24,7 @@ export async function resolveTask(root: string, input: string): Promise<string> 
     return direct;
   }
   if (!(await exists(tasksDir))) {
-    throw configError(`Task not found: ${trimmed}`, 'Pass the full task directory name.', { input: trimmed });
+    throw await taskNotFoundError(root, trimmed, 'Pass the full task directory name.', { input: trimmed });
   }
   const identityMatches: string[] = [];
   const substringMatches: string[] = [];
@@ -52,7 +54,7 @@ export async function resolveTask(root: string, input: string): Promise<string> 
     return identityMatches[0];
   }
   if (identityMatches.length > 1) {
-    throw configError(`Ambiguous task: ${trimmed}`, 'Pass the full task directory name.', { matches: identityMatches });
+    throw configError(`Ambiguous task: ${trimmed}`, 'Pass the full task directory name.', { matches: identityMatches, ...subcodeDetails(SUBCODES.taskAmbiguous, false) });
   }
   if (
     trimmed.length < SUBSTRING_MIN_LENGTH ||
@@ -60,13 +62,13 @@ export async function resolveTask(root: string, input: string): Promise<string> 
     trimmed.includes(path.sep) ||
     trimmed.startsWith('.')
   ) {
-    throw configError(`Task not found: ${trimmed}`, 'Pass the full task directory name.', { input: trimmed });
+    throw await taskNotFoundError(root, trimmed, 'Pass the full task directory name.', { input: trimmed });
   }
   if (substringMatches.length === 1) {
     return substringMatches[0];
   }
   if (substringMatches.length === 0) {
-    throw configError(`Task not found: ${trimmed}`, 'Pass the full task directory name.', { input: trimmed });
+    throw await taskNotFoundError(root, trimmed, 'Pass the full task directory name.', { input: trimmed });
   }
-  throw configError(`Ambiguous task: ${trimmed}`, 'Pass the full task directory name.', { matches: substringMatches });
+  throw configError(`Ambiguous task: ${trimmed}`, 'Pass the full task directory name.', { matches: substringMatches, ...subcodeDetails(SUBCODES.taskAmbiguous, false) });
 }

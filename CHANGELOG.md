@@ -4,6 +4,20 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## Unreleased
 
+### Added
+
+- `error.details.subcode` says which failure an error is, and `error.details.retryable` whether the same command, run again unchanged a little later, may succeed, so an agent does not have to parse the message. The first values are `task-not-found`, `task-archived`, `task-ambiguous`, `lock-held`, `hook-running`, `unknown-command`, `unknown-option`, `unsupported-file-version` and `unknown-key`; the [CLI contract](docs/cli-contract.md#subcodes) describes them. Error codes, exit codes and messages stay the same.
+- An unknown command or option lists the proposed names in `error.details.suggestions`.
+- A command that is given an ended task says so: `error.details.archived` and the hint name its archive directory. The task can be given by id, slug, directory name or former path.
+- A file that a newer version may have written is reported as such. For a higher `schema_version`, `error.details` has `fileVersion` and `supportedVersion`; for unknown keys, `unknownKeys` has their full paths. The hint gives the upgrade command. Such files are still refused.
+
+### Changed
+
+- The errors of a `hooks.json` that does not parse or validate have a hint that names the file.
+- A `launch.yaml` with `schema_version: 1` that has `remote_targets` or `remote_apps` is refused with the hint to change `schema_version` to 2.
+- When a lock cannot be reclaimed by running the command again, the hint says what to do first: make the directory of the lock writable (mirror, registry, business registry, config and pool config locks), or delete the pool fill lock that an interrupted takeover blocks.
+- A mirror lock whose holder is gone or unknown when the wait for it ends has `details.retryable` `true` instead of `false`, because the next command reclaims it. The hint says to run the command again, and to use `cache unlock` only if it times out on the lock again. `details.ownerAlive` is unchanged.
+
 ## 0.2.1 — Dependency security updates
 
 ### Security

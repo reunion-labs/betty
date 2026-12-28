@@ -6,6 +6,7 @@ import YAML from 'yaml';
 import { z } from 'zod';
 import { currentIdentity } from './distribution.js';
 import { configError } from './errors.js';
+import { fileSchemaDetails, fileSchemaHint } from './file-schema.js';
 import { schemaIssues } from './fsutil.js';
 import { readEnvVar } from './identity.js';
 import { remoteAppSchema, remoteIdSchema, remoteTargetSchema } from './remote-config.js';
@@ -107,10 +108,13 @@ const launchConfigV1Schema = z
   })
   .strict();
 
+// The highest version, of the two that are read, and the keys that only it has.
+const LAUNCH_SCHEMA_VERSION = 2;
+const LAUNCH_V2_KEYS = ['remote_targets', 'remote_apps'];
 const launchConfigSchema = z.discriminatedUnion('schema_version', [
   launchConfigV1Schema,
   launchConfigV1Schema.extend({
-    schema_version: z.literal(2),
+    schema_version: z.literal(LAUNCH_SCHEMA_VERSION),
     remote_targets: z.record(remoteIdSchema, remoteTargetSchema).optional(),
     remote_apps: z.record(remoteIdSchema, remoteAppSchema).optional()
   }).strict()
@@ -127,10 +131,12 @@ export function defaultLaunchConfig(): LaunchConfig {
 function validateLaunchConfig(value: unknown, filePath: string): LaunchConfig {
   const result = checkSchema(launchConfigSchema, value);
   if (!result.success) {
-    throw configError('Launch config schema validation failed.', 'Fix the launch.yaml fields or remove the file to use defaults.', {
-      filePath,
-      issues: schemaIssues(result.issues)
-    });
+    const details = fileSchemaDetails(value, result.issues, LAUNCH_SCHEMA_VERSION);
+    // Only the schema of version 1 can call these keys unknown: they are neither misspelled nor from a newer version.
+    const hint = details.unknownKeys?.every((key) => LAUNCH_V2_KEYS.includes(key))
+      ? `Only schema_version ${LAUNCH_SCHEMA_VERSION} has ${details.unknownKeys.join(' and ')}. Change schema_version from 1 to ${LAUNCH_SCHEMA_VERSION} in ${filePath}; the other fields keep their meaning.`
+      : fileSchemaHint(details, filePath, 'Fix the launch.yaml fields or remove the file to use defaults.');
+    throw configError('Launch config schema validation failed.', hint, { filePath, issues: schemaIssues(result.issues), ...details });
   }
   return result.data;
 }

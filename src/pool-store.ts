@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { atomicWrite, ensureDir, exists, readJson, removeTree } from './fsutil.js';
+import { STALE_RECOVERY_CLAIM_MS } from './hooks-lock.js';
 import { processAlive } from './hooks-process.js';
 import { rootPaths } from './paths.js';
 import { TERMINATING_INFIX, spawnBackgroundReclaim } from './reclaim.js';
@@ -394,8 +395,12 @@ export interface PoolLockOwner {
 }
 
 export async function readPoolLockOwner(paths: PoolPaths): Promise<PoolLockOwner | null> {
+  return readLockRecord(paths.lock);
+}
+
+async function readLockRecord(file: string): Promise<PoolLockOwner | null> {
   try {
-    const owner = JSON.parse(await fs.readFile(paths.lock, 'utf8')) as Partial<PoolLockOwner>;
+    const owner = JSON.parse(await fs.readFile(file, 'utf8')) as Partial<PoolLockOwner>;
     return typeof owner.pid === 'number' && typeof owner.startedAt === 'string' && typeof owner.nonce === 'string' ? (owner as PoolLockOwner) : null;
   } catch {
     return null;
@@ -410,13 +415,35 @@ export function poolLockLive(owner: PoolLockOwner | null, now = Date.now()): own
   return now - Date.parse(renewed) < POOL_LOCK_STALE_MS;
 }
 
+// The marker a takeover links while it removes the lock of `dead`. It holds the owner record of the process taking over.
+function takeoverMarker(paths: PoolPaths, dead: PoolLockOwner | null): string {
+  return `${paths.lock}.reap-${dead?.nonce ?? 'unreadable'}`;
+}
+
+// Whether another try may get a fill lock that was just refused. It may, whether the holder is live, gone or unreadable:
+// a live one ends, and the next try takes over any other. Only a takeover that was killed halfway stops that: nothing
+// removes its marker, so every later try for the same dead lock is refused. A takeover takes milliseconds, so a marker
+// as old as a stale recovery claim of a Hook lock was left by one, even when its pid runs: another process has it now.
+export async function poolLockRetryable(paths: PoolPaths): Promise<boolean> {
+  const holder = await readPoolLockOwner(paths);
+  if (poolLockLive(holder) || !(await exists(paths.lock))) {
+    return true;
+  }
+  const marker = takeoverMarker(paths, holder);
+  const taker = await readLockRecord(marker);
+  if (taker === null) {
+    return !(await exists(marker));
+  }
+  // A time that cannot be read makes the comparison false: such a marker is a leftover too.
+  return processAlive(taker.pid) && Date.now() - Date.parse(taker.startedAt) < STALE_RECOVERY_CLAIM_MS;
+}
+
 // A lock whose process is gone, or older than POOL_LOCK_STALE_MS, is taken over;
 // of several processes that find it dead, the first to link a marker named after
 // the dead owner removes it, and only if it is still that owner's file, so that
 // nobody removes the lock of a process that took over a moment earlier.
 async function takeOverDeadLock(paths: PoolPaths, dead: PoolLockOwner | null, staged: string): Promise<boolean> {
-  const marker = dead?.nonce ?? 'unreadable';
-  const reaping = `${paths.lock}.reap-${marker}`;
+  const reaping = takeoverMarker(paths, dead);
   try {
     await fs.link(staged, reaping);
   } catch (error) {
@@ -427,7 +454,7 @@ async function takeOverDeadLock(paths: PoolPaths, dead: PoolLockOwner | null, st
   }
   try {
     const current = await readPoolLockOwner(paths);
-    if ((current?.nonce ?? 'unreadable') !== marker || poolLockLive(current)) {
+    if (takeoverMarker(paths, current) !== reaping || poolLockLive(current)) {
       return false;
     }
     await fs.rm(paths.lock, { force: true });

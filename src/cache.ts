@@ -1,10 +1,11 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { SUBCODES, subcodeDetails } from './error-subcodes.js';
 import { configError, gitError, validationError } from './errors.js';
-import { acquireDirLock, dirSize, ensureDir, exists, isProcessAlive, readJson, readLockOwner, removeLockIfOwner, removePath, writeJson, type LockOwner } from './fsutil.js';
+import { acquireDirLock, dirSize, ensureDir, exists, isProcessAlive, isWritableDirectory, readJson, readLockOwner, removeLockIfOwner, removePath, writeJson, type LockOwner } from './fsutil.js';
 import { canonicalHookPath } from './hooks-store.js';
 import { rootPaths } from './paths.js';
-import { acquirePoolLock, poolPaths, purgePool } from './pool-store.js';
+import { acquirePoolLock, poolLockRetryable, poolPaths, purgePool } from './pool-store.js';
 import { currentRepoSource, resolveRepoSource } from './registry.js';
 import { repoUsesMirror } from './materialization.js';
 import { rewrittenRemoteUrl } from './remote-url.js';
@@ -34,18 +35,21 @@ const LOCK_STALE_TTL_MS = 6 * 60 * 60 * 1000;
 
 // The timeout of the mirror lock. A holder that is still running is cloning, fetching, rebuilding or maintaining
 // (`cache gc --execute`) the mirror, which can take minutes: the command can be run again once it ends, and forcing the
-// lock would break the holder. Only a lock whose owner is gone (or unknown) needs
-// `cache unlock`. Exported for its tests: the timeout of a dead owner cannot be reached through a real wait, because
-// the first attempt reclaims a dead holder.
+// lock would break the holder. A holder that is gone or unknown (it died, or released the lock, after the wait began)
+// needs nothing either: the next command reclaims the lock with its first attempt. `cache unlock` is for a lock that
+// stays all the same. Only in a directory that this user cannot write can no command take or reclaim the lock.
+// Exported for its tests: a wait does not end on a lock that its first attempt can reclaim.
 export function lockTimeoutError(dir: string, owner: LockOwner | null): Error {
   const ownerAlive = owner !== null && isProcessAlive(owner.pid);
-  return gitError(
-    `Timed out waiting for lock: ${dir}`,
-    ownerAlive
-      ? `Another ${cliName()} command (pid ${owner.pid}, since ${owner.at}) holds this lock while it clones, fetches, rebuilds or maintains (cache gc --execute) the mirror, which can take minutes. Run the command again once that command ends; the lock is released then. Do not force the lock while it is running.`
-      : `Run \`${cliName()} cache unlock ${path.basename(dir, '.lock')}\` after confirming the owner process is gone; the Skill reference on locks (skills/${currentNames().skillName}/references/hooks.md) says when --force is needed.`,
-    { lockDir: dir, owner, ownerAlive, retryable: ownerAlive }
-  );
+  const directory = path.dirname(dir);
+  const retryable = isWritableDirectory(directory);
+  let hint = `The holder of this lock is gone or unknown. Run the command again: it reclaims the lock when it starts. Only if it times out on this lock again, run \`${cliName()} cache unlock ${path.basename(dir, '.lock')}\`; the Skill reference on locks (skills/${currentNames().skillName}/references/hooks.md) says when --force is needed.`;
+  if (!retryable) {
+    hint = `This user cannot write ${directory}, so the lock can neither be reclaimed nor taken. Make the directory writable, then run the command again.`;
+  } else if (ownerAlive) {
+    hint = `Another ${cliName()} command (pid ${owner.pid}, since ${owner.at}) holds this lock while it clones, fetches, rebuilds or maintains (cache gc --execute) the mirror, which can take minutes. Run the command again once that command ends; the lock is released then. Do not force the lock while it is running.`;
+  }
+  return gitError(`Timed out waiting for lock: ${dir}`, hint, { lockDir: dir, owner, ownerAlive, ...subcodeDetails(SUBCODES.lockHeld, retryable) });
 }
 
 async function acquireLock(lockDir: string): Promise<() => Promise<void>> {
@@ -679,10 +683,13 @@ export async function rebuildCache(
     const hadPool = await exists(pool.dir);
     const fill = await acquirePoolLock(pool);
     if (fill === null) {
+      const retryable = await poolLockRetryable(pool);
       throw validationError(
         `A pool fill of ${repoName} is running.`,
-        `Wait until it ends (\`${cliName()} pool status ${repoName} --json\` shows fill.running), then retry.`,
-        { repo: repoName, pool: pool.dir }
+        retryable
+          ? `Wait until it ends (\`${cliName()} pool status ${repoName} --json\` shows fill.running), then retry.`
+          : `The fill that held the lock is gone, and an interrupted takeover of its lock blocks every later one. Check that no fill runs (\`${cliName()} pool status ${repoName} --json\` shows fill.running), delete ${pool.lock}, then retry.`,
+        { repo: repoName, pool: pool.dir, ...subcodeDetails(SUBCODES.lockHeld, retryable) }
       );
     }
     try {

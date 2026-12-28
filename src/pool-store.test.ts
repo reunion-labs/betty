@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { STALE_RECOVERY_CLAIM_MS } from './hooks-lock.js';
 import { git } from './shell.js';
 import { lockedWorktrees } from './worktree.js';
 import {
@@ -20,6 +21,7 @@ import {
   poolClaimLocks,
   poolLockLive,
   poolLockReason,
+  poolLockRetryable,
   poolPaths,
   publishEntry,
   purgePool,
@@ -446,7 +448,10 @@ describe('fill lock', () => {
     expect(owner).toMatchObject({ pid: process.pid });
     expect(poolLockLive(owner)).toBe(true);
     expect(await acquirePoolLock(paths)).toBeNull();
+    // Another try is worth it while the holder is alive, and once it has released the lock.
+    expect(await poolLockRetryable(paths)).toBe(true);
     await first!.release();
+    expect(await poolLockRetryable(paths)).toBe(true);
     expect(await exists(paths.lock)).toBe(false);
     expect(poolLockLive(await readPoolLockOwner(paths))).toBe(false);
 
@@ -515,6 +520,7 @@ describe('fill lock', () => {
   ])('takes over a lock %s', async (_label, content) => {
     await fs.mkdir(paths.dir, { recursive: true });
     await fs.writeFile(paths.lock, content());
+    expect(await poolLockRetryable(paths)).toBe(true);
     const lock = await acquirePoolLock(paths);
     expect(lock).not.toBeNull();
     expect((await readPoolLockOwner(paths))?.pid).toBe(process.pid);
@@ -535,6 +541,22 @@ describe('fill lock', () => {
       expect(owner?.pid).toBe(process.pid);
       expect(await fs.readdir(paths.dir)).toEqual(['fill.lock']);
       await results.find((lock) => lock)!.release();
+    });
+
+    const taker = (pid: number, ageMs: number) => ({ pid, startedAt: new Date(Date.now() - ageMs).toISOString(), nonce: 'taker' });
+    it.each([
+      ['of a live process, which finishes it', () => taker(process.pid, 0), true],
+      ['of a live process that is nearly too old', () => taker(process.pid, STALE_RECOVERY_CLAIM_MS - 60_000), true],
+      ['of a process that was killed, whose marker nothing removes', () => taker(deadPid(), 0), false],
+      ['of a process that was killed and whose PID another process has now', () => taker(process.pid, STALE_RECOVERY_CLAIM_MS + 1000), false],
+      ['whose marker has no time that can be read', () => ({ ...taker(process.pid, 0), startedAt: 'now' }), false],
+      ['that left a damaged marker', () => 'damaged', false]
+    ])('is refused during a takeover %s', async (_label, marker, retryable) => {
+      await deadLock();
+      await fs.writeFile(`${paths.lock}.reap-dead-owner`, JSON.stringify(marker()));
+      expect(await acquirePoolLock(paths)).toBeNull();
+      expect(await acquirePoolLock(paths)).toBeNull();
+      expect(await poolLockRetryable(paths)).toBe(retryable);
     });
 
     it('leaves the lock to a contender that is already removing it', async () => {

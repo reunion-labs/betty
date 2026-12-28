@@ -135,8 +135,9 @@ const manifestTaskSchema = z
   })
   .strict();
 
+const MANIFEST_SCHEMA_VERSION = 3;
 export const manifestSchema = z.object({
-  schema_version: z.literal(3),
+  schema_version: z.literal(MANIFEST_SCHEMA_VERSION),
   task: manifestTaskSchema,
   defaults: z
     .object({
@@ -197,6 +198,7 @@ const MANIFEST_LABEL = 'Manifest';
 // The manifest is the source of truth of a task: the hint asks for the smallest repair.
 const MANIFEST_FILE: YamlFile = {
   label: MANIFEST_LABEL,
+  schemaVersion: MANIFEST_SCHEMA_VERSION,
   hint: 'Fix context/manifest.yaml of the task (details.line and details.column, or details.issues, say where) and change nothing else in it; it is the source of truth of the task.'
 };
 
@@ -217,7 +219,7 @@ export async function readManifest(taskRoot: string): Promise<Manifest> {
   return validateManifest(await readYaml<unknown>(filePath, null, MANIFEST_FILE), filePath, MANIFEST_FILE);
 }
 
-const manifestHeaderSchema = z.object({ schema_version: z.literal(3), task: manifestTaskSchema });
+const manifestHeaderSchema = z.object({ schema_version: z.literal(MANIFEST_SCHEMA_VERSION), task: manifestTaskSchema });
 
 // The task block of a manifest, read from the text before its first top-level
 // `defaults:` or `repos:` key: writeManifest emits schema_version and task

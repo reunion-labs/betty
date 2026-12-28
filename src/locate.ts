@@ -1,5 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { taskNotFoundError } from './archived-tasks.js';
+import { SUBCODES, subcodeDetails } from './error-subcodes.js';
 import { configError } from './errors.js';
 import { exists } from './fsutil.js';
 import { readManifest, readManifestIf } from './manifest.js';
@@ -19,7 +21,7 @@ async function findActiveTaskRoot(root: string, selector: string): Promise<strin
   }
   const tasksDir = rootPaths(root).tasks;
   if (!(await exists(tasksDir))) {
-    throw configError(`Task not found: ${trimmed}`, 'No active tasks exist under this root yet.', { selector: trimmed });
+    throw await taskNotFoundError(root, trimmed, 'No active tasks exist under this root yet.', { selector: trimmed });
   }
   // Anchor containment on the real root, not on tasks/ itself: if <root>/tasks is a
   // symlink that escapes the root, its own realpath would otherwise become a
@@ -78,9 +80,9 @@ async function findActiveTaskRoot(root: string, selector: string): Promise<strin
     return merged[0];
   }
   if (merged.length > 1) {
-    throw configError(`Ambiguous task: ${trimmed}`, 'Pass the exact task directory name.', { selector: trimmed, matches: merged });
+    throw configError(`Ambiguous task: ${trimmed}`, 'Pass the exact task directory name.', { selector: trimmed, matches: merged, ...subcodeDetails(SUBCODES.taskAmbiguous, false) });
   }
-  throw configError(`Task not found: ${trimmed}`, 'Pass an exact active task id, slug, or task directory name.', { selector: trimmed });
+  throw await taskNotFoundError(root, trimmed, 'Pass an exact active task id, slug, or task directory name.', { selector: trimmed });
 }
 
 

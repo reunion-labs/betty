@@ -9,11 +9,12 @@ import { z } from 'zod';
 import { cmuxLauncher } from './cmux.js';
 import { CliError, configError, describeThrown, isCliError, unexpectedError } from './errors.js';
 import { corePackage, currentIdentity, bundledPlugins, distributionGeneration, getDistribution, isDistributionText } from './distribution.js';
+import { fileSchemaDetails, fileSchemaHint, type FileSchemaDetails } from './file-schema.js';
 import { isProductIdentity } from './identity.js';
 import { resolveRoot, unguardedRootStorage } from './paths.js';
 import { PLUGIN_API_VERSION, type CheckoutProvider, type Plugin, type TerminalLauncher } from './plugin-api.js';
 import { RESERVED_CHECKOUT_TYPES, RESERVED_FLAG_CLAIMS, RESERVED_RUNTIME_KEYS, flagClaims } from './reserved-names.js';
-import { adoptSchema, parseSchemaOrThrow } from './schema-check.js';
+import { adoptSchema, checkSchema, SchemaCheckError } from './schema-check.js';
 import { OPEN_RESULT_CORE_KEYS, builtinTerminalIds } from './terminals.js';
 
 export type PluginFailureReason =
@@ -30,7 +31,8 @@ export type PluginSource = 'bundled' | 'config';
 export interface PluginFailure {
   code: string;
   message: string;
-  details: { plugin: string | null; module: string | null; reason: PluginFailureReason };
+  /** The fields of `FileSchemaDetails` are those of an invalid plugins.yaml that a newer version may have written. */
+  details: { plugin: string | null; module: string | null; reason: PluginFailureReason } & FileSchemaDetails;
 }
 
 export interface PluginRecord {
@@ -59,8 +61,9 @@ export interface PluginsListResult {
   plugins: PluginRecord[];
 }
 
+const PLUGINS_SCHEMA_VERSION = 1;
 const pluginsConfigSchema = z.object({
-  schema_version: z.literal(1),
+  schema_version: z.literal(PLUGINS_SCHEMA_VERSION),
   plugins: z.array(z.object({
     module: z.string().min(1),
     enabled: z.boolean().default(true),
@@ -118,8 +121,8 @@ export function prescanRoot(args: string[]): string | undefined {
 // The failures this loader made. Plugin code cannot reach the set, so a thrown error that imitates a failure record is still the plugin's own error.
 const ownFailures = new WeakSet<CliError>();
 
-function failure(reason: PluginFailureReason, message: string, plugin: string | null, module: string | null): CliError {
-  const created = configError(message, 'Run `plugins list --json` for the load status of every plugin.', { plugin, module, reason });
+function failure(reason: PluginFailureReason, message: string, plugin: string | null, module: string | null, file: FileSchemaDetails = {}): CliError {
+  const created = configError(message, 'Run `plugins list --json` for the load status of every plugin.', { plugin, module, reason, ...file });
   ownFailures.add(created);
   return created;
 }
@@ -377,12 +380,19 @@ async function importExport(spec: string, config: Record<string, unknown>): Prom
 function readConfig(root: string): { module: string; config: Record<string, unknown> }[] {
   const file = pluginsConfigPath(root);
   if (!fs.existsSync(file)) return [];
+  const invalid = (error: unknown, details?: FileSchemaDetails) =>
+    failure('invalid-config', `${file} is not a valid plugins.yaml: ${describeThrown(error)}`, null, file, details);
+  let value: unknown;
   try {
-    const parsed = parseSchemaOrThrow(pluginsConfigSchema, YAML.parse(fs.readFileSync(file, 'utf8')));
-    return parsed.plugins.filter((entry) => entry.enabled).map(({ module, config }) => ({ module, config }));
+    value = YAML.parse(fs.readFileSync(file, 'utf8'));
   } catch (error) {
-    throw failure('invalid-config', `${file} is not a valid plugins.yaml: ${describeThrown(error)}`, null, file);
+    throw invalid(error);
   }
+  const parsed = checkSchema(pluginsConfigSchema, value);
+  if (!parsed.success) {
+    throw invalid(new SchemaCheckError(parsed.issues), fileSchemaDetails(value, parsed.issues, PLUGINS_SCHEMA_VERSION));
+  }
+  return parsed.data.plugins.filter((entry) => entry.enabled).map(({ module, config }) => ({ module, config }));
 }
 
 /** The failure a thrown value stands for: a failure this loader created, as it is, anything else (a getter that threw, a non-Error value) as `invalid-export`. */
@@ -508,7 +518,9 @@ export async function loadPluginRegistry(args: string[]): Promise<PluginRegistry
 export function firstPluginFailure(value: PluginRegistry): CliError | null {
   const failed = value.records.find((record) => record.error);
   if (!failed?.error) return null;
-  return configError(failed.error.message, 'Fix or disable the plugin, then retry; `plugins list --json` shows every plugin.', failed.error.details);
+  const { message, details } = failed.error;
+  // Only an invalid plugins.yaml changes the hint; its path is then details.module.
+  return configError(message, fileSchemaHint(details, details.module as string, 'Fix or disable the plugin, then retry; `plugins list --json` shows every plugin.'), details);
 }
 
 /** Wraps an exception thrown by plugin code; core errors pass through unchanged. */

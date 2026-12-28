@@ -307,28 +307,62 @@ describe('the remote settings of a mirror', () => {
 });
 
 describe('the timeout of the mirror lock', () => {
-  const lockDir = '/root/cache/locks/big-repo.lock';
+  const lockDir = () => path.join(rootPaths(root).locks, 'big-repo.lock');
+  const timeout = async () => lockTimeoutError(lockDir(), await readLockOwner(lockDir())) as import('./errors.js').CliError;
+  const DEAD_PID = 2147483647;
+
+  beforeEach(async () => {
+    await fs.mkdir(rootPaths(root).locks, { recursive: true });
+  });
 
   it('tells a live holder to be waited for: retry in a minute, do not force', () => {
     const owner = { pid: process.pid, at: '2026-12-18T10:00:00.000Z' };
-    const error = lockTimeoutError(lockDir, owner) as import('./errors.js').CliError;
-    expect(error).toMatchObject({
-      code: 'GIT_CACHE_ERROR',
-      exitCode: 4,
-      message: `Timed out waiting for lock: ${lockDir}`,
-      details: { lockDir, owner, ownerAlive: true, retryable: true }
-    });
+    const error = lockTimeoutError(lockDir(), owner) as import('./errors.js').CliError;
+    expect(error).toMatchObject({ code: 'GIT_CACHE_ERROR', exitCode: 4, message: `Timed out waiting for lock: ${lockDir()}` });
+    expect(error.details).toEqual({ lockDir: lockDir(), owner, ownerAlive: true, subcode: 'lock-held', retryable: true });
     expect(error.hint).toBe(
       `Another betty command (pid ${process.pid}, since 2026-12-18T10:00:00.000Z) holds this lock while it clones, fetches, rebuilds or maintains (cache gc --execute) the mirror, which can take minutes. Run the command again once that command ends; the lock is released then. Do not force the lock while it is running.`
     );
   });
 
   it.each([
-    ['whose process is gone', { pid: 99_999_997, at: '2026-12-18T10:00:00.000Z' }],
-    ['that has no readable owner', null]
-  ])('keeps the unlock hint for a lock %s, and is not retryable', (_label, owner) => {
-    const error = lockTimeoutError(lockDir, owner) as import('./errors.js').CliError;
-    expect(error.details).toEqual({ lockDir, owner, ownerAlive: false, retryable: false });
-    expect(error.hint).toBe('Run `betty cache unlock big-repo` after confirming the owner process is gone; the Skill reference on locks (skills/betty/references/hooks.md) says when --force is needed.');
+    ['whose process is gone', `${DEAD_PID}\n2026-12-18T10:00:00.000Z\n`, { pid: DEAD_PID, at: '2026-12-18T10:00:00.000Z' }],
+    ['without an owner file', null, null],
+    ['with an empty owner file', '', null],
+    ['with a damaged owner file', 'damaged\n', null],
+    ['that was just released', undefined, null]
+  ])('is worth another try for a lock %s, which the next command then gets', async (_label, content, owner) => {
+    if (content !== undefined) await fs.mkdir(lockDir());
+    if (content) await fs.writeFile(path.join(lockDir(), 'owner'), content);
+    if (content === '') await fs.writeFile(path.join(lockDir(), 'owner'), '');
+    const error = await timeout();
+    expect(error).toMatchObject({ code: 'GIT_CACHE_ERROR', exitCode: 4, message: `Timed out waiting for lock: ${lockDir()}` });
+    expect(error.details).toEqual({ lockDir: lockDir(), owner, ownerAlive: false, subcode: 'lock-held', retryable: true });
+    // First the same command again; `cache unlock` only for a lock that stays.
+    expect(error.hint).toBe('The holder of this lock is gone or unknown. Run the command again: it reclaims the lock when it starts. Only if it times out on this lock again, run `betty cache unlock big-repo`; the Skill reference on locks (skills/betty/references/hooks.md) says when --force is needed.');
+    const source = await makeSourceRepo(sources, 'big-repo');
+    await expect(ensureMirror(root, 'big-repo', localSource(source))).resolves.toMatchObject({ status: 'initialized' });
+    expect(await exists(lockDir())).toBe(false);
+  });
+
+  it.skipIf(process.getuid?.() === 0).each([
+    ['whose process is gone', `${DEAD_PID}\n2026-12-18T10:00:00.000Z\n`, false],
+    ['without an owner file', null, false],
+    ['of a live process', `${process.pid}\n${new Date().toISOString()}\n`, true]
+  ])('is not worth another try for a lock %s in a directory that this user cannot write', async (_label, content, ownerAlive) => {
+    const { locks } = rootPaths(root);
+    await fs.mkdir(lockDir());
+    if (content) await fs.writeFile(path.join(lockDir(), 'owner'), content);
+    await fs.chmod(locks, 0o555);
+    try {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        await expect(acquireDirLock(lockDir(), { timeoutMs: 50, pollMs: 5, timeoutError: () => new Error('still held') })).rejects.toThrow('still held');
+      }
+      const error = await timeout();
+      expect(error).toMatchObject({ code: 'GIT_CACHE_ERROR', exitCode: 4, message: `Timed out waiting for lock: ${lockDir()}`, details: { ownerAlive, subcode: 'lock-held', retryable: false } });
+      expect(error.hint).toBe(`This user cannot write ${locks}, so the lock can neither be reclaimed nor taken. Make the directory writable, then run the command again.`);
+    } finally {
+      await fs.chmod(locks, 0o755);
+    }
   });
 });

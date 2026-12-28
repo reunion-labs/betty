@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { SUBCODES, subcodeDetails } from './error-subcodes.js';
 import { blockingError, validationError, type ExitCode } from './errors.js';
 import { readJson, writeJson } from './fsutil.js';
 import { hookStore, recordPath, listHookRuns, type HookEventRecord } from './hooks-store.js';
@@ -48,7 +49,9 @@ export async function assertHookOperationAvailable(root: string, slug: string, a
   if (['succeeded', 'failed', 'abandoned'].includes(operation.status)) return;
   throw blockingError('A lifecycle operation still owns this workspace.',
     'Inspect hooks operation; wait for a live operation, or explicitly abandon an interrupted one after checking its effects.',
-    { operationId: operation.id, status: operation.status, phase: operation.phase, taskRoot: operation.taskRoot });
+    { operationId: operation.id, status: operation.status, phase: operation.phase, taskRoot: operation.taskRoot,
+      // `running` only while its process is alive (see readHookOperation).
+      ...subcodeDetails(SUBCODES.lockHeld, operation.status === 'running') });
 }
 
 // Called only while holding operation:<slug>, before the referenced operation

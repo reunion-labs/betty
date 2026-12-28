@@ -74,7 +74,7 @@ it('automatically takes only a dead operation lock and records the old owner bef
 
 it.each([['recovery-task', null], ['recovery-task', 'run-id'], ['operation:fixture', 'run-id']] as const)('keeps ordinary dead workspace/run lock %s %s under manual recovery', async (taskId, runId) => {
   const { owner } = await deadLock(taskId, runId);
-  await expect(acquireHookWorkspaceLock(root, taskId, taskRoot, runId)).rejects.toMatchObject({ code: 'BLOCKING_STATE' });
+  await expect(acquireHookWorkspaceLock(root, taskId, taskRoot, runId)).rejects.toMatchObject({ code: 'BLOCKING_STATE', details: { subcode: 'lock-held', retryable: false } });
   expect((await listHookLocks(root))[0].id).toBe(owner.id);
   await expect(fs.stat(path.join(hookStore(root), 'lock-resolutions', owner.id + '.json'))).rejects.toMatchObject({ code: 'ENOENT' });
 });
@@ -97,7 +97,7 @@ it('allows one concurrent dead-operation-lock recovery and keeps its new owner l
 it.each([false, true])('abandons a dead operation without prepared runs when empty events exist: %s', async (withEvent) => {
   const event = withEvent ? await prepareHookEvent(root, taskRoot, manifest, 'workspace.create.before', { operation: 'create' }) : null;
   const old = await interrupted(event ? { 'workspace.create.before': event.id } : {});
-  await expect(assertHookOperationAvailable(root, 'fixture')).rejects.toMatchObject({ code: 'BLOCKING_STATE' });
+  await expect(assertHookOperationAvailable(root, 'fixture')).rejects.toMatchObject({ code: 'BLOCKING_STATE', details: { subcode: 'lock-held' } });
   expect((await readHookOperation(root, old.id)).status).toBe('unknown');
   await deadLock(); let executed = 0;
   expect(await beginHookOperation(root, taskRoot, manifest, 'create', {}, async () => { executed++; return { recovered: true }; })).toEqual({ recovered: true });
@@ -143,7 +143,7 @@ it('fails closed when an interrupted operation event is missing or malformed', a
 it.each([null, { pid: 0 }, { pid: 1.5 }, { taskId: 'other' }, { runId: 'run' }])('does not reclaim a dead operation lock with unverifiable owner %j', async (changed) => {
   const { target, owner } = await deadLock();
   await fs.writeFile(target, JSON.stringify(changed === null ? null : { ...owner, ...changed }));
-  await expect(acquireHookWorkspaceLock(root, 'operation:fixture', taskRoot)).rejects.toMatchObject({ code: 'BLOCKING_STATE' });
+  await expect(acquireHookWorkspaceLock(root, 'operation:fixture', taskRoot)).rejects.toMatchObject({ code: 'BLOCKING_STATE', details: { subcode: 'lock-held', retryable: false } });
   expect(JSON.parse(await fs.readFile(target, 'utf8'))).toEqual(changed === null ? null : { ...owner, ...changed });
 });
 
@@ -166,7 +166,8 @@ it.each(['missing', 'replaced', 'alive'])('rechecks the stale owner after claimi
       else await fs.writeFile(target, JSON.stringify({ ...owner, ...(change === 'replaced' ? { id: newHookId() } : { pid: process.pid }) }));
     }
   });
-  await expect(acquireHookWorkspaceLock(root, 'operation:fixture', taskRoot)).rejects.toMatchObject({ code: 'BLOCKING_STATE' });
+  // Whatever took its place, the next command gets the lock or recovers it.
+  await expect(acquireHookWorkspaceLock(root, 'operation:fixture', taskRoot)).rejects.toMatchObject({ code: 'BLOCKING_STATE', details: { subcode: 'lock-held', retryable: true } });
   await expect(fs.stat(path.join(hookStore(root), 'lock-resolutions', owner.id + '.json'))).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
@@ -228,9 +229,35 @@ it.each(['prepared', 'queued', 'running', 'unknown', 'future-state'])('does not 
   const { target, owner } = await deadLock(manifest.task.id);
   await expect(acquireHookWorkspaceLock(root, manifest.task.id, taskRoot, null, { recoverTeardown: true })).rejects.toMatchObject({ code: 'BLOCKING_STATE',
     message: 'Workspace Hook execution or teardown is locked.', hint: expect.stringContaining(`inspect \`betty hooks status ${run.id} --json\`, wait for each run or resolve it, then run this command again. Or inspect the workspace and run \`betty hooks unlock --task-id ${manifest.task.id} --lock-id ${owner.id} --note <text> --execute --json\``),
-    details: { owner, taskId: manifest.task.id, recovery: { declined: true, runIds: [run.id] } } });
+    details: { owner, taskId: manifest.task.id, recovery: { declined: true, runIds: [run.id] }, subcode: 'lock-held', retryable: ['queued', 'running'].includes(status) } });
   expect(JSON.parse(await fs.readFile(target, 'utf8'))).toEqual(owner);
   await expect(fs.stat(path.join(hookStore(root), 'lock-resolutions', owner.id + '.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+it.each([[['queued', 'running'], true], [['running', 'prepared'], false], [['queued', 'unknown'], false]] as const)('says whether a retry gets past a dead teardown lock that %j runs keep', async (statuses, retryable) => {
+  const runs: HookRun[] = [];
+  for (const status of statuses) runs.push(await taskRun(status));
+  const { owner } = await deadLock(manifest.task.id);
+  const acquire = () => acquireHookWorkspaceLock(root, manifest.task.id, taskRoot, null, { recoverTeardown: true });
+  const error = await acquire().then(() => { throw new Error('Expected a rejection'); }, (rejected) => rejected);
+  expect(error).toMatchObject({ code: 'BLOCKING_STATE', exitCode: 2, message: 'Workspace Hook execution or teardown is locked.', details: { owner, subcode: 'lock-held', retryable } });
+  expect([...error.details.recovery.runIds].sort()).toEqual(runs.map((run) => run.id).sort());
+  // The workers end their runs; nothing else happens before the retry.
+  for (const run of runs) if (run.status === 'queued' || run.status === 'running') await saveRun(root, { ...run, status: 'succeeded' });
+  if (retryable) await (await acquire())();
+  else await expect(acquire()).rejects.toMatchObject({ details: { subcode: 'lock-held', retryable: false } });
+});
+
+it.each([
+  ['a live process', process.pid, 0, true],
+  ['a process that exited', 2147483647, 0, false],
+  ['a process whose PID was reused since', process.pid, 6 * 60 * 1000, false]
+] as const)('says whether a retry gets past the recovery claim of %s', async (_label, pid, ageMs, retryable) => {
+  const { target, owner } = await deadLock();
+  await fs.writeFile(claimOf(target, owner.id), JSON.stringify({ id: newHookId(), taskId: owner.taskId, runId: null, pid, createdAt: new Date(Date.now() - ageMs).toISOString() }));
+  await expect(acquireHookWorkspaceLock(root, 'operation:fixture', taskRoot)).rejects.toMatchObject({
+    code: 'BLOCKING_STATE', message: 'Workspace Hook execution or teardown is locked.', details: { owner, subcode: 'lock-held', retryable }
+  });
 });
 
 it('ignores unfinished runs belonging to another task during explicit teardown recovery', async () => {
@@ -368,11 +395,31 @@ it('keeps the lock and the stale claim when hooks unlock cannot move the claim a
 it('reports no owner when the holder releases the lock while a contender reads it', async () => {
   vi.spyOn(fs, 'link').mockRejectedValueOnce(Object.assign(new Error('exists'), { code: 'EEXIST' }));
   await expect(acquireHookWorkspaceLock(root, manifest.task.id, taskRoot)).rejects.toMatchObject({
-    code: 'BLOCKING_STATE', message: expect.stringContaining('released'), hint: expect.stringContaining('again'), details: { owner: null, taskId: manifest.task.id }
+    code: 'BLOCKING_STATE', message: expect.stringContaining('released'), hint: expect.stringContaining('again'), details: { owner: null, taskId: manifest.task.id, subcode: 'lock-held', retryable: true }
   });
   const release = await acquireHookWorkspaceLock(root, manifest.task.id, taskRoot);
-  await expect(acquireHookWorkspaceLock(root, manifest.task.id, taskRoot)).rejects.toMatchObject({ message: expect.stringContaining('is locked'), details: { owner: expect.objectContaining({ pid: process.pid }) } });
+  await expect(acquireHookWorkspaceLock(root, manifest.task.id, taskRoot)).rejects.toMatchObject({ message: expect.stringContaining('is locked'), details: { owner: expect.objectContaining({ pid: process.pid }), subcode: 'lock-held', retryable: true } });
   await release();
+});
+
+it.each([['a live process', process.pid], ['a process that exited at once', 2147483647]] as const)('names a recovered lock that %s took first, which the next command gets', async (_label, pid) => {
+  const { target, owner } = await deadLock(), link = fs.link.bind(fs);
+  let attempts = 0;
+  vi.spyOn(fs, 'link').mockImplementation(async (...args) => {
+    if (String(args[1]) === target && ++attempts === 2) await fs.writeFile(target, JSON.stringify({ ...owner, id: newHookId(), pid }));
+    return link(...args);
+  });
+  const error = await acquireHookWorkspaceLock(root, 'operation:fixture', taskRoot).then(() => { throw new Error('Expected a rejection'); }, (rejected) => rejected);
+  expect(error).toMatchObject({ code: 'BLOCKING_STATE', exitCode: 2, message: 'Another process acquired the recovered Hook lock.' });
+  expect(error.details).toEqual({ taskId: 'operation:fixture', subcode: 'lock-held', retryable: true });
+});
+
+it.each([['a live', process.pid, true], ['an interrupted', 2147483647, false]] as const)('refuses a workspace that %s operation owns, and says whether waiting helps', async (_label, pid, retryable) => {
+  const operation = await interrupted({}, 'running', pid);
+  await expect(assertHookOperationAvailable(root, 'fixture')).rejects.toMatchObject({
+    code: 'BLOCKING_STATE', exitCode: 2, message: 'A lifecycle operation still owns this workspace.',
+    details: { operationId: operation.id, status: retryable ? 'running' : 'unknown', subcode: 'lock-held', retryable }
+  });
 });
 
 it('fails closed on a lock file that cannot be read', async () => {
@@ -381,10 +428,11 @@ it('fails closed on a lock file that cannot be read', async () => {
 });
 
 it.each([
-  [['running', 'unknown'], ['wait', 'resolve']],
-  [['queued'], ['wait']],
-  [['prepared'], ['resolve']]
-] as const)('names every live repo-cwd run, its state and the next command when %j runs block reclamation', async (statuses, commands) => {
+  [['running', 'unknown'], ['wait', 'resolve'], false],
+  [['queued', 'running'], ['wait'], true],
+  [['queued'], ['wait'], true],
+  [['prepared'], ['resolve'], false]
+] as const)('names every live repo-cwd run, its state and the next command when %j runs block reclamation', async (statuses, commands, retryable) => {
   const runs: HookRun[] = [];
   for (const status of statuses) {
     const run = { ...await taskRun(status, manifest.task.id, 'repo'), hookId: `install-${status}`, repo: { name: 'one' }, pid: status === 'queued' ? null : process.pid } as HookRun;
@@ -395,7 +443,8 @@ it.each([
   const error = await assertNoLiveRepoHooks(root, manifest.task.id).then(() => { throw new Error('Expected a rejection'); }, (rejected) => rejected);
   expect(error).toMatchObject({ code: 'BLOCKING_STATE', message: 'Repo-cwd Hooks may still be using this workspace.', details: {
     runIds: runs.map((run) => run.id),
-    runs: runs.map((run) => ({ id: run.id, hookId: run.hookId, repo: 'one', status: run.status, pid: run.pid, createdAt: run.createdAt, heartbeatAt: run.heartbeatAt }))
+    runs: runs.map((run) => ({ id: run.id, hookId: run.hookId, repo: 'one', status: run.status, pid: run.pid, createdAt: run.createdAt, heartbeatAt: run.heartbeatAt })),
+    subcode: 'hook-running', retryable
   } });
   expect(error.hint.includes('hooks wait')).toBe((commands as readonly string[]).includes('wait'));
   expect(error.hint.includes('hooks resolve')).toBe((commands as readonly string[]).includes('resolve'));
@@ -433,7 +482,7 @@ it("lets a crashed reaper's claim stop automatic recovery until hooks unlock tak
   const { target, owner } = await deadLock(), claim = claimOf(target, owner.id);
   await fs.writeFile(claim, JSON.stringify({ id: newHookId(), taskId: owner.taskId, runId: null, pid: 2147483647, createdAt: new Date().toISOString() }));
   await expect(acquireHookWorkspaceLock(root, 'operation:fixture', taskRoot)).rejects.toMatchObject({
-    code: 'BLOCKING_STATE', message: 'Workspace Hook execution or teardown is locked.', details: { owner, taskId: owner.taskId }
+    code: 'BLOCKING_STATE', message: 'Workspace Hook execution or teardown is locked.', details: { owner, taskId: owner.taskId, subcode: 'lock-held', retryable: false }
   });
   expect(JSON.parse(await fs.readFile(target, 'utf8'))).toEqual(owner);
   await expect(fs.stat(evidenceOf(owner.id))).rejects.toMatchObject({ code: 'ENOENT' });
@@ -463,7 +512,7 @@ it('keeps the lock and releases its claim when hooks unlock cannot save its evid
 it.each([['operation:fixture', {}], ['recovery-task', { recoverTeardown: true }]] as const)('reports no owner when the %s lock is released before a recovering contender reads it', async (taskId, options) => {
   vi.spyOn(fs, 'link').mockRejectedValueOnce(Object.assign(new Error('exists'), { code: 'EEXIST' }));
   await expect(acquireHookWorkspaceLock(root, taskId, taskRoot, null, options)).rejects.toMatchObject({
-    code: 'BLOCKING_STATE', message: 'Workspace Hook lock was released while this command checked it.', hint: 'Run the command again.', details: { owner: null, taskId }
+    code: 'BLOCKING_STATE', message: 'Workspace Hook lock was released while this command checked it.', hint: 'Run the command again.', details: { owner: null, taskId, subcode: 'lock-held', retryable: true }
   });
   expect(await listHookLocks(root)).toEqual([]);
   expect(await fs.readdir(path.join(hookStore(root), 'lock-claims'))).toEqual([]);
@@ -536,7 +585,7 @@ it.each(['held', 'released', 'evidence'] as const)('removes no lock and no claim
   vi.spyOn(fs, 'rename').mockImplementation(async (...args) => { if (when === 'evidence' && String(args[1]) === evidenceOf(owner.id)) await takeOver(); return rename(...args); });
   const kept = when === 'held' ? owner : live;
   await expect(acquireHookWorkspaceLock(root, 'operation:fixture', taskRoot)).rejects.toMatchObject({ code: 'BLOCKING_STATE',
-    message: 'Workspace Hook execution or teardown is locked.', hint: expect.stringContaining('Wait for the owner'), details: { owner: kept } });
+    message: 'Workspace Hook execution or teardown is locked.', hint: expect.stringContaining('Wait for the owner'), details: { owner: kept, subcode: 'lock-held', retryable: true } });
   expect(JSON.parse(await fs.readFile(target, 'utf8'))).toEqual(kept);
   if (when === 'held') {
     expect(await fs.readFile(claim, 'utf8')).toBe(unlocker);

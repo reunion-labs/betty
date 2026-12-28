@@ -6,6 +6,7 @@ import { assertHookListOrder, hookStage, sortByStage, type HookStage } from './h
 import path from 'node:path';
 import { z } from 'zod';
 import { configError } from './errors.js';
+import { fileSchemaDetails, fileSchemaHint } from './file-schema.js';
 import { assertRepoPathsUsable, repoWorkingPath } from './manifest.js';
 import { readRegistry } from './registry.js';
 import { checkSchema, parseSchemaOrThrow } from './schema-check.js';
@@ -52,8 +53,9 @@ const promptHookSchema = z.object({ ...commonHook,
 export const hookDefinitionSchema = z.union([scriptHookSchema, promptHookSchema]);
 export type HookExecutor = 'caller' | 'runner';
 
+const HOOK_SCHEMA_VERSION = 1;
 export const hookConfigSchema = z.object({
-  schema_version: z.literal(1),
+  schema_version: z.literal(HOOK_SCHEMA_VERSION),
   hooks: z.array(hookDefinitionSchema).default([])
 }).strict();
 export type HookDefinition = z.infer<typeof hookDefinitionSchema>;
@@ -143,10 +145,12 @@ export async function readHookConfig(base: string, scope: 'global' | 'repo', sub
   const configFile = await readHookFile(base, relative, { configPath });
   let raw: unknown;
   try { raw = JSON.parse(configFile.contents.toString('utf8')); }
-  catch (error) { throw configError('Invalid lifecycle Hook JSON.', undefined, { configPath, error: (error as SyntaxError).message }); }
+  catch (error) { throw configError('Invalid lifecycle Hook JSON.', `Fix ${configPath} (details.error says where).`, { configPath, error: (error as SyntaxError).message }); }
   const parsed = checkSchema(hookConfigSchema, raw);
   if (!parsed.success) {
-    throw configError('Invalid lifecycle Hook configuration.', undefined, { configPath, issues: parsed.issues });
+    const details = fileSchemaDetails(raw, parsed.issues, HOOK_SCHEMA_VERSION);
+    const hint = fileSchemaHint(details, configPath, `Fix ${configPath} (details.issues says where).`);
+    throw configError('Invalid lifecycle Hook configuration.', hint, { configPath, issues: parsed.issues, ...details });
   }
   const ids = new Set<string>();
   const files = new Map<string, HookFile>([[relative, configFile]]);

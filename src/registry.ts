@@ -1,8 +1,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
-import { blockingError, configError, validationError } from './errors.js';
-import { acquireDirLock, ensureDir, exists, readValidatedYaml, parseSchema, schemaIssues, writeYaml, type YamlFile } from './fsutil.js';
+import { SUBCODES, subcodeDetails } from './error-subcodes.js';
+import { blockingError, configError, validationError, type CliError } from './errors.js';
+import { acquireDirLock, ensureDir, exists, isWritableDirectory, readValidatedYaml, parseSchema, schemaIssues, writeYaml, type YamlFile, type LockOwner } from './fsutil.js';
 import { checkSchema } from './schema-check.js';
 import { rootPaths } from './paths.js';
 import { mirrorPath } from './cache.js';
@@ -63,6 +64,24 @@ const REGISTRY_LOCK_OWNERLESS_GRACE_MS = 2_000;
 const REGISTRY_LOCK_STALE_TTL_MS = 30_000;
 
 /**
+ * The timeout of a root file lock. Another try may get the lock whatever its state is: a live holder ends within
+ * milliseconds, and each try reclaims a lock whose process is gone, that has no owner file or that is too old. The one
+ * exception is a config directory that this user cannot write, where a lock can neither be reclaimed nor taken.
+ * Exported for its tests: a wait does not end on a lock that it can reclaim.
+ */
+export function rootFileLockTimeoutError(lockDir: string, owner: LockOwner | null, what: string, files: string): CliError {
+  const directory = path.dirname(lockDir);
+  const retryable = isWritableDirectory(directory);
+  return blockingError(
+    `Timed out waiting for the ${what} lock: ${lockDir}`,
+    retryable
+      ? `Another ${cliName()} command is changing ${files} (the holder is in details.owner). Retry in a moment; a lock whose process is gone, or that is older than 30 seconds, is reclaimed by the next command.`
+      : `This user cannot write ${directory}, so the lock can neither be reclaimed nor taken. Make the directory writable, then run the command again.`,
+    { lockDir, owner, ...subcodeDetails(SUBCODES.lockHeld, retryable) }
+  );
+}
+
+/**
  * Runs `work` while holding `<config dir>/<lockName>`, the lock of every read-modify-write of one root file. All root
  * files use the registry lock's timing; `what` and `files` only word the timeout error.
  */
@@ -78,12 +97,7 @@ export async function withRootFileLock<T>(
     pollMs: REGISTRY_LOCK_POLL_MS,
     ownerlessGraceMs: REGISTRY_LOCK_OWNERLESS_GRACE_MS,
     staleTtlMs: REGISTRY_LOCK_STALE_TTL_MS,
-    timeoutError: (lockDir, owner) =>
-      blockingError(
-        `Timed out waiting for the ${what} lock: ${lockDir}`,
-        `Another ${cliName()} command is changing ${files} (the holder is in details.owner). Retry in a moment; a lock whose process is gone, or that is older than 30 seconds, is reclaimed by the next command.`,
-        { lockDir, owner }
-      )
+    timeoutError: (lockDir, owner) => rootFileLockTimeoutError(lockDir, owner, what, files)
   });
   try {
     return await work();

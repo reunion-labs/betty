@@ -82,7 +82,44 @@
         },
         "details": {
           "description": "Context of the failure. Under --brief, details that carry a doctor report (a failing doctor, or a lifecycle command whose doctor gate failed) begin with brief: true, and each doctor report in them keeps only the checks that did not pass, as in the success result.",
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "subcode": {
+              "description": "Which failure this is, more exactly than the code. docs/cli-contract.md#subcodes lists the values; new ones may be added, so treat an unknown one as absent.",
+              "type": "string",
+              "pattern": "^[a-z]+(-[a-z]+)*$"
+            },
+            "retryable": {
+              "description": "Whether the same command, run again unchanged a little later, may succeed. Absent when the CLI cannot tell, as for a Git or network failure.",
+              "type": "boolean"
+            },
+            "suggestions": {
+              "description": "The names proposed for a misspelt command or option; absent when there are none.",
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 },
+              "minItems": 1
+            },
+            "archived": {
+              "description": "With subcode task-archived: the ended tasks that the selector names, the most recently ended first.",
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 5,
+              "items": {
+                "type": "object",
+                "required": ["id", "archiveRoot"],
+                "properties": {
+                  "id": { "type": "string", "minLength": 1 },
+                  "slug": { "type": "string", "minLength": 1 },
+                  "archiveRoot": { "type": "string", "minLength": 1, "description": "Absolute path of <root>/archive/<id>." },
+                  "endedAt": { "type": "string", "minLength": 1, "description": "From archive/index.jsonl; only for a task that was found by its slug." }
+                },
+                "additionalProperties": false
+              }
+            },
+            "fileVersion": { "type": "integer", "description": "With subcode unsupported-file-version: the schema_version of the file." },
+            "supportedVersion": { "type": "integer", "description": "With subcode unsupported-file-version: the highest schema_version this CLI reads." },
+            "unknownKeys": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "With subcode unknown-key: the full path of each key this CLI does not know." }
+          }
         }
       }
     }

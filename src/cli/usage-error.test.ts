@@ -28,11 +28,15 @@ afterEach(() => {
 
 describe('usage errors', () => {
   it.each([
-    [['ls', '--bogus'], 'ls', "unknown option '--bogus'", 'commander.unknownOption', 'betty ls --help'],
-    [['end', 'demo', '--dryrun'], 'end', "unknown option '--dryrun'\n(Did you mean --dry-run?)", 'commander.unknownOption', 'betty end --help'],
-    [['--bogus'], 'betty', "unknown option '--bogus'", 'commander.unknownOption', 'betty --help'],
-    [['frobnicate'], 'betty', "unknown command 'frobnicate'", 'commander.unknownCommand', 'betty --help'],
-    [['hooks', 'complete', 'x'], 'hooks', "unknown command 'complete'", 'commander.unknownCommand', 'betty hooks --help'],
+    [['ls', '--bogus'], 'ls', "unknown option '--bogus'", 'commander.unknownOption', 'betty ls --help', { subcode: 'unknown-option', retryable: false }],
+    [['end', 'demo', '--dryrun'], 'end', "unknown option '--dryrun'\n(Did you mean --dry-run?)", 'commander.unknownOption', 'betty end --help', { subcode: 'unknown-option', retryable: false, suggestions: ['--dry-run'] }],
+    [['--bogus'], 'betty', "unknown option '--bogus'", 'commander.unknownOption', 'betty --help', { subcode: 'unknown-option', retryable: false }],
+    [['frobnicate'], 'betty', "unknown command 'frobnicate'", 'commander.unknownCommand', 'betty --help', { subcode: 'unknown-command', retryable: false }],
+    [['lss'], 'betty', "unknown command 'lss'\n(Did you mean ls?)", 'commander.unknownCommand', 'betty --help', { subcode: 'unknown-command', retryable: false, suggestions: ['ls'] }],
+    [['hooks', 'plock'], 'hooks', "unknown command 'plock'\n(Did you mean one of locks, unlock?)", 'commander.unknownCommand', 'betty hooks --help', { subcode: 'unknown-command', retryable: false, suggestions: ['locks', 'unlock'] }],
+    [['hooks', 'complete', 'x'], 'hooks', "unknown command 'complete'", 'commander.unknownCommand', 'betty hooks --help', { subcode: 'unknown-command', retryable: false }],
+    // The caller's own text is no suggestion, even when it looks like the line Commander adds.
+    [['ls', "--zzzzzz'\n(Did you mean rm?)"], 'ls', "unknown option '--zzzzzz'\n(Did you mean rm?)'", 'commander.unknownOption', 'betty ls --help', { subcode: 'unknown-option', retryable: false }],
     [['status'], 'status', "missing required argument 'task'", 'commander.missingArgument', 'betty status --help'],
     [['child', 'create', 'parent'], 'child create', "missing required argument 'slug'", 'commander.missingArgument', 'betty child create --help'],
     [['hooks', 'wait', 'run', '--timeout'], 'hooks wait', "option '--timeout <seconds>' argument missing", 'commander.optionMissingArgument', 'betty hooks wait --help'],
@@ -50,7 +54,7 @@ describe('usage errors', () => {
     // `add-repo <task> api` (without --repo) used to fail with a misleading CONFIG_ERROR, `doctor <task> repair` ran a plain doctor.
     [['add-repo', 'demo', 'api'], 'add-repo', "too many arguments for 'add-repo'. Expected 1 argument but got 2.", 'commander.excessArguments', 'betty add-repo --help'],
     [['doctor', 'demo', 'repair'], 'doctor', "too many arguments for 'doctor'. Expected 1 argument but got 2.", 'commander.excessArguments', 'betty doctor --help']
-  ])('reports %j under --json as one VALIDATION_ERROR envelope on stderr, exit 1', async (args, command, message, commanderCode, help) => {
+  ] as Array<[string[], string, string, string, string, Record<string, unknown>?]>)('reports %j under --json as one VALIDATION_ERROR envelope on stderr, exit 1', async (args, command, message, commanderCode, help, added = {}) => {
     const root = await makeTempDir('betty-usage-');
     // --json goes first: `--root` at the end has no value in one case.
     const result = await runCli(['--json', '--root', root, ...args]);
@@ -60,7 +64,7 @@ describe('usage errors', () => {
     expect(JSON.parse(result.stderr[0])).toEqual({
       ok: false,
       command,
-      error: { code: 'VALIDATION_ERROR', message, hint: `Run \`${help}\` for usage.`, details: { commanderCode } }
+      error: { code: 'VALIDATION_ERROR', message, hint: `Run \`${help}\` for usage.`, details: { commanderCode, ...added } }
     });
     // Nothing is created in the root: the command never ran.
     expect(await fs.readdir(root)).toEqual([]);

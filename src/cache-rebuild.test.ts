@@ -358,7 +358,7 @@ describe('cache rebuild refuses a mirror that is still in use', () => {
     await expect(rebuildCache(root, 'repo-a', entry, true)).rejects.toMatchObject({
       code: 'VALIDATION_ERROR',
       message: 'A pool fill of repo-a is running.',
-      details: { repo: 'repo-a', pool: pool.dir }
+      details: { repo: 'repo-a', pool: pool.dir, subcode: 'lock-held', retryable: true }
     });
     expect(await exists(mirrorHead(root))).toBe(true);
     await fill.release();
@@ -374,6 +374,26 @@ describe('cache rebuild refuses a mirror that is still in use', () => {
     await expect(rebuildCache(root, 'repo-a', entry, true)).resolves.toMatchObject({ dryRun: false, fetched: { status: 'initialized' } });
     expect(fillLockWhileDeleting).toBe(process.pid);
     expect(await exists(pool.lock)).toBe(false);
+  });
+
+  // The one fill lock that the next command cannot take over: a takeover of it was killed and left its marker.
+  it('says that a retry is no use, and what to delete, when an interrupted takeover blocks the fill lock', async () => {
+    await initRoot(root);
+    const entry = await registered(root);
+    const pool = poolPaths(root, 'repo-a');
+    await fs.mkdir(pool.dir, { recursive: true });
+    const record = (nonce: string) => JSON.stringify({ pid: 2147483647, startedAt: new Date().toISOString(), nonce });
+    await fs.writeFile(pool.lock, record('gone'));
+    await fs.writeFile(`${pool.lock}.reap-gone`, record('taker'));
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await expect(rebuildCache(root, 'repo-a', entry, true)).rejects.toMatchObject({
+        code: 'VALIDATION_ERROR', exitCode: 1, message: 'A pool fill of repo-a is running.', hint: expect.stringContaining(`delete ${pool.lock}, then retry`),
+        details: { repo: 'repo-a', pool: pool.dir, subcode: 'lock-held', retryable: false }
+      });
+    }
+    // What the hint says works.
+    await fs.rm(pool.lock);
+    await expect(rebuildCache(root, 'repo-a', entry, true)).resolves.toMatchObject({ dryRun: false });
   });
 
   // The first fill of a repo makes its pool directory, so a repo without one may get a fill at any moment: the rebuild

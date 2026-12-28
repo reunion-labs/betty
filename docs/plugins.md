@@ -146,7 +146,7 @@ Plugin packages should also declare a `peerDependencies` range on the core for t
 
 ## Error model
 
-No new error codes. A load or validation failure is a `CONFIG_ERROR` (exit code 3) with `details: { plugin, module, reason }`, where `plugin` is the plugin name when known (else the module spec or `bundled[<index>]`, `null` for an invalid `plugins.yaml`), `module` is the package name or absolute path (`null` for bundled plugins, the file path for an invalid `plugins.yaml`) and `reason` is one of:
+No new error codes. A load or validation failure is a `CONFIG_ERROR` (exit code 3) with `details: { plugin, module, reason }`, to which a `plugins.yaml` with a higher `schema_version` or with unknown keys adds the fields of its [subcode](cli-contract.md#subcodes) (`subcode`, `retryable`, and `fileVersion` and `supportedVersion`, or `unknownKeys`). In them `plugin` is the plugin name when known (else the module spec or `bundled[<index>]`, `null` for an invalid `plugins.yaml`), `module` is the package name or absolute path (`null` for bundled plugins, the file path for an invalid `plugins.yaml`) and `reason` is one of:
 
 | reason | meaning |
 | --- | --- |

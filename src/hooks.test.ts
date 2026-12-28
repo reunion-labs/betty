@@ -222,7 +222,9 @@ describe('workspace lifecycle Hook integration', () => {
     const run = (await listHookRuns(root))[0];
     expect(['queued', 'running']).toContain(run.status);
     expect(await entries()).toEqual([]);
-    await expect(waitForHook(root, run.id, 0)).rejects.toThrow('not been cancelled');
+    await expect(waitForHook(root, run.id, 0)).rejects.toMatchObject({
+      code: 'BLOCKING_STATE', exitCode: 2, message: 'Timed out waiting for Hook; it has not been cancelled.', details: { runId: run.id, subcode: 'hook-running', retryable: true }
+    });
     await expect(endTask(root, taskRoot, true, { reclaim: 'sync' })).rejects.toThrow('may still be using');
     await fs.writeFile(gate, 'release');
     expect((await waitForHook(root, run.id, externalTimeout(10))).status).toBe('succeeded');

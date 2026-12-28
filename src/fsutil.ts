@@ -1,9 +1,11 @@
 import crypto from 'node:crypto';
+import { accessSync, constants } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import YAML, { type YAMLParseError } from 'yaml';
 import type { z } from 'zod';
 import { configError } from './errors.js';
+import { fileSchemaDetails, fileSchemaHint } from './file-schema.js';
 import { checkSchema, type SchemaIssue } from './schema-check.js';
 
 export interface LockOwner {
@@ -19,6 +21,16 @@ const LOCK_STALE_TTL_MS = 5 * 60 * 1000;
 export async function exists(filePath: string): Promise<boolean> {
   try {
     await fs.access(filePath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether this user can create and remove entries of the directory: without that, no lock in it can be taken or reclaimed. */
+export function isWritableDirectory(directory: string): boolean {
+  try {
+    accessSync(directory, constants.W_OK | constants.X_OK);
     return true;
   } catch {
     return false;
@@ -58,11 +70,13 @@ export async function writeJson(filePath: string, value: unknown): Promise<void>
 /**
  * A YAML file the core reads and the words it is reported in: `label` names it in the messages ("Repo registry"), and
  * `hint` tells the reader how to fix it, for a syntax error and a schema error alike (a check of a value that is about
- * to be written has none: the file is not what is wrong).
+ * to be written has none: the file is not what is wrong). `schemaVersion` is the highest `schema_version` this CLI reads,
+ * for a file that has one.
  */
 export interface YamlFile {
   label: string;
   hint?: string;
+  schemaVersion?: number;
 }
 
 function isErrno(error: unknown, ...codes: string[]): boolean {
@@ -111,11 +125,19 @@ export function schemaIssues(issues: SchemaIssue[]): Array<{ path: string; messa
   return issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message }));
 }
 
-/** `value` as `schema` reads it, or CONFIG_ERROR `<label> schema validation failed.` with `details.filePath` and `details.issues`. */
+/**
+ * `value` as `schema` reads it, or CONFIG_ERROR `<label> schema validation failed.` with `details.filePath` and
+ * `details.issues`; for a file that was read (it has a hint) also with what `fileSchemaDetails` makes of the failure.
+ */
 export function parseSchema<S extends z.ZodTypeAny>(schema: S, value: unknown, filePath: string, file: YamlFile): z.output<S> {
   const result = checkSchema(schema, value);
   if (!result.success) {
-    throw configError(`${file.label} schema validation failed.`, file.hint, { filePath, issues: schemaIssues(result.issues) });
+    const issues = schemaIssues(result.issues);
+    if (file.hint === undefined) {
+      throw configError(`${file.label} schema validation failed.`, undefined, { filePath, issues });
+    }
+    const details = fileSchemaDetails(value, result.issues, file.schemaVersion);
+    throw configError(`${file.label} schema validation failed.`, fileSchemaHint(details, filePath, file.hint), { filePath, issues, ...details });
   }
   return result.data as z.output<S>;
 }

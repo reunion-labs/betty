@@ -8,10 +8,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addBusinessRepo, readBusinessRegistry } from './business.js';
 import { ensureConfig, readConfig, setCheckoutWorkers, setRepoBackend } from './config.js';
-import { acquireDirLock } from './fsutil.js';
+import { acquireDirLock, readLockOwner } from './fsutil.js';
 import { initRoot } from './init.js';
 import { readPoolConfig, setPoolRepo } from './pool-config.js';
-import { addRepo } from './registry.js';
+import { addRepo, rootFileLockTimeoutError, withRootFileLock } from './registry.js';
 import { makeTempDir, makeTestRoot, removeTemporaries, rootPaths } from './testing/index.js';
 import { externalTimeout } from './testing/external-timeout.js';
 
@@ -140,6 +140,59 @@ describe('pool.yaml', () => {
   }, externalTimeout(120_000));
 });
 
+describe('a lock that was not acquired', () => {
+  const lockDir = () => path.join(rootPaths(root).configDir, 'config.lock');
+  const timeout = async () => rootFileLockTimeoutError(lockDir(), await readLockOwner(lockDir()), 'config', 'the config');
+  const leave = async (owner: string | null) => {
+    await fs.mkdir(lockDir());
+    if (owner !== null) await fs.writeFile(path.join(lockDir(), 'owner'), owner);
+    // Older than the moment that a new lock gets to write its owner file.
+    const old = new Date(Date.now() - 10_000);
+    await fs.utimes(lockDir(), old, old);
+  };
+  const deadOwner = () => `2147483647\n${new Date().toISOString()}\n`;
+
+  it.each([
+    ['whose holder is gone', () => leave(deadOwner())],
+    ['without an owner file', () => leave(null)],
+    ['with a damaged owner file', () => leave('damaged')],
+    ['that was just released', async () => undefined]
+  ])('is worth another try %s, because the next command takes it', async (_label, prepare) => {
+    await prepare();
+    const error = await timeout();
+    expect(error).toMatchObject({ code: 'BLOCKING_STATE', exitCode: 2, message: `Timed out waiting for the config lock: ${lockDir()}`, hint: expect.stringContaining('Retry in a moment') });
+    expect(error.details).toMatchObject({ lockDir: lockDir(), subcode: 'lock-held', retryable: true });
+    await expect(withRootFileLock(root, 'config.lock', 'config', 'the config', async () => 'done')).resolves.toBe('done');
+    expect(await exists(lockDir())).toBe(false);
+  });
+
+  it('is worth another try while its holder is alive', async () => {
+    const release = await acquireDirLock(lockDir(), { timeoutMs: 1000, pollMs: 5, timeoutError: () => new Error('unexpected') });
+    expect((await timeout()).details).toEqual({ lockDir: lockDir(), owner: { pid: process.pid, at: expect.any(String) }, subcode: 'lock-held', retryable: true });
+    await release();
+  });
+
+  it.skipIf(process.getuid?.() === 0).each([
+    ['whose holder is gone', () => deadOwner()],
+    ['without an owner file', () => null]
+  ])('is not worth another try %s in a directory that this user cannot write', async (_label, owner) => {
+    await leave(owner());
+    const directory = path.dirname(lockDir());
+    await fs.chmod(directory, 0o555);
+    try {
+      // No attempt can reclaim it: the wait ends on the lock each time.
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        await expect(acquireDirLock(lockDir(), { timeoutMs: 50, pollMs: 5, ownerlessGraceMs: 1, timeoutError: () => new Error('still held') })).rejects.toThrow('still held');
+      }
+      const error = await timeout();
+      expect(error).toMatchObject({ code: 'BLOCKING_STATE', exitCode: 2, message: `Timed out waiting for the config lock: ${lockDir()}`, details: { subcode: 'lock-held', retryable: false } });
+      expect(error.hint).toBe(`This user cannot write ${directory}, so the lock can neither be reclaimed nor taken. Make the directory writable, then run the command again.`);
+    } finally {
+      await fs.chmod(directory, 0o755);
+    }
+  });
+});
+
 describe('a lock held by a live process', () => {
   it('fails each writer with BLOCKING_STATE after ten seconds, naming the lock and the holder', async () => {
     await addRepo(root, 'svc', { gitUrl: 'git@example.local:team/svc.git' });
@@ -159,7 +212,7 @@ describe('a lock held by a live process', () => {
           code: 'BLOCKING_STATE',
           exitCode: 2,
           message: `Timed out waiting for the ${words[index]} lock: ${held[index]}`,
-          details: { lockDir: held[index], owner: { pid: process.pid } }
+          details: { lockDir: held[index], owner: { pid: process.pid }, subcode: 'lock-held', retryable: true }
         });
       });
       expect(failures[0].hint).toContain('changing the business registry');

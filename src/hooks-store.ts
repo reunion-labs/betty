@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { cliName } from './distribution.js';
+import { SUBCODES, subcodeDetails } from './error-subcodes.js';
 import { blockingError, validationError } from './errors.js';
 import { ensureDir, readJson, writeJson } from './fsutil.js';
 import { rootStorage } from './paths.js';
@@ -144,6 +145,11 @@ export async function listHookRuns(root: string, taskId?: string): Promise<HookR
   return runs.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
 }
 
+/** Whether an unfinished run ends without help: its worker is at work or about to start. Any other has to be inspected and resolved. */
+export function runEndsByItself(run: HookRun): boolean {
+  return run.status === 'queued' || run.status === 'running';
+}
+
 // `repos` narrows the check to Hook runs of those repositories (remove-repo only
 // needs its own targets to be idle).
 export async function assertNoLiveRepoHooks(root: string, taskId: string, repos?: string[]): Promise<void> {
@@ -151,15 +157,17 @@ export async function assertNoLiveRepoHooks(root: string, taskId: string, repos?
     (!repos || repos.includes(run.repo?.name as string)) &&
     ['prepared', 'queued', 'running', 'unknown'].includes(run.status));
   if (!unsafe.length) return;
-  const ids = (statuses: HookStatus[]) => unsafe.filter((run) => statuses.includes(run.status)).map((run) => run.id);
-  const active = ids(['queued', 'running']), stale = ids(['prepared', 'unknown']);
+  const ids = (endsByItself: boolean) => unsafe.filter((run) => runEndsByItself(run) === endsByItself).map((run) => run.id);
+  const active = ids(true), stale = ids(false);
   throw blockingError('Repo-cwd Hooks may still be using this workspace.', [
     ...(active.length ? [`Wait for each run with ${active.map((id) => `\`${cliName()} hooks wait ${id} --json\``).join(', ')}.`] : []),
     ...(stale.length ? [`Inspect ${stale.map((id) => `\`${cliName()} hooks status ${id} --json\``).join(', ')}; once no process uses the workspace, record that for each run with ${stale.map((id) => `\`${cliName()} hooks resolve ${id} --note <evidence> --execute --json\``).join(', ')}.`] : []),
     'Then run this command again.'
   ].join(' '), {
     runIds: unsafe.map((run) => run.id),
-    runs: unsafe.map((run) => ({ id: run.id, hookId: run.hookId, repo: run.repo!.name, status: run.status, pid: run.pid, createdAt: run.createdAt, heartbeatAt: run.heartbeatAt }))
+    runs: unsafe.map((run) => ({ id: run.id, hookId: run.hookId, repo: run.repo!.name, status: run.status, pid: run.pid, createdAt: run.createdAt, heartbeatAt: run.heartbeatAt })),
+    // One run that has to be resolved first keeps blocking the command.
+    ...subcodeDetails(SUBCODES.hookRunning, stale.length === 0)
   });
 }
 
@@ -178,7 +186,7 @@ export async function waitForHook(root: string, id: string, timeoutSeconds: numb
   for (;;) {
     const run = await readRun(root, id);
     if (!['queued', 'running'].includes(run.status)) return run;
-    if (Date.now() >= deadline) throw blockingError('Timed out waiting for Hook; it has not been cancelled.', undefined, { runId: id, status: run.status });
+    if (Date.now() >= deadline) throw blockingError('Timed out waiting for Hook; it has not been cancelled.', undefined, { runId: id, status: run.status, ...subcodeDetails(SUBCODES.hookRunning, true) });
     await new Promise((resolve) => setTimeout(resolve, Math.min(100, deadline - Date.now())));
   }
 }

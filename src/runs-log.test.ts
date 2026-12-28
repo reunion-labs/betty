@@ -211,7 +211,7 @@ describe('task run logs', () => {
         expect(JSON.parse(locked.stderr).error).toMatchObject({
           code: 'BLOCKING_STATE',
           message: 'Workspace Hook execution or teardown is locked.',
-          details: { taskId: `operation:${manifest.task.slug}` }
+          details: { taskId: `operation:${manifest.task.slug}`, subcode: 'lock-held', retryable: true }
         });
       }
     } finally {
@@ -229,7 +229,7 @@ describe('task run logs', () => {
       expect(JSON.parse(refused.stderr).error).toMatchObject({
         code: 'BLOCKING_STATE',
         message: 'A lifecycle operation still owns this workspace.',
-        details: { status: 'running', phase: 'mutation', taskRoot: task.taskRoot, operationId: expect.any(String) }
+        details: { status: 'running', phase: 'mutation', taskRoot: task.taskRoot, operationId: expect.any(String), subcode: 'lock-held', retryable: true }
       });
     }
     expect(await snapshotRuns(task.runsDir)).toEqual(before);
