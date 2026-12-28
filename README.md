@@ -14,9 +14,7 @@ Betty is an agent-first, non-interactive CLI for isolated multi-repository task 
 
 ## Why the name
 
-Betty is what Beatrice calls herself in *Re:ZERO -Starting Life in Another World-*. She keeps the Forbidden Library, a room of books set apart from the mansion around it, whose entrance can appear behind any door of the mansion. Betty does the same for a task: it keeps each task in a room of its own (worktrees, context files, hooks) and leaves how agents work to the agents. What is written in that room remains for whoever picks the work up next.
-
-Betty is an independent project, not affiliated with or endorsed by the authors or publishers of *Re:ZERO*.
+Betty is the spirit who keeps the Forbidden Library in *Re:ZERO -Starting Life in Another World-*, a room of books set apart from the mansion around it, whose entrance can appear behind any door of the mansion. Betty does the same for a task: it keeps each task in a room of its own (worktrees, context files, hooks) and leaves how agents work to the agents. What is written in that room remains for whoever picks the work up next.
 
 ## Install
 
