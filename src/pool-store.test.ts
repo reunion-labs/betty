@@ -1,5 +1,6 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { STALE_RECOVERY_CLAIM_MS } from './hooks-lock.js';
@@ -21,7 +22,6 @@ import {
   poolClaimLocks,
   poolLockLive,
   poolLockReason,
-  poolLockRetryable,
   poolPaths,
   publishEntry,
   purgePool,
@@ -448,10 +448,7 @@ describe('fill lock', () => {
     expect(owner).toMatchObject({ pid: process.pid });
     expect(poolLockLive(owner)).toBe(true);
     expect(await acquirePoolLock(paths)).toBeNull();
-    // Another try is worth it while the holder is alive, and once it has released the lock.
-    expect(await poolLockRetryable(paths)).toBe(true);
     await first!.release();
-    expect(await poolLockRetryable(paths)).toBe(true);
     expect(await exists(paths.lock)).toBe(false);
     expect(poolLockLive(await readPoolLockOwner(paths))).toBe(false);
 
@@ -505,6 +502,13 @@ describe('fill lock', () => {
     expect(await exists(paths.lock)).toBe(false);
   });
 
+  it('has no holder that is known when there is something in its place that cannot be read, which is left alone', async () => {
+    await fs.mkdir(paths.lock, { recursive: true });
+    expect(await readPoolLockOwner(paths)).toBeNull();
+    await expect(acquirePoolLock(paths)).rejects.toThrow(/directory/);
+    expect(await fs.readdir(paths.dir)).toEqual(['fill.lock']);
+  });
+
   it('does not remove a lock that another process took over meanwhile', async () => {
     const first = await acquirePoolLock(paths);
     await fs.writeFile(paths.lock, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), nonce: 'someone-else' }));
@@ -520,7 +524,6 @@ describe('fill lock', () => {
   ])('takes over a lock %s', async (_label, content) => {
     await fs.mkdir(paths.dir, { recursive: true });
     await fs.writeFile(paths.lock, content());
-    expect(await poolLockRetryable(paths)).toBe(true);
     const lock = await acquirePoolLock(paths);
     expect(lock).not.toBeNull();
     expect((await readPoolLockOwner(paths))?.pid).toBe(process.pid);
@@ -544,27 +547,168 @@ describe('fill lock', () => {
     });
 
     const taker = (pid: number, ageMs: number) => ({ pid, startedAt: new Date(Date.now() - ageMs).toISOString(), nonce: 'taker' });
-    it.each([
-      ['of a live process, which finishes it', () => taker(process.pid, 0), true],
-      ['of a live process that is nearly too old', () => taker(process.pid, STALE_RECOVERY_CLAIM_MS - 60_000), true],
-      ['of a process that was killed, whose marker nothing removes', () => taker(deadPid(), 0), false],
-      ['of a process that was killed and whose PID another process has now', () => taker(process.pid, STALE_RECOVERY_CLAIM_MS + 1000), false],
-      ['whose marker has no time that can be read', () => ({ ...taker(process.pid, 0), startedAt: 'now' }), false],
-      ['that left a damaged marker', () => 'damaged', false]
-    ])('is refused during a takeover %s', async (_label, marker, retryable) => {
-      await deadLock();
-      await fs.writeFile(`${paths.lock}.reap-dead-owner`, JSON.stringify(marker()));
-      expect(await acquirePoolLock(paths)).toBeNull();
-      expect(await acquirePoolLock(paths)).toBeNull();
-      expect(await poolLockRetryable(paths)).toBe(retryable);
-    });
+    const marker = (turn = 0, nonce = 'dead-owner') => `${paths.lock}.reap-${nonce}${turn === 0 ? '' : `.${turn}`}`;
+    const leave = (content: unknown, turn = 0) => fs.writeFile(marker(turn), JSON.stringify(content));
 
-    it('leaves the lock to a contender that is already removing it', async () => {
+    it.each([
+      ['a live process', () => taker(process.pid, 0)],
+      ['a live process that is nearly too old', () => taker(process.pid, STALE_RECOVERY_CLAIM_MS - 60_000)]
+    ])('is refused while %s takes it over', async (_label, content) => {
       await deadLock();
-      await fs.writeFile(`${paths.lock}.reap-dead-owner`, '');
+      await leave(content());
       expect(await acquirePoolLock(paths)).toBeNull();
       expect((await readPoolLockOwner(paths))?.nonce).toBe('dead-owner');
+      expect((await fs.readdir(paths.dir)).sort()).toEqual(['fill.lock', 'fill.lock.reap-dead-owner']);
+      // The same after a takeover that was killed: the live one has the next turn.
+      await leave(taker(deadPid(), 0));
+      await leave(content(), 1);
+      expect(await acquirePoolLock(paths)).toBeNull();
+      expect((await readPoolLockOwner(paths))?.nonce).toBe('dead-owner');
+      expect((await fs.readdir(paths.dir)).sort()).toEqual(['fill.lock', 'fill.lock.reap-dead-owner', 'fill.lock.reap-dead-owner.1']);
     });
+
+    it.each([
+      ['was killed', () => taker(deadPid(), 0)],
+      ['was killed and whose PID another process has now', () => taker(process.pid, STALE_RECOVERY_CLAIM_MS + 1000)],
+      ['left a marker without a time that can be read', () => ({ ...taker(process.pid, 0), startedAt: 'now' })],
+      ['left a damaged marker', () => 'damaged']
+    ])('goes on after a takeover that %s, however often that happened, and removes what it left', async (_label, content) => {
+      for (const killed of [1, 3]) {
+        await deadLock();
+        for (let turn = 0; turn < killed; turn += 1) await leave(content(), turn);
+        const lock = await acquirePoolLock(paths);
+        expect(lock, String(killed)).not.toBeNull();
+        expect(await lock!.held()).toBe(true);
+        expect(await fs.readdir(paths.dir)).toEqual(['fill.lock']);
+        await lock!.release();
+      }
+    });
+
+    it('goes on after a killed takeover of a lock that cannot be read', async () => {
+      await fs.mkdir(paths.dir, { recursive: true });
+      await fs.writeFile(paths.lock, '{ broken');
+      await fs.writeFile(marker(0, 'unreadable'), JSON.stringify(taker(deadPid(), 0)));
+      expect(await acquirePoolLock(paths)).not.toBeNull();
+      expect(await fs.readdir(paths.dir)).toEqual(['fill.lock']);
+    });
+
+    it('leaves the lock to a takeover that ended just now', async () => {
+      await deadLock();
+      await leave(taker(deadPid(), 0));
+      const readFile = fs.readFile.bind(fs);
+      vi.spyOn(fs, 'readFile').mockImplementation((async (target: string, encoding: BufferEncoding) => {
+        if (target === marker()) await fs.rm(target);
+        return readFile(target, encoding);
+      }) as never);
+      expect(await acquirePoolLock(paths)).toBeNull();
+      expect(await fs.readdir(paths.dir)).toEqual(['fill.lock']);
+    });
+
+    it('fails when it cannot tell whose the marker is', async () => {
+      await deadLock();
+      await fs.mkdir(marker());
+      await expect(acquirePoolLock(paths)).rejects.toMatchObject({ code: 'EISDIR' });
+      expect((await fs.readdir(paths.dir)).sort()).toEqual(['fill.lock', 'fill.lock.reap-dead-owner']);
+    });
+
+    // A lock that is gone must not pass for a damaged one: another process may link its own before it would be removed.
+    it.each([
+      ['before it is looked at', 1, true], ['before it is looked at', 1, false],
+      ['under the marker of the takeover', 2, true], ['under the marker of the takeover', 2, false]
+    ])('goes on with a new lock when the dead one is gone %s (look %i, another process is faster: %s)', async (_label, look, faster) => {
+      await deadLock();
+      const readFile = fs.readFile.bind(fs);
+      let looks = 0;
+      vi.spyOn(fs, 'readFile').mockImplementation((async (target: string, encoding: BufferEncoding) => {
+        if (target !== paths.lock || (looks += 1) !== look) return readFile(target, encoding);
+        await fs.rm(paths.lock);
+        try {
+          return await readFile(target, encoding);
+        } finally {
+          if (faster) await fs.writeFile(paths.lock, JSON.stringify({ ...taker(process.pid, 0), nonce: 'newcomer' }));
+        }
+      }) as never);
+      const lock = await acquirePoolLock(paths);
+      vi.mocked(fs.readFile).mockRestore();
+      expect(await lock?.held()).toBe(faster ? undefined : true);
+      expect((await readPoolLockOwner(paths))?.nonce === 'newcomer').toBe(faster);
+      expect(await fs.readdir(paths.dir)).toEqual(['fill.lock']);
+    });
+
+    // The process was suspended after it had looked at the lock, for so long that others counted its marker as left behind.
+    it.each([
+      ['is at work', async () => { await leave(taker(process.pid, 0), 1); }, 'dead-owner'],
+      ['has the lock', async () => { await fs.rm(marker()); await fs.writeFile(paths.lock, JSON.stringify({ ...taker(process.pid, 0), nonce: 'newcomer' })); }, 'newcomer']
+    ])('is given up by a process that wakes up when the next takeover %s', async (_label, others, holder) => {
+      await deadLock();
+      const readFile = fs.readFile.bind(fs);
+      let looks = 0;
+      vi.spyOn(fs, 'readFile').mockImplementation((async (target: string, encoding: BufferEncoding) => {
+        const content = await readFile(target, encoding);
+        // The second look is the one under the marker.
+        if (target === paths.lock && (looks += 1) === 2) await others();
+        return content;
+      }) as never);
+      expect(await acquirePoolLock(paths)).toBeNull();
+      expect(looks).toBe(2);
+      expect((await readPoolLockOwner(paths))?.nonce).toBe(holder);
+    });
+
+    // Real processes that start together, round after round, on a dead lock with the markers of killed takeovers.
+    it('goes to exactly one of several processes that come at the same time', async () => {
+      const [processes, rounds] = [6, 60];
+      const gone = deadPid();
+      const pools = Array.from({ length: rounds }, (_, round) => poolPaths(path.join(base, `round-${round}`), 'alpha'));
+      for (const [round, pool] of pools.entries()) {
+        await fs.mkdir(pool.dir, { recursive: true });
+        // Every third lock is one that cannot be read, and there are no, one or two leftover markers.
+        const unreadable = round % 3 === 0;
+        await fs.writeFile(pool.lock, unreadable ? '{ broken' : JSON.stringify({ ...taker(gone, 0), nonce: 'dead-owner' }));
+        for (let turn = 0; turn < round % 4 % 3; turn += 1) {
+          await fs.writeFile(`${pool.lock}.reap-${unreadable ? 'unreadable' : 'dead-owner'}${turn === 0 ? '' : `.${turn}`}`, JSON.stringify(taker(gone, 0)));
+        }
+      }
+      const [go, stop] = [path.join(base, 'go'), path.join(base, 'stop')];
+      const script = `
+        import fs from 'node:fs';
+        const [url, pools, ready, go, stop] = process.argv.slice(1);
+        const { acquirePoolLock } = await import(url);
+        const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        fs.writeFileSync(ready, '');
+        while (!fs.existsSync(go)) await pause(2);
+        const start = Number(fs.readFileSync(go, 'utf8'));
+        const won = [];
+        for (const [round, pool] of JSON.parse(pools).entries()) {
+          while (Date.now() < start + round * 15) { /* all start in the same moment */ }
+          if (await acquirePoolLock(pool)) won.push(round);
+        }
+        console.log(JSON.stringify(won));
+        // The locks stay those of a live process until every other one is done.
+        while (!fs.existsSync(stop)) await pause(5);
+      `;
+      const tsx = createRequire(import.meta.url).resolve('tsx');
+      const children: ChildProcess[] = [];
+      try {
+        const results = Array.from({ length: processes }, (_, index) => new Promise<number[]>((resolve, reject) => {
+          const child = spawn(process.execPath, ['--import', tsx, '--input-type=module', '-e', script, '--',
+            new URL('./pool-store.ts', import.meta.url).href, JSON.stringify(pools), path.join(base, `ready-${index}`), go, stop], { stdio: ['ignore', 'pipe', 'pipe'] });
+          children.push(child);
+          let stderr = '';
+          child.stderr!.on('data', (chunk) => (stderr += chunk));
+          child.stdout!.once('data', (chunk) => resolve(JSON.parse(String(chunk))));
+          child.on('close', (code) => reject(new Error(`exit ${code}: ${stderr}`)));
+        }));
+        await vi.waitFor(async () => expect((await fs.readdir(base)).filter((name) => name.startsWith('ready-'))).toHaveLength(processes), { timeout: externalTimeout(60_000), interval: 20 });
+        await fs.writeFile(`${go}.tmp`, String(Date.now() + 50));
+        await fs.rename(`${go}.tmp`, go);
+        const winners = (await Promise.all(results)).flat().sort((left, right) => left - right);
+        expect(winners).toEqual(pools.map((_, round) => round));
+        for (const pool of pools) expect(await fs.readdir(pool.dir)).toEqual(['fill.lock']);
+      } finally {
+        await fs.writeFile(stop, '');
+        for (const child of children) if (child.exitCode === null) await new Promise((resolve) => child.once('close', resolve));
+      }
+    }, externalTimeout(90_000));
 
     it('does not remove a lock that another process took over after it was read', async () => {
       await deadLock();
@@ -607,8 +751,8 @@ describe('fill lock', () => {
         await link(source, target);
       });
       expect(await acquirePoolLock(paths)).toBeNull();
-      // The first takeover removed the dead lock, so the second one finds no owner at all.
-      expect(attempts).toEqual(['fill.lock', 'fill.lock.reap-dead-owner', 'fill.lock', 'fill.lock.reap-unreadable']);
+      // The takeover removed the dead lock, so there is nothing left to take over.
+      expect(attempts).toEqual(['fill.lock', 'fill.lock.reap-dead-owner', 'fill.lock']);
       expect((await fs.readdir(paths.dir)).filter((name) => name.endsWith('.tmp') || name.includes('.reap-'))).toEqual([]);
     });
 

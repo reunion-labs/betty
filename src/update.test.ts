@@ -444,6 +444,64 @@ describe('update failures, environment compatibility, backoff and recovery', () 
     expect(state(f)).toMatchObject({ failures: 0, retryAfter: 0 });
   });
 
+  describe('with a prerelease as the current version', () => {
+    // The user went to a prerelease with an explicit target: a generation with that version is selected.
+    function prerelease(version = '2.5.0-beta.1') {
+      const f = fixture(false), selected = path.join(f.paths.generations, 'beta/node_modules/@reunion-labs/betty');
+      payload(selected, version);
+      linkAtomic(selected, f.paths.current);
+      return { ...f, selected };
+    }
+    const events = (f: Fixture) => fs.readFileSync(f.paths.log, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+
+    it('has nothing to do for the automatic check, which is no failure and does not ask the registry', async () => {
+      const f = prerelease(), runner = fakeRunner(f);
+      for (const now of [1000, 1001]) {
+        const result = await executeUpdate({ ...options(f), runner, automatic: true, now: () => now });
+        expect(result).toMatchObject({ phase: 'current', activeVersion: '2.5.0-beta.1', locked: false });
+        expect(state(f)).toEqual({ phase: 'current', checkedAt: now, failures: 0, retryAfter: 0 });
+        const schema = readJson(path.join(store.packageRoot(), 'docs/json-schemas/update-result.schema.json'))!;
+        expect(new Ajv2020().compile(schema)(JSON.parse(JSON.stringify({ ok: true, command: 'update status', data: updateStatus(options(f)) })))).toBe(true);
+      }
+      expect(events(f)).toHaveLength(2);
+      expect(runner).not.toHaveBeenCalled();
+      expect(selectedRoot(f.root)).toBe(f.selected);
+    });
+
+    it('still fails update check and update apply without a target, and updates with one', async () => {
+      const f = prerelease(), runner = fakeRunner(f);
+      const error = 'Prerelease or invalid current versions require an explicit --target version.';
+      for (const [index, check] of [true, false].entries()) {
+        expect(await executeUpdate({ ...options(f), runner, check, now: () => 1000 })).toMatchObject({ phase: 'failed' });
+        expect(state(f)).toMatchObject({ phase: 'failed', error, failures: index + 1, retryAfter: 1000 + 30_000 * (index + 1) });
+      }
+      // Once their delay has passed, the automatic check takes the error and the count away.
+      expect(await executeUpdate({ ...options(f), runner, automatic: true, now: () => 2000 })).toMatchObject({ phase: 'backoff' });
+      expect(await executeUpdate({ ...options(f), runner, automatic: true, now: () => 100_000 })).toMatchObject({ phase: 'current' });
+      expect(state(f)).toEqual({ phase: 'current', checkedAt: 100_000, failures: 0, retryAfter: 0 });
+      expect(await executeUpdate({ ...options(f), runner, version: '2.4.0' })).toMatchObject({ phase: 'updated', activeVersion: '2.4.0' });
+    });
+
+    it('takes an explicit target of an automatic run as before', async () => {
+      const f = prerelease();
+      expect(await executeUpdate({ ...options(f), runner: fakeRunner(f), automatic: true, version: '2.4.0' })).toMatchObject({ phase: 'updated', activeVersion: '2.4.0' });
+    });
+
+    it.each([['no version', 'nightly'], ['a damaged package.json', null]])('still counts %s as a failure of the automatic check', async (_label, version) => {
+      const f = prerelease(version ?? undefined), runner = fakeRunner(f);
+      if (version === null) fs.writeFileSync(path.join(f.selected, 'package.json'), '{');
+      expect(await executeUpdate({ ...options(f), runner, automatic: true, now: () => 1000 })).toMatchObject({ phase: 'failed' });
+      expect(state(f)).toMatchObject({ phase: 'failed', failures: 1, retryAfter: 31_000, error: expect.stringContaining('invalid current versions') });
+    });
+
+    it('still reports an interrupted commit', async () => {
+      const f = prerelease();
+      atomicJson(f.paths.state, { ...recoveryJournal(f, f.selected), targetVersion: '2.5.0-beta.1', retryAfter: 0 });
+      expect(await executeUpdate({ ...options(f), runner: fakeRunner(f), automatic: true })).toMatchObject({ phase: 'failed' });
+      expect(state(f)).toMatchObject({ phase: 'failed', nextRoot: f.selected, error: expect.stringContaining('Interrupted commit') });
+    });
+  });
+
   it.each(['view', 'install'])('preserves the active generation when npm %s fails and permits explicit recovery', async (operation) => {
     const f = fixture();
     const registryRunner = fakeRunner(f);

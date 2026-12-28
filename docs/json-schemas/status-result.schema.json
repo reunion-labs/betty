@@ -68,7 +68,7 @@
             },
             "truncated": { "type": "boolean", "description": "true when the task has more runs than runs lists; hooks status --task lists all." },
             "readiness": { "const": "unverified" },
-            "error": { "type": "string", "minLength": 1, "description": "Present only when the runs are not known: a run record could not be read (its file is named), or the task is not in the agent root of the command, whose own root has them (run it again with --root). counts and runs are then empty and say nothing about the Hooks." }
+            "error": { "type": "string", "minLength": 1, "description": "Present only when the runs are not known: a run record could not be read (its file is named), or the task is not in the agent root of the command, whose own root has them (run it again with --root), or it has ended (list them with hooks status --task-id). counts and runs are then empty and say nothing about the Hooks." }
           },
           "additionalProperties": false
         },

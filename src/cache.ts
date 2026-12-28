@@ -5,7 +5,7 @@ import { configError, gitError, validationError } from './errors.js';
 import { acquireDirLock, dirSize, ensureDir, exists, isProcessAlive, isWritableDirectory, readJson, readLockOwner, removeLockIfOwner, removePath, writeJson, type LockOwner } from './fsutil.js';
 import { canonicalHookPath } from './hooks-store.js';
 import { rootPaths } from './paths.js';
-import { acquirePoolLock, poolLockRetryable, poolPaths, purgePool } from './pool-store.js';
+import { acquirePoolLock, poolPaths, purgePool } from './pool-store.js';
 import { currentRepoSource, resolveRepoSource } from './registry.js';
 import { repoUsesMirror } from './materialization.js';
 import { rewrittenRemoteUrl } from './remote-url.js';
@@ -683,13 +683,11 @@ export async function rebuildCache(
     const hadPool = await exists(pool.dir);
     const fill = await acquirePoolLock(pool);
     if (fill === null) {
-      const retryable = await poolLockRetryable(pool);
+      // Another try may always get the lock: a live fill ends, and the next try takes over any other holder.
       throw validationError(
         `A pool fill of ${repoName} is running.`,
-        retryable
-          ? `Wait until it ends (\`${cliName()} pool status ${repoName} --json\` shows fill.running), then retry.`
-          : `The fill that held the lock is gone, and an interrupted takeover of its lock blocks every later one. Check that no fill runs (\`${cliName()} pool status ${repoName} --json\` shows fill.running), delete ${pool.lock}, then retry.`,
-        { repo: repoName, pool: pool.dir, ...subcodeDetails(SUBCODES.lockHeld, retryable) }
+        `Wait until it ends (\`${cliName()} pool status ${repoName} --json\` shows fill.running), then retry.`,
+        { repo: repoName, pool: pool.dir, ...subcodeDetails(SUBCODES.lockHeld, true) }
       );
     }
     try {

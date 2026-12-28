@@ -27,8 +27,8 @@ async function activeTaskId(root: string, selector: string): Promise<string | nu
   }
 }
 
-// The manifest id of the active task that `--task` names as other task commands do. Its runs are recorded in its own
-// agent root: a list without them would look as if no Hook ran, or as if all had ended.
+// The manifest id of the active task that `--task` names as other task commands do. A path can also name an ended task or
+// one of another agent root, which has its runs: a list without them would look as if no Hook ran, or as if all had ended.
 async function selectedTaskId(root: string, task: string): Promise<string> {
   const taskRoot = await resolveTask(root, task);
   const { id } = (await readManifest(taskRoot)).task;

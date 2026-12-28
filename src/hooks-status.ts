@@ -36,8 +36,8 @@ export interface TaskHookStatus {
   truncated: boolean;
   readiness: 'unverified';
   /**
-   * Only when the runs are not known, because a record could not be read or the task is one of another agent root: the
-   * empty list then does not mean that no Hook ran.
+   * Only when the runs are not known, because a record could not be read, or the task is one of another agent root or has
+   * ended: the empty list then does not mean that no Hook ran.
    */
   error?: string;
 }
@@ -46,8 +46,8 @@ const MAX_STATUS_RUNS = 20;
 
 /**
  * The Hook runs of a task for `status`. `listHookRuns` fails as a whole on a record it cannot read, because a list that
- * silently misses a run would mislead, and `hooks status` refuses a task of another agent root, whose runs are recorded
- * there. The same holds here, but the failure is data: `status` still reports the repos.
+ * silently misses a run would mislead, and `hooks status --task` refuses a task that is not an active one of this agent
+ * root (`taskElsewhere`). The same holds here, but the failure is data: `status` still reports the repos.
  */
 export async function taskHookStatus(root: string, taskRoot: string, taskId: string): Promise<TaskHookStatus> {
   const unknown = (error: string): TaskHookStatus => ({ counts: {}, runs: [], truncated: false, readiness: 'unverified', error });

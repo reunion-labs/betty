@@ -1,13 +1,14 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { Ajv2020 } from 'ajv/dist/2020.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetDistribution, setDistribution } from './distribution.js';
 import type { ProductIdentity } from './identity.js';
 import * as shell from './shell.js';
 import { executeUpdate, scheduleUpdate, shouldScheduleUpdate, updateStatus } from './update.js';
 import { atomicJson, discoverInstallation, initializeUpdateInstallation, readJson, updatePaths, updateRoot, updateSkills, verifyManagedSkills } from './update-store.js';
-import { makeTempDirSync } from './testing/index.js';
+import { jsonSchemaDirectory, makeTempDirSync } from './testing/index.js';
 
 // A scoped package under another scope than the default identity's, with the old name still read.
 const SCOPED: ProductIdentity = { name: 'betty', displayName: 'Betty', packageName: '@example/betty', legacyNames: ['old-tool'] };
@@ -155,6 +156,39 @@ describe('self-update with a scoped package name', () => {
     const f = fixture();
     expect(() => verifyManagedSkills({ ...readJson(f.paths.receipt)!, cliOnly: false, skills: [] }, f.root)).toThrow('run betty skill install.');
     expect(updateRoot()).toBe(path.resolve(__dirname, '..'));
+  });
+});
+
+describe('the published JSON schemas', () => {
+  const read = (file: string) => JSON.parse(fs.readFileSync(path.join(jsonSchemaDirectory(), file), 'utf8'));
+
+  it('accept the update result of a product with another name', () => {
+    setDistribution({ identity: { name: 'renamed', displayName: 'Renamed', packageName: 'renamed', legacyNames: [] } });
+    expect(updateSkills()).toEqual(['renamed']);
+    const validate = new Ajv2020({ allErrors: true }).compile(read('update-result.schema.json'));
+    const example = read('update-result.example.json');
+    const withSkill = (name: string) => {
+      const skills = [{ name, target: `/home/user/.claude/skills/${name}`, digest: 'a'.repeat(64) }];
+      return { ...example, data: { ...example.data, installation: { ...example.data.installation, skills } } };
+    };
+    expect(['betty', 'renamed', ''].map((name) => validate(withSkill(name)))).toEqual([true, true, false]);
+  });
+
+  // The name is only mentioned in prose. Anywhere else it would refuse the output of a product with another name.
+  it('fix the product name nowhere', () => {
+    const fixed: string[] = [];
+    const look = (value: unknown, at: string): void => {
+      if (typeof value === 'string' && /betty/i.test(value)) fixed.push(`${at}: ${value}`);
+      if (typeof value !== 'object' || value === null) return;
+      for (const [key, inner] of Object.entries(value)) {
+        if (/betty/i.test(key)) fixed.push(`${at}/${key}`);
+        if (!(['title', 'description', '$comment'].includes(key) && typeof inner === 'string')) look(inner, `${at}/${key}`);
+      }
+    };
+    const files = fs.readdirSync(jsonSchemaDirectory()).filter((file) => file.endsWith('.schema.json'));
+    expect(files.length).toBeGreaterThan(40);
+    for (const file of files) look(read(file), file);
+    expect(fixed).toEqual([]);
   });
 });
 

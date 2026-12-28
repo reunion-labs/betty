@@ -20,10 +20,17 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 - The errors of a `hooks.json` that does not parse or validate have a hint that names the file.
 - A `launch.yaml` with `schema_version: 1` that has `remote_targets` or `remote_apps` is refused with the hint to change `schema_version` to 2.
-- When a lock cannot be reclaimed by running the command again, the hint says what to do first: make the directory of the lock writable (mirror, registry, business registry, config and pool config locks), or delete the pool fill lock that an interrupted takeover blocks.
+- When a lock cannot be reclaimed by running the command again, the hint says what to do first: make the directory of the lock writable (mirror, registry, business registry, config and pool config locks).
 - A mirror lock whose holder is gone or unknown when the wait for it ends has `details.retryable` `true` instead of `false`, because the next command reclaims it. The hint says to run the command again, and to use `cache unlock` only if it times out on the lock again. `details.ownerAlive` is unchanged. A mirror lock in a directory that this user cannot write has `retryable` `false`, also while its holder is running, where it was `true`: no command of this user can then take the lock.
-- `hooks status --task` with the path of a task of another agent root is refused with a `VALIDATION_ERROR` that names the `--root` to pass, instead of an empty list. The runs of a task are recorded in its own root.
+- `hooks status --task` with the path of a task of another agent root is refused with a `VALIDATION_ERROR` that names the `--root` to pass, instead of an empty list. The runs of a task are recorded in its own root. The path of an ended task, its archive directory, is refused as well, with the `hooks status --task-id` command that lists its runs.
 - The error for a damaged Hook run record has the file in `details.filePath`.
+
+### Fixed
+
+- A process that is killed while it takes over the pool fill lock of a dead process no longer blocks every later `pool fill` and `cache rebuild --execute` of the repository. Before, the marker it left, `fill.lock.reap-*`, had to be deleted by hand.
+- When several processes found the pool fill lock of a dead process at the same time, two of them could get it. Now exactly one does.
+- The background update check no longer counts it as a failure that a prerelease version is installed, which only an explicit `--target` can leave. `update check` and `update apply` without `--target` still fail.
+- `update-result.schema.json` accepts the output of a distribution with another product name.
 
 ## 0.2.1 — Dependency security updates
 

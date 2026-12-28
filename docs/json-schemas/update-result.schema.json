@@ -43,7 +43,7 @@
       "type": "object", "additionalProperties": false,
       "required": ["name", "target", "digest"],
       "properties": {
-        "name": { "enum": ["betty"] },
+        "name": { "type": "string", "minLength": 1, "description": "Name of the bundled Skill, which is the name of the product." },
         "target": { "type": "string" },
         "digest": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
       }

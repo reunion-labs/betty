@@ -303,6 +303,12 @@ async function executeLockedUpdate(options: UpdateOptions) {
       atomicJson(paths.receipt, installation);
     }
     verifyManagedSkills(installation, oldRoot);
+    // The automatic policy has no version for a prerelease: only the user can say where to go from it. That is no failed
+    // check, so nothing is asked of the registry, and an error of an earlier check goes. An invalid version still fails.
+    if (options.automatic && !options.version && semver.prerelease(activeVersion(oldRoot) || '')) {
+      state = { ...state, phase: 'current', failures: 0, error: undefined }; event(installation.root, state);
+      return { ...updateStatus(options), phase: 'current' };
+    }
     event(installation.root, state);
     const npmPath = fs.realpathSync(path.join(path.dirname(process.execPath), 'npm'));
     if (!npmPath.endsWith(path.join('npm', 'bin', 'npm-cli.js'))) throw new Error('Cannot reliably locate the npm installer for this Node runtime.');

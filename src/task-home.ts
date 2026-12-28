@@ -1,34 +1,29 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { cliName } from './distribution.js';
 import { exists } from './fsutil.js';
 import { rootPaths, unguardedRootStorage } from './paths.js';
 import { shellWord } from './shell.js';
-import { activeTaskAt } from './task-relations.js';
 
-// `resolveTask` takes any task directory, also one of another agent root, but what a root records about its tasks, such
-// as their Hook runs, is only found in that root. A command that reads it asks here first.
+// `resolveTask` takes any task directory, also an archived one or one of another agent root, but what a root records
+// about its tasks, such as their Hook runs, is only found in that root. A command that reads it asks here first.
 
 async function realPath(target: string): Promise<string> {
   return fs.realpath(target).catch(() => target);
 }
 
-// The directory is looked at first: it settles the usual case without reading a manifest, and it is right for a task
-// whose id a copy of its directory has as well. A task reached through a link of its own is found by its id.
-async function isTaskOf(root: string, taskRoot: string, taskId: string): Promise<boolean> {
-  return (await realPath(path.dirname(taskRoot))) === (await realPath(rootPaths(root).tasks)) || (await activeTaskAt(root, taskRoot, taskId)) !== null;
+interface TaskHome {
+  root: string;
+  ended: boolean;
 }
 
-// The agent root whose tasks/ holds the task, or null when it is in none: a directory counts when it has a config
-// directory of this product.
-async function rootOf(taskRoot: string): Promise<string | null> {
-  for (const candidate of [taskRoot, await realPath(taskRoot)]) {
-    const tasksDir = path.dirname(candidate);
-    const root = path.dirname(tasksDir);
-    if (path.basename(tasksDir) === 'tasks' && await exists(path.join(root, unguardedRootStorage(root).configDirName))) {
-      return root;
-    }
-  }
-  return null;
+// The agent root that has the directory in its tasks/ or, once the task has ended, in its archive/; null when it is in
+// none. A directory counts as a root when it has a config directory of this product.
+async function homeOf(taskRoot: string): Promise<TaskHome | null> {
+  const holder = path.dirname(taskRoot);
+  const root = path.dirname(holder);
+  const name = path.basename(holder);
+  return ['tasks', 'archive'].includes(name) && await exists(path.join(root, unguardedRootStorage(root).configDirName)) ? { root, ended: name === 'archive' } : null;
 }
 
 export interface TaskElsewhere {
@@ -37,15 +32,34 @@ export interface TaskElsewhere {
   details: { taskRoot: string; root: string; taskAgentRoot: string | null };
 }
 
-/** What to say about the Hook runs of a task that is not one of `root`; null for a task that is. */
+/** What to say about the Hook runs of a task that is not an active one of `root`; null for a task that is. */
 export async function taskElsewhere(root: string, taskRoot: string, taskId: string): Promise<TaskElsewhere | null> {
-  if (await isTaskOf(root, taskRoot, taskId)) {
+  const { tasks, archive } = rootPaths(root);
+  const [real, holder, ownTasks, ownArchive] = await Promise.all([taskRoot, path.dirname(taskRoot), tasks, archive].map(realPath));
+  if (path.dirname(real) === ownTasks) {
     return null;
   }
-  const home = await rootOf(taskRoot);
+  // The real place decides, because a link can be anywhere. Only a task that was moved out of every root is one of the
+  // root whose tasks/ still has a link to it.
+  const actual = await homeOf(real);
+  if (holder === ownTasks && actual === null) {
+    return null;
+  }
+  // A path that is no link itself keeps its spelling: the root may be reached through a link that the caller knows.
+  const [first, second] = path.dirname(real) === holder ? [await homeOf(taskRoot), actual] : [actual, await homeOf(taskRoot)];
+  const endedHere = path.dirname(real) === ownArchive;
+  const home = endedHere ? { root, ended: true } : first ?? second;
+  const details = { taskRoot, root, taskAgentRoot: home?.root ?? null };
+  if (home?.ended) {
+    return {
+      message: endedHere ? 'The task has ended.' : 'The task is not in this agent root.',
+      hint: `The Hook runs of an ended task are listed by its id: \`${cliName()} hooks status --task-id ${shellWord(taskId)}${endedHere ? '' : ` --root ${shellWord(home.root)}`} --json\`.`,
+      details
+    };
+  }
   return {
     message: 'The task is not in this agent root.',
-    hint: `The Hook runs of a task are recorded in its own agent root. Run the command again with ${home === null ? '--root <agent-root>, the root whose tasks/ directory holds the task' : `--root ${shellWord(home)}`}.`,
-    details: { taskRoot, root, taskAgentRoot: home }
+    hint: `The Hook runs of a task are recorded in its own agent root. Run the command again with ${home === null ? '`--root <agent-root>`, the root whose tasks/ directory holds the task' : `\`--root ${shellWord(home.root)}\``}.`,
+    details
   };
 }

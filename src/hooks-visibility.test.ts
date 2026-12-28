@@ -439,7 +439,7 @@ describe('a task of another agent root', () => {
     for (const command of [['wait', '--timeout', '0'], ['status'], ['status', '--limit', '1']]) {
       const refused = await cli('hooks', ...command, '--task', taskRoot);
       expect(refused.code, command.join(' ')).toBe(1);
-      expect(refused.error).toEqual({ code: 'VALIDATION_ERROR', message: 'The task is not in this agent root.', hint: `${HINT}--root ${other}.`, details: { taskRoot, root, taskAgentRoot: other } });
+      expect(refused.error).toEqual({ code: 'VALIDATION_ERROR', message: 'The task is not in this agent root.', hint: `${HINT}\`--root ${other}\`.`, details: { taskRoot, root, taskAgentRoot: other } });
     }
     // A root without any task is no other case.
     expect((await cliIn(path.join(base, 'empty'), 'hooks', 'wait', '--task', taskRoot)).error).toMatchObject({ code: 'VALIDATION_ERROR', details: { taskAgentRoot: other } });
@@ -452,7 +452,7 @@ describe('a task of another agent root', () => {
     const status = await cli('status', taskRoot);
     expect(status.code).toBe(0);
     expect(status.data.task.id).toBe(id);
-    expect(status.data.hooks).toEqual({ counts: {}, runs: [], truncated: false, readiness: 'unverified', error: `The task is not in this agent root. ${HINT}--root ${other}.` });
+    expect(status.data.hooks).toEqual({ counts: {}, runs: [], truncated: false, readiness: 'unverified', error: `The task is not in this agent root. ${HINT}\`--root ${other}\`.` });
     await valid('status-result', status.envelope);
     const own = await cliIn(other, 'status', taskRoot);
     expect(own.data.hooks).not.toHaveProperty('error');
@@ -464,7 +464,7 @@ describe('a task of another agent root', () => {
     for (const command of [['hooks', 'wait', '--timeout', '0', '--task', '.'], ['hooks', 'status', '--task', '.']]) {
       expect((await cli(...command)).error).toMatchObject({ code: 'VALIDATION_ERROR', details: { taskRoot, taskAgentRoot: other } });
     }
-    expect((await cli('status', '.')).data.hooks.error).toContain(`--root ${other}.`);
+    expect((await cli('status', '.')).data.hooks.error).toContain(`\`--root ${other}\`.`);
     expect((await cliIn(other, 'hooks', 'wait', '--timeout', '0', '--task', '.')).error.details.subcode).toBe('hook-running');
     expect((await cliIn(other, 'hooks', 'status', '--task', '.')).data.runs).toHaveLength(1);
     expect((await cliIn(other, 'status', '.')).data.hooks.runs).toHaveLength(1);
@@ -500,10 +500,108 @@ describe('a task of another agent root', () => {
     const stray = path.join(base, 'stray', 'demo');
     await fs.cp(taskRoot, stray, { recursive: true });
     const refused = await cli('hooks', 'wait', '--task', stray);
-    expect(refused.error).toMatchObject({ code: 'VALIDATION_ERROR', hint: `${HINT}--root <agent-root>, the root whose tasks/ directory holds the task.`, details: { taskAgentRoot: null } });
+    expect(refused.error).toMatchObject({ code: 'VALIDATION_ERROR', hint: `${HINT}\`--root <agent-root>\`, the root whose tasks/ directory holds the task.`, details: { taskAgentRoot: null } });
     // A directory called tasks/ alone makes no root.
     await fs.cp(taskRoot, path.join(base, 'stray', 'tasks', 'demo'), { recursive: true });
     expect((await cli('hooks', 'status', '--task', path.join(base, 'stray', 'tasks', 'demo'))).error.details.taskAgentRoot).toBeNull();
+  });
+});
+
+// The path of a task that `resolveTask` takes though the task is not simply a directory in tasks/ of the root.
+describe('the Hook runs of a task', () => {
+  // `status`, `hooks status --task` and `hooks wait --task` agree on whose task it is.
+  async function runsAt(agentRoot: string, task: string): Promise<{ runs: number } | { message: string; hint: string; details: any }> {
+    const listed = await cliIn(agentRoot, 'hooks', 'status', '--task', task);
+    const waited = await cliIn(agentRoot, 'hooks', 'wait', '--task', task, '--timeout', '1');
+    const { hooks } = (await cliIn(agentRoot, 'status', task)).data;
+    if (listed.code === 0) {
+      expect([waited.data.runs.length, hooks.runs.length, hooks.error]).toEqual([listed.data.runs.length, listed.data.runs.length, undefined]);
+      return { runs: listed.data.runs.length };
+    }
+    const { code, message, hint, details } = listed.error;
+    expect([listed.code, code, waited.code, waited.error]).toEqual([1, 'VALIDATION_ERROR', 1, listed.error]);
+    expect(hooks).toMatchObject({ counts: {}, runs: [], error: `${message} ${hint}` });
+    return { message, hint, details };
+  }
+
+  // Runs the command that a hint has in backticks, in the root the caller gave.
+  async function follow(agentRoot: string, hint: string): Promise<Output> {
+    const [, command] = /`betty ([^`]+) --json`/.exec(hint)!;
+    return cliIn(agentRoot, ...command!.split(' '));
+  }
+
+  async function otherRoot(name: string): Promise<string> {
+    const other = path.join(base, name);
+    await initRoot(other);
+    return other;
+  }
+
+  it('are listed by its id once it has ended, as the hint for its archive directory says', async () => {
+    const { id, name } = await taskWithRun();
+    await ok('end', name, '--execute', '--archive-untracked', '--reclaim-sync');
+    const { archiveRoot } = (await cli('hooks', 'status', '--task', name)).error.details.archived[0];
+    const here = await runsAt(root, archiveRoot);
+    expect(here).toEqual({
+      message: 'The task has ended.', hint: `The Hook runs of an ended task are listed by its id: \`betty hooks status --task-id ${id} --json\`.`,
+      details: { taskRoot: archiveRoot, root, taskAgentRoot: root }
+    });
+    expect((await follow(root, (here as { hint: string }).hint)).data.runs).toHaveLength(1);
+
+    // From another root, the hint names the root that has the archive as well.
+    const other = await otherRoot('other');
+    const there = await runsAt(other, archiveRoot);
+    expect(there).toEqual({
+      message: 'The task is not in this agent root.', hint: `The Hook runs of an ended task are listed by its id: \`betty hooks status --task-id ${id} --root ${root} --json\`.`,
+      details: { taskRoot: archiveRoot, root: other, taskAgentRoot: root }
+    });
+    expect((await follow(other, (there as { hint: string }).hint)).data.runs).toHaveLength(1);
+
+    // archive/ on another disk, reached through a link in the root or directly.
+    const moved = path.join(base, 'disk');
+    await fs.rename(path.join(root, 'archive'), moved);
+    await fs.symlink(moved, path.join(root, 'archive'));
+    for (const task of [archiveRoot, path.join(moved, id)]) expect(await runsAt(root, task), task).toMatchObject({ message: 'The task has ended.', details: { taskAgentRoot: root } });
+  });
+
+  // Nobody but a person makes such links. The runs are in the root where the task really is.
+  it('are those of the root that really has it, when somebody put a link to it into tasks/ of another', async () => {
+    const { name } = await taskWithRun();
+    const taskRoot = path.join(root, 'tasks', name);
+    const [linking, third] = [await otherRoot('linking'), await otherRoot('third')];
+    const link = path.join(linking, 'tasks', 'task-linked');
+    await fs.symlink(taskRoot, link);
+    for (const agentRoot of [linking, third]) {
+      expect(await runsAt(agentRoot, link), agentRoot).toMatchObject({ message: 'The task is not in this agent root.', hint: expect.stringContaining(`\`--root ${root}\`.`), details: { taskAgentRoot: root } });
+    }
+    expect(await runsAt(root, link)).toEqual({ runs: 1 });
+  });
+
+  it('are found through a link outside every root, also when a copy of the task has the same id', async () => {
+    const { name } = await taskWithRun();
+    const taskRoot = path.join(root, 'tasks', name);
+    await fs.cp(taskRoot, `${taskRoot}-copy`, { recursive: true });
+    const link = path.join(base, 'link');
+    await fs.symlink(taskRoot, link);
+    expect(await runsAt(root, link)).toEqual({ runs: 1 });
+  });
+
+  it('stay those of the root when its directory was moved elsewhere and tasks/ has a link to it', async () => {
+    const { name } = await taskWithRun();
+    const [taskRoot, moved] = [path.join(root, 'tasks', name), path.join(base, 'moved')];
+    await fs.rename(taskRoot, moved);
+    await fs.symlink(moved, taskRoot);
+    expect(await runsAt(root, taskRoot)).toEqual({ runs: 1 });
+    // From another root, the link says which one it is; the moved directory itself does not.
+    const other = await otherRoot('other');
+    expect(await runsAt(other, taskRoot)).toMatchObject({ details: { taskAgentRoot: root } });
+    expect(await runsAt(other, moved)).toMatchObject({ details: { taskAgentRoot: null } });
+  });
+
+  it('are asked for with a root that can be copied from the hint, whatever its path has in it', async () => {
+    const odd = await otherRoot("it's odd.");
+    await globalHooks(hook('install', 'pass.mjs', CREATED));
+    const { taskRoot } = (await cliIn(odd, 'start', 'demo')).data;
+    expect(await runsAt(root, taskRoot)).toMatchObject({ hint: expect.stringContaining(`\`--root '${odd.replace("'", "'\\''")}'\`.`), details: { taskAgentRoot: odd } });
   });
 });
 

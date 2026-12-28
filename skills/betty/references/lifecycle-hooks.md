@@ -575,7 +575,9 @@ Hook script must not wait for its own task: its own run is running, so the wait
 only ends with its timeout. A timeout is `BLOCKING_STATE` with the unfinished runs
 in `details.runIds`. A task given by its path has to be in the agent root of the
 command, which records its runs; otherwise `hooks wait --task` and `hooks status
---task` are refused with the `--root` to pass. One damaged run record in the root
+--task` are refused with the `--root` to pass. The runs of an ended task are listed
+by its id, `hooks status --task-id <id>`, not by the path of its archive directory;
+the hint of that error has the command. One damaged run record in the root
 fails both, with the file in `details.filePath`; a wait for a run ID reads only its
 own record. When a Hook goes on after `start`,
 `add-repo` or `child create` has returned, the result has this command ready to run
