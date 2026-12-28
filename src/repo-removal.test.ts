@@ -141,6 +141,11 @@ async function write(file: string, content: string): Promise<void> {
 }
 
 // Every path under a directory, relative, directories with a trailing slash.
+// A background process deletes a removed checkout from archive/. What looks at the whole task waits for it.
+async function trashDeleted(taskRoot: string): Promise<void> {
+  await vi.waitFor(async () => expect(await fs.readdir(path.join(taskRoot, 'archive')).catch(() => [])).toEqual([]), { timeout: externalTimeout(15000) });
+}
+
 async function tree(dir: string, skip: string[] = []): Promise<string[]> {
   const out: string[] = [];
   const walk = async (current: string): Promise<void> => {
@@ -259,8 +264,7 @@ describe('remove-repo on a worktree checkout', () => {
     expect(point.manifestEntry).toEqual(JSON.parse(JSON.stringify(manifestBefore.repos['repo-a'])));
     expect(point.removedAt).toBeTruthy();
     // No trash left in the task, and no staging directory.
-    // The trash is deleted by a background process.
-    await vi.waitFor(async () => expect(await fs.readdir(path.join(fixture.taskRoot, 'archive')).catch(() => [])).toEqual([]), { timeout: externalTimeout(15000) });
+    await trashDeleted(fixture.taskRoot);
     expect((await fs.readdir(path.join(fixture.taskRoot, 'context', 'restore-points', 'repo-a'))).filter((name) => name.startsWith('.staging-'))).toEqual([]);
   });
 
@@ -539,7 +543,7 @@ describe('remove-repo on a worktree checkout', () => {
 
     const removed = await removeReposFromTask(root, fixture.taskRoot, ['repo-a']);
     expect(removed.repos).toEqual([]);
-    await vi.waitFor(async () => expect(await fs.readdir(path.join(fixture.taskRoot, 'archive'))).toEqual([]), { timeout: externalTimeout(15000) });
+    await trashDeleted(fixture.taskRoot);
 
     const normalize = (text: string, taskRoot: string, manifestId: string, slugDir: string): string =>
       text
@@ -1015,6 +1019,7 @@ describe('restore-repo refusals and no-ops', () => {
     commitFile(fixture.repoPath, 'work.txt', 'work');
     await write(path.join(fixture.repoPath, 'todo.txt'), 'todo\n');
     await removeReposFromTask(root, fixture.taskRoot, ['repo-a'], { force: true });
+    await trashDeleted(fixture.taskRoot);
     const before = await tree(fixture.taskRoot);
     const dry = await restoreReposToTask(root, fixture.taskRoot, ['repo-a'], { dryRun: true });
     expectSchemaValid('restore-repo-result.schema.json', 'restore dry run', restoreEnvelope(dry));

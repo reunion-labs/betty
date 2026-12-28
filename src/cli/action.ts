@@ -29,13 +29,14 @@ export async function action(
   runtime: Required<CliRuntime>,
   name: string,
   fn: (ctx: ActionContext) => Promise<unknown>,
-  options: { implicitTaskLog?: boolean } = {}
+  options: { implicitTaskLog?: boolean; logDirInResult?: boolean } = {}
 ): Promise<void> {
   // Commands that change a task persist their result under its context/runs
   // directory. Read-only commands (locate, open, status, doctor without repair
   // execution, end --dry-run) and Hook commands, which keep their own records,
   // opt out with implicitTaskLog: false so they never write into a task;
-  // --log-dir still works.
+  // --log-dir still works. With logDirInResult the result of a run that is no dry
+  // run has `logDir`, the directory of its record, null when that was not written.
   const implicitTaskLog = options.implicitTaskLog !== false;
   const startedAt = Date.now();
   let explicitTaskRoot: string | null = null;
@@ -48,8 +49,9 @@ export async function action(
     const data = await fn(ctx);
     const dryRun = data && typeof data === 'object' && 'dryRun' in data && data.dryRun === true;
     const taskRoot = implicitTaskLog && !dryRun ? (explicitTaskRoot ?? inferTaskRoot(data)) : null;
-    await safeWriteCommandLog(program, runtime, name, { ok: true, command: name, data }, taskRoot, startedAt);
-    output(program, runtime, name, data);
+    const reportLogDir = options.logDirInResult === true && !dryRun;
+    const logDir = await safeWriteCommandLog(program, runtime, name, { ok: true, command: name, data }, taskRoot, startedAt, reportLogDir);
+    output(program, runtime, name, reportLogDir ? { ...(data as Record<string, unknown>), logDir } : data);
   } catch (error: unknown) {
     const taskError = asCliError(error);
     const errorPayload = errorEnvelope(name, taskError);

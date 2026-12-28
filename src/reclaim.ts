@@ -22,11 +22,19 @@ export function isTerminatingName(name: string): boolean {
 // Reclaim a sentinel directory's disk in a detached background process so the
 // foreground command returns as soon as the task is logically gone. The child is
 // detached and unref'd so it outlives this process; its stdio is discarded. An
-// interrupted reclaim (machine sleep, kill, missing `rm`) leaves the sentinel
+// interrupted reclaim (machine sleep, kill, missing `sh`) leaves the sentinel
 // behind for `reapTerminating` to clean up on the next `gc`.
+//
+// `rm` cannot unlink the entries of a directory without write permission. When it
+// fails, the directories of the tree get the permissions of their owner back and it
+// runs again, as `removeTree` does. `find` follows no symbolic link and lists a
+// directory before it reads it, so one that could not be read is opened in time.
+// Only directories are changed: a file may be a hard link to one outside the tree.
+const RECLAIM_SCRIPT = 'rm -rf -- "$1" || { find "$1" -type d ! -perm -700 -exec chmod u+rwx {} \\; ; rm -rf -- "$1"; }';
+
 export function spawnBackgroundReclaim(target: string): number | null {
-  const child = spawn('rm', ['-rf', target], { detached: true, stdio: 'ignore' });
-  /* c8 ignore next 3 -- 'error' fires only when `rm` is missing from PATH; the gc reaper and --reclaim-sync fallback both recover the lingering sentinel, so this path is not reproducible in userland tests. */
+  const child = spawn('sh', ['-c', RECLAIM_SCRIPT, 'sh', target], { detached: true, stdio: 'ignore' });
+  /* c8 ignore next 3 -- 'error' fires only when `sh` is missing from PATH; the gc reaper and --reclaim-sync fallback both recover the lingering sentinel, so this path is not reproducible in userland tests. */
   child.on('error', () => undefined);
   child.unref();
   /* c8 ignore next -- Node assigns a pid for a successfully spawned detached child; the null fallback guards a spawn that failed synchronously. */

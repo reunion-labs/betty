@@ -31,8 +31,9 @@ async function writeCommandLog(
   command: string,
   payload: Record<string, unknown>,
   taskRoot: string | null,
-  startedAtMs: number | undefined
-): Promise<void> {
+  startedAtMs: number | undefined,
+  logDirInData: boolean
+): Promise<string | null> {
   const opts = program.optsWithGlobals();
   const explicitLogDir = opts.logDir as string | undefined;
   const loggedAtMs = Date.now();
@@ -43,16 +44,18 @@ async function writeCommandLog(
   const timing = startedAtMs === undefined ? {} : { startedAt: new Date(startedAtMs).toISOString(), durationMs };
   const writeResult = async (logDir: string) => {
     await fs.mkdir(logDir, { recursive: true });
-    await fs.writeFile(path.join(logDir, 'command-result.json'), `${JSON.stringify({ ...payload, loggedAt, logDir, ...timing, version: getDistribution().version }, null, 2)}\n`);
+    const logged = logDirInData ? { ...payload, data: { ...asRecord(payload.data), logDir } } : payload;
+    await fs.writeFile(path.join(logDir, 'command-result.json'), `${JSON.stringify({ ...logged, loggedAt, logDir, ...timing, version: getDistribution().version }, null, 2)}\n`);
   };
   if (explicitLogDir) {
-    await writeResult(path.resolve(explicitLogDir));
-    return;
+    const logDir = path.resolve(explicitLogDir);
+    await writeResult(logDir);
+    return logDir;
   }
   // A failed start of a new source-backed task removes the task directory; do not
   // recreate it just to hold the log.
   if (!taskRoot || !(await exists(path.join(taskRoot, 'context', 'manifest.yaml')))) {
-    return;
+    return null;
   }
   const runsDir = path.join(taskRoot, 'context', 'runs');
   const logDir = path.join(runsDir, `${rootPaths(rootFrom(program)).storage.runLogPrefix}${commandLogSlug(command)}-${Date.now()}`);
@@ -70,21 +73,26 @@ async function writeCommandLog(
     durationMs
   };
   await fs.appendFile(path.join(runsDir, 'index.jsonl'), `${JSON.stringify(entry)}\n`);
+  return logDir;
 }
 
+// Returns the directory of the log, or null when there is none. With `logDirInData` the logged data has it as well, as the
+// caller then adds it to what it prints.
 export async function safeWriteCommandLog(
   program: Command,
   runtime: Required<CliRuntime>,
   command: string,
   payload: Record<string, unknown>,
   taskRoot: string | null,
-  startedAtMs?: number
-): Promise<void> {
+  startedAtMs?: number,
+  logDirInData = false
+): Promise<string | null> {
   try {
-    await writeCommandLog(program, command, payload, taskRoot, startedAtMs);
+    return await writeCommandLog(program, command, payload, taskRoot, startedAtMs, logDirInData);
   } catch (logError: unknown) {
     /* c8 ignore next - fs.mkdir / fs.writeFile reject with Error instances; the String() fallback is a defensive guard for non-Error throws that no command path produces today. */
     const message = logError instanceof Error ? logError.message : String(logError);
     runtime.stderr(`warning: failed to write command log for ${command}: ${message}`);
+    return null;
   }
 }

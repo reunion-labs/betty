@@ -603,7 +603,7 @@ describe('end planning for a missing checkout beside other entries in repos/, ar
 });
 
 describe('end --execute when task surface files are missing', () => {
-  it('ends a task with never-created repos and none of the task surface files, archiving only context/', async () => {
+  it('ends a task with never-created repos and none of the task surface files, archiving only context/ and the end record', async () => {
     await registerRepos(['repo-a', 'repo-b']);
     const taskRoot = await failedStart('never-rendered', ['repo-a', 'repo-b'], 'repo-a');
     const manifest = await readManifest(taskRoot);
@@ -620,7 +620,7 @@ describe('end --execute when task surface files are missing', () => {
     const archiveRoot = path.join(rootPaths(root).archive, manifest.task.id);
     await expect(endTask(root, taskRoot, true, { reclaim: 'sync' })).resolves.toMatchObject({ dryRun: false, archiveRoot, removedTaskRoot: taskRoot });
     await expect(fs.access(taskRoot)).rejects.toMatchObject({ code: 'ENOENT' });
-    expect(await fs.readdir(archiveRoot)).toEqual(['context']);
+    expect((await fs.readdir(archiveRoot)).sort()).toEqual(['context', 'end-record.json']);
     await expect(fs.readFile(path.join(archiveRoot, 'context', 'manifest.yaml'), 'utf8')).resolves.toContain(manifest.task.id);
     expect((await archiveEntries()).sort()).toEqual([manifest.task.id, 'index.jsonl'].sort());
   });
@@ -638,7 +638,7 @@ describe('end --execute when task surface files are missing', () => {
 
     await expect(endTask(root, taskRoot, true, { reclaim: 'sync' })).resolves.toMatchObject({ dryRun: false, removedTaskRoot: taskRoot });
     const archiveRoot = path.join(rootPaths(root).archive, manifest.task.id);
-    expect((await fs.readdir(archiveRoot)).sort()).toEqual(['AGENTS.md', 'context', workspace].sort());
+    expect((await fs.readdir(archiveRoot)).sort()).toEqual(['AGENTS.md', 'context', 'end-record.json', workspace].sort());
     expect(await fs.readFile(path.join(archiveRoot, 'AGENTS.md'))).toEqual(agents);
     expect(await fs.readFile(path.join(archiveRoot, workspace))).toEqual(workspaceFile);
   });

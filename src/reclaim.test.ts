@@ -11,7 +11,7 @@ import { runCli as runCliEntrypoint } from './index.js';
 import { initRoot } from './init.js';
 import { readManifest } from './manifest.js';
 import { rootPaths } from './paths.js';
-import { holdsProtectedFiles, previewTerminating, reapTerminating } from './reclaim.js';
+import { holdsProtectedFiles, previewTerminating, reapTerminating, spawnBackgroundReclaim } from './reclaim.js';
 import { scanRepos } from './registry.js';
 import { git } from './shell.js';
 import { endTask, startTask } from './task.js';
@@ -121,6 +121,54 @@ describe('task workspace reclamation', () => {
     // detached reclaim is still unlinking the sentinel's files.
     expect(await gone(taskRoot)).toBe(true);
     await waitUntilGone(ended.reclaim.sentinel);
+  });
+
+  // Root ignores the modes of directories.
+  it.skipIf(process.getuid?.() === 0)('reclaims read-only directories in the background too, and changes nothing outside the tree', async () => {
+    const base = await makeTempDir('betty-reclaim-read-only-');
+    const [sentinel, outside] = [path.join(base, 'task.terminating-1-x'), path.join(base, 'outside')];
+    await tree(sentinel, { 'plain.txt': 'x', 'node_modules/pkg/locked/index.js': 'x', 'closed/inner/deep/file': 'x' });
+    await tree(outside, { 'locked/kept.txt': 'kept', 'store/shared.js': 'shared' });
+    // As a package manager does it: a file of the tree is a hard link to the one in its store.
+    await fs.chmod(path.join(outside, 'store', 'shared.js'), 0o444);
+    await fs.link(path.join(outside, 'store', 'shared.js'), path.join(sentinel, 'node_modules', 'pkg', 'locked', 'shared.js'));
+    // In a read-only directory, so that the first removal cannot take it and the step that changes permissions meets it.
+    await fs.symlink(path.join(outside, 'locked'), path.join(sentinel, 'node_modules', 'pkg', 'locked', 'link'));
+    const locked: Array<[string, number]> = [
+      [path.join(outside, 'locked'), 0o555], [path.join(sentinel, 'node_modules', 'pkg', 'locked'), 0o555],
+      // Neither can be read, one inside the other.
+      [path.join(sentinel, 'closed', 'inner'), 0], [path.join(sentinel, 'closed'), 0], [sentinel, 0o555]
+    ];
+    for (const [directory, mode] of locked) await fs.chmod(directory, mode);
+    try {
+      expect(spawnBackgroundReclaim(sentinel)).toEqual(expect.any(Number));
+      await waitUntilGone(sentinel);
+      expect((await fs.stat(path.join(outside, 'locked'))).mode & 0o777).toBe(0o555);
+      expect((await fs.stat(path.join(outside, 'store', 'shared.js'))).mode & 0o777).toBe(0o444);
+      expect(await fs.readFile(path.join(outside, 'locked', 'kept.txt'), 'utf8')).toBe('kept');
+      expect(await fs.readFile(path.join(outside, 'store', 'shared.js'), 'utf8')).toBe('shared');
+    } finally {
+      for (const [directory] of [...locked].reverse()) await fs.chmod(directory, 0o755).catch(() => undefined);
+    }
+
+    // A sentinel that is a link goes, and what it leads to stays.
+    const link = path.join(base, 'link.terminating-2-x');
+    await fs.symlink(outside, link);
+    spawnBackgroundReclaim(link);
+    await waitUntilGone(link);
+    expect((await fs.readdir(outside)).sort()).toEqual(['locked', 'store']);
+  });
+
+  it.skipIf(process.getuid?.() === 0)('leaves no sentinel of a task with a read-only directory', async () => {
+    const root = await makeTempDir('betty-reclaim-bg-locked-');
+    await initRoot(root);
+    const taskRoot = (await startTask(root, 'locked-end', [], {})).taskRoot as string;
+    await tree(taskRoot, { 'node_modules/pkg/index.js': 'x' });
+    await fs.chmod(path.join(taskRoot, 'node_modules', 'pkg'), 0o555);
+    const ended = (await endTask(root, taskRoot, true)) as { reclaim: { mode: string; sentinel: string } };
+    expect(ended.reclaim.mode).toBe('background');
+    await waitUntilGone(ended.reclaim.sentinel);
+    expect(await reapTerminating(root)).toEqual({ reaped: [], skipped: [] });
   });
 
   it('reaps leftover sentinels from tasks/ and archive/ while ignoring live entries', async () => {

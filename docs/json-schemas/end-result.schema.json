@@ -25,6 +25,7 @@
             "hasBlock",
             "requiresArchiveUntracked",
             "requiresArchiveUnpushed",
+            "contextSize",
             "plan",
             "hooks",
             "hookOrder"
@@ -82,6 +83,39 @@
                   }
                 ]
               }
+            },
+            "unreadableManifests": { "$ref": "#/$defs/unreadableManifests" },
+            "unreadableManifestsHint": { "$ref": "#/$defs/unreadableManifestsHint" },
+            "contextSize": {
+              "type": "object",
+              "description": "The size of context/, which goes into the archive as a whole. Only a notice: it changes neither hasBlock nor the exit code. Symbolic links are not followed. Paths are relative to the task root.",
+              "required": ["bytes", "files", "largest", "unreadable", "truncated"],
+              "properties": {
+                "bytes": { "type": "integer", "minimum": 0, "description": "The sizes of all files together, not the disk blocks they take." },
+                "files": { "type": "integer", "minimum": 0, "description": "Everything that is no directory; a symbolic link counts as itself." },
+                "largest": {
+                  "type": "array",
+                  "maxItems": 5,
+                  "description": "The largest direct children of context/, the largest first; a directory with all that is in it.",
+                  "items": {
+                    "type": "object",
+                    "required": ["path", "bytes"],
+                    "properties": {
+                      "path": { "type": "string", "pattern": "^context/." },
+                      "bytes": { "type": "integer", "minimum": 0 }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "unreadable": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "description": "Directories that could not be read, at most 20. What is in them is missing from the numbers.",
+                  "items": { "type": "string", "pattern": "^context(/|$)" }
+                },
+                "truncated": { "type": "boolean", "description": "True when the count stopped after 50,000 entries or 2 seconds. The numbers are then lower bounds." }
+              },
+              "additionalProperties": false
             },
             "requiresArchiveUntracked": {
               "type": "boolean"
@@ -1376,6 +1410,18 @@
               "minLength": 1,
               "description": "Path of <root>/archive/index.jsonl after this task's entry was appended (see archive-index-entry.schema.json); null when the append failed after teardown had already committed."
             },
+            "endRecord": {
+              "type": ["string", "null"],
+              "minLength": 1,
+              "description": "Path of <root>/archive/<task-id>/end-record.json (see end-record.schema.json); null when it could not be written after teardown had already committed. Absent from the results of versions before it."
+            },
+            "logDir": {
+              "type": ["string", "null"],
+              "minLength": 1,
+              "description": "The directory of the record of this run, with command-result.json: under context/runs/ of the archive, or the one that --log-dir names. null when it could not be written, which a warning on stderr explains. Only in the output of the command and in that record, and absent from the results of versions before it."
+            },
+            "unreadableManifests": { "$ref": "#/$defs/unreadableManifests" },
+            "unreadableManifestsHint": { "$ref": "#/$defs/unreadableManifestsHint" },
             "removedTaskRoot": {
               "type": "string",
               "minLength": 1
@@ -1723,6 +1769,18 @@
               "minLength": 1,
               "description": "Path of <root>/archive/index.jsonl after this task's entry was appended (see archive-index-entry.schema.json); null when the append failed after teardown had already committed."
             },
+            "endRecord": {
+              "type": ["string", "null"],
+              "minLength": 1,
+              "description": "Path of <root>/archive/<task-id>/end-record.json (see end-record.schema.json); null when it could not be written after teardown had already committed. Absent from the results of versions before it."
+            },
+            "logDir": {
+              "type": ["string", "null"],
+              "minLength": 1,
+              "description": "The directory of the record of this run, with command-result.json: under context/runs/ of the archive, or the one that --log-dir names. null when it could not be written, which a warning on stderr explains. Only in the output of the command and in that record, and absent from the results of versions before it."
+            },
+            "unreadableManifests": { "$ref": "#/$defs/unreadableManifests" },
+            "unreadableManifestsHint": { "$ref": "#/$defs/unreadableManifestsHint" },
             "removedTaskRoot": {
               "type": "string",
               "minLength": 1
@@ -1952,6 +2010,26 @@
     "version": { "type": "string" }
   },
   "$defs": {
+    "unreadableManifests": {
+      "type": "array",
+      "minItems": 1,
+      "description": "The tasks of the agent root whose manifest cannot be read. One of them may be a child of this task, which end cannot tell. Present only when there is one, never for a child task, which has no children. A notice: it does not block.",
+      "items": {
+        "type": "object",
+        "required": ["name", "code"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "description": "The directory under tasks/." },
+          "code": { "type": "string", "minLength": 1, "description": "The code of the error that ls gives for the task, such as CONFIG_ERROR." },
+          "subcode": { "type": "string", "minLength": 1, "description": "Its details.subcode, when it has one: unsupported-file-version, for example, for a manifest that a newer version wrote." }
+        },
+        "additionalProperties": false
+      }
+    },
+    "unreadableManifestsHint": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Present exactly when unreadableManifests is: what that means and what to do."
+    },
     "task": {
       "type": "object",
       "required": [

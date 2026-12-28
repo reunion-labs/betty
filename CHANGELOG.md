@@ -13,6 +13,9 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 - `hooks status --status <status>` and `--limit <n>` narrow a list of runs.
 - `ls` takes `--match <text>`, `--parent <task>`, `--limit <n>` and `--fields <names>`, so that a caller with many tasks need not read the whole list. `--fields` also gives `repos`, `businesses`, `realPath` and `lastActivityAt`, which the plain listing does not have. Without these options the output is unchanged.
 - An unknown command or option lists the proposed names in `error.details.suggestions`.
+- `end --dry-run` gives the size of `context/` in `contextSize`, with its five largest children.
+- `end --execute` writes `archive/<task-id>/end-record.json` with `branch`, `head`, `base_ref_resolved_sha` and `has_unpushed_commits` of each repo. The result has its path in `endRecord`, and the directory of the record of the run in `logDir`.
+- `end` names the tasks whose manifest cannot be read in `unreadableManifests`, because one of them may be a child of the task that ends. It does not block.
 - A command that is given an ended task says so: `error.details.archived` and the hint name its archive directory. The task can be given by id, slug, directory name or former path.
 - A file that a newer version may have written is reported as such. For a higher `schema_version`, `error.details` has `fileVersion` and `supportedVersion`; for unknown keys, `unknownKeys` has their full paths. The hint gives the upgrade command. Such files are still refused.
 
@@ -27,6 +30,8 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ### Fixed
 
+- When `context/` or a generated file of the task cannot be copied, `end --execute` removes the staging directory it just made in `archive/`, unless something in it is no longer in the task. The error has the path in `details.path`, and names a directory that stays in `details.staging`, with a hint to copy the missing files back before `gc` deletes it.
+- Background deletion of an ended task, a removed checkout or a discarded pool entry no longer stops at read-only directories.
 - A process that is killed while it takes over the pool fill lock of a dead process no longer blocks every later `pool fill` and `cache rebuild --execute` of the repository. Before, the marker it left, `fill.lock.reap-*`, had to be deleted by hand.
 - When several processes found the pool fill lock of a dead process at the same time, two of them could get it. Now exactly one does.
 - The background update check no longer counts it as a failure that a prerelease version is installed, which only an explicit `--target` can leave. `update check` and `update apply` without `--target` still fail.

@@ -118,7 +118,7 @@ export function registerTeardown(program: Command, runtime: Required<CliRuntime>
             }
             return result;
           },
-          { implicitTaskLog: Boolean(opts.execute) && !opts.dryRun }
+          { implicitTaskLog: Boolean(opts.execute) && !opts.dryRun, logDirInResult: true }
         );
       }
     );

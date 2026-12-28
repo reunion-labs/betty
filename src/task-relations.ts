@@ -1,7 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { asCliError } from './errors.js';
 import { exists } from './fsutil.js';
-import { readManifest, readManifestIf } from './manifest.js';
+import { manifestRelativePath, readManifest, readManifestIf } from './manifest.js';
 import { rootPaths } from './paths.js';
 import { TERMINATING_INFIX } from './reclaim.js';
 import type { Manifest } from './types.js';
@@ -36,8 +37,32 @@ async function activeTasksWhere(root: string, accept: (task: Manifest['task']) =
   return scanActiveTasks(root, (taskRoot) => readManifestIf(taskRoot, accept));
 }
 
+/** A task directory whose manifest is there but cannot be read, parsed or validated, with the codes of the error `ls` gives for it. */
+export interface UnreadableManifest {
+  name: string;
+  code: string;
+  subcode?: string;
+}
+
+/** Every task of the root whose relations are not known because its manifest cannot be read. */
+export async function unreadableManifests(root: string): Promise<UnreadableManifest[]> {
+  const unreadable: UnreadableManifest[] = [];
+  await scanActiveTasks(root, readManifest, async (name, taskRoot, error) => {
+    // A directory without a manifest is no task, or one that ended meanwhile.
+    if (await exists(path.join(taskRoot, manifestRelativePath))) {
+      const { code, details } = asCliError(error);
+      unreadable.push({ name, code, ...(typeof details?.subcode === 'string' ? { subcode: details.subcode } : {}) });
+    }
+  });
+  return unreadable;
+}
+
 // `read` gives the manifest of a task to keep, or null to leave it out.
-async function scanActiveTasks(root: string, read: (taskRoot: string) => Promise<Manifest | null>): Promise<ActiveTask[]> {
+async function scanActiveTasks(
+  root: string,
+  read: (taskRoot: string) => Promise<Manifest | null>,
+  onFailure?: (name: string, taskRoot: string, error: unknown) => Promise<void>
+): Promise<ActiveTask[]> {
   const tasksDir = rootPaths(root).tasks;
   if (!(await exists(tasksDir))) {
     return [];
@@ -54,8 +79,9 @@ async function scanActiveTasks(root: string, read: (taskRoot: string) => Promise
       if (manifest) {
         tasks.push({ name: entry.name, root: taskRoot, manifest });
       }
-    } catch {
+    } catch (error) {
       // Missing or malformed manifest: not a task whose identity can be trusted.
+      await onFailure?.(entry.name, taskRoot, error);
     }
   }
   return tasks;

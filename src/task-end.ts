@@ -8,18 +8,20 @@ import { planHooks, publicHookPlan, type HookEvent, type HookExecutor } from './
 import { assertCallerConfirmation, hookOrder, type PlannedHookEvent } from './hooks-order.js';
 import { assertNoLiveRepoHooks } from './hooks-store.js';
 import { CliError, asCliError, blockingError } from './errors.js';
-import { copyInto, ensureDir, exists, removeTree } from './fsutil.js';
+import { copyInto, exists, removeTree } from './fsutil.js';
 import { assertRepoPathsUsable, readManifest, repoWorkingPath } from './manifest.js';
 import { rootPaths, rootStorage } from './paths.js';
 import { TERMINATING_INFIX, spawnBackgroundReclaim, type ReclaimMode } from './reclaim.js';
-import { activeChildTasks, taskRef, type TaskRef } from './task-relations.js';
+import { activeChildTasks, taskRef, unreadableManifests, type TaskRef } from './task-relations.js';
 import type { Manifest } from './types.js';
-import { cliName } from './distribution.js';
+import { measureContext } from './context-size.js';
+import { cliName, displayName } from './distribution.js';
 import { taskId } from './task-common.js';
 import {
-  buildEndPlan, partsHavePlannedPath, provablyAbsent, taskSurfaceFiles, toEndPlan, unpushedShas, type EndPlanParts
+  buildEndPlan, partsHavePlannedPath, toEndPlan, unpushedShas, type EndPlanParts
 } from './task-end-plan.js';
-import { appendArchiveIndex, bundleUnpushedCommits, pruneWorktreeMirrors, putBackProtectedUntracked, stagingWithProtectedFiles } from './task-end-archive.js';
+import { appendArchiveIndex, bundleUnpushedCommits, pruneWorktreeMirrors, putBackProtectedUntracked, stageTaskFiles, stagingWithProtectedFiles } from './task-end-archive.js';
+import { recordRepos, writeEndRecord } from './task-end-record.js';
 
 interface EndTaskOptions {
   hookExecutor?: HookExecutor;
@@ -33,6 +35,20 @@ interface EndTaskOptions {
 // commits, inherited materials and handed-back results belong to.
 async function activeChildRefs(root: string, manifest: Manifest): Promise<TaskRef[]> {
   return (await activeChildTasks(root, manifest.task.id)).map(taskRef);
+}
+
+// The check for active children cannot see a child whose manifest cannot be read. The result names every task of the
+// root of which that is so, whatever it is: such a manifest does not prove that it is no child. This is only a notice,
+// so it does not block and never fails the command. A child task has no children.
+async function unreadableManifestNotice(root: string, manifest: Manifest): Promise<Record<string, unknown>> {
+  if (manifest.task.parent_id) {
+    return {};
+  }
+  const unreadable = await unreadableManifests(root).catch(() => []);
+  return unreadable.length === 0 ? {} : {
+    unreadableManifests: unreadable,
+    unreadableManifestsHint: `end cannot read the manifests of these tasks, so it does not know whether one of them is a child of this task, which has to end first. \`${cliName()} ls --json\` gives the error and the file of each: repair the manifest, or upgrade ${displayName()} when a newer version wrote it.`
+  };
 }
 
 // What only an interrupted or failed earlier end --execute leaves behind, which --execute refuses (see below). Both
@@ -89,7 +105,9 @@ export async function endTask(
       task: manifest.task,
       hasBlock: planParts.hasBlock || children.length > 0 || blockers.length > 0,
       ...(children.length > 0 ? { children } : {}),
+      ...(await unreadableManifestNotice(root, manifest)),
       ...(blockers.length > 0 ? { executeBlockers: blockers } : {}),
+      contextSize: measureContext(taskRoot),
       requiresArchiveUntracked: hasArchive,
       requiresArchiveUnpushed: hasUnpushed,
       plan,
@@ -192,16 +210,11 @@ async function executePreparedEnd(root: string, operation: HookOperation): Promi
   let committed = false;
   let unpushedBundles: Array<Record<string, unknown>> = [];
   let archiveIndex: string | null = null;
+  let endRecord: string | null = null;
+  const notice = await unreadableManifestNotice(root, manifest);
   try {
   const archiveStaging = path.join(rootPaths(root).archive, `${manifest.task.id}${TERMINATING_INFIX}${Date.now()}-${taskId()}`);
-  await ensureDir(archiveStaging);
-  await copyInto(path.join(taskRoot, 'context'), path.join(archiveStaging, 'context'));
-  // A start that failed before rendering the task leaves none of them.
-  for (const filePath of taskSurfaceFiles(manifest)) {
-    if (!(await provablyAbsent(path.join(taskRoot, filePath)))) {
-      await copyInto(path.join(taskRoot, filePath), path.join(archiveStaging, filePath));
-    }
-  }
+  await stageTaskFiles(taskRoot, manifest, archiveStaging);
   // Bundling only reads the repos, so it runs before protected files are moved
   // out of them: a failed bundle can discard the staging copy without losing work.
   try {
@@ -259,6 +272,7 @@ async function executePreparedEnd(root: string, operation: HookOperation): Promi
       { plan: toEndPlan(finalParts), restoredAside }
     );
   }
+  const repoRecords = recordRepos(taskRoot, manifest, finalParts.repoPlans);
   // Until the task root is renamed the task is still live, so a failure of either
   // rename puts the moved files back and discards the new archive wherever it is.
   const terminatingTaskRoot = `${taskRoot}${TERMINATING_INFIX}${Date.now()}-${taskId()}`;
@@ -280,7 +294,9 @@ async function executePreparedEnd(root: string, operation: HookOperation): Promi
     );
   }
   committed = true;
-  archiveIndex = await appendArchiveIndex(root, manifest, archiveFinal);
+  const endedAt = new Date().toISOString();
+  archiveIndex = await appendArchiveIndex(root, manifest, archiveFinal, endedAt);
+  endRecord = await writeEndRecord(archiveFinal, manifest, endedAt, repoRecords);
   const worktreePrune = pruneWorktreeMirrors(manifest, taskRoot);
   const reclaimMode: ReclaimMode = options.reclaim ?? 'background';
   let reclaim: Record<string, unknown>;
@@ -291,12 +307,12 @@ async function executePreparedEnd(root: string, operation: HookOperation): Promi
     const pid = spawnBackgroundReclaim(terminatingTaskRoot);
     reclaim = { mode: 'background', sentinel: terminatingTaskRoot, pid };
   }
-  return endResult = await finishHookMain(root, manifest, { dryRun: false, mainOperation: 'succeeded', archiveRoot: archiveFinal, archiveIndex,
-    removedTaskRoot: taskRoot, reclaim, worktreePrune, unpushedBundles, plan, hooks: [before] }, 'workspace.destroy.after');
+  return endResult = await finishHookMain(root, manifest, { dryRun: false, mainOperation: 'succeeded', archiveRoot: archiveFinal, archiveIndex, endRecord,
+    removedTaskRoot: taskRoot, reclaim, worktreePrune, unpushedBundles, ...notice, plan, hooks: [before] }, 'workspace.destroy.after');
   } catch (error) {
     if (committed) {
-      return endResult = await finishHookMain(root, manifest, { dryRun: false, mainOperation: 'succeeded', archiveRoot: archiveFinal, archiveIndex,
-        removedTaskRoot: taskRoot, maintenanceError: (error as Error).message, unpushedBundles, hooks: [before], plan }, 'workspace.destroy.after');
+      return endResult = await finishHookMain(root, manifest, { dryRun: false, mainOperation: 'succeeded', archiveRoot: archiveFinal, archiveIndex, endRecord,
+        removedTaskRoot: taskRoot, maintenanceError: (error as Error).message, unpushedBundles, ...notice, hooks: [before], plan }, 'workspace.destroy.after');
     }
     return await failHookOperation(root, taskRoot, manifest, hookOptions, error);
   }

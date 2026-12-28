@@ -59,7 +59,7 @@ A task branch left behind by an interrupted creation makes the dry run report `<
 
 ## Ending
 
-End the child tasks first, then the parent task: when the parent task still has active child tasks, `children` of the `end` dry run lists them (`hasBlock: true`), and `--execute` rejects with `BLOCKING_STATE` and lists them in `details.children`.
+End the child tasks first, then the parent task: when the parent task still has active child tasks, `children` of the `end` dry run lists them (`hasBlock: true`), and `--execute` rejects with `BLOCKING_STATE` and lists them in `details.children`. A child whose manifest cannot be read does not stop the end of its parent; it is only named in `unreadableManifests`, with every other task of which that is so.
 
 - A child task's `unpushed` is checked the same as an ordinary task: commits merged only locally into the parent branch still count and need to be pushed or archived with `--archive-unpushed`.
 - A file copied into the child checkout that matches a protected pattern (such as `.env.local`) is likewise protected at `end` and needs `--archive-untracked` or to be deleted first; the other copied ignored files are deleted with the task.

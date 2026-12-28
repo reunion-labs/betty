@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BettyEndRecord",
+  "description": "<root>/archive/<task-id>/end-record.json, written by end --execute after the task root was renamed to its terminating sentinel: what the task and its repos were when it ended. Tasks ended by earlier versions have none, and neither has one whose record could not be written (endRecord null in the end result).",
+  "type": "object",
+  "required": ["schema_version", "task_id", "slug", "ended_at", "repos"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "task_id": { "type": "string", "minLength": 1 },
+    "slug": { "type": "string", "minLength": 1 },
+    "ended_at": { "type": "string", "minLength": 1, "description": "ISO 8601 timestamp, the same as endedAt of the task in archive/index.jsonl." },
+    "repos": {
+      "type": "array",
+      "description": "One entry per repo of the manifest, in its order.",
+      "items": {
+        "type": "object",
+        "required": ["name", "path", "task_branch", "branch", "head", "base_ref_resolved_sha", "has_unpushed_commits"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "path": { "type": "string", "minLength": 1, "description": "Relative to the task root, as in the manifest." },
+          "task_branch": { "type": "string", "minLength": 1, "description": "The branch of the task. end deletes it from the mirror of a worktree repo." },
+          "branch": { "type": ["string", "null"], "minLength": 1, "description": "The branch that was checked out; null for a detached HEAD or a checkout that was never created." },
+          "head": { "type": ["string", "null"], "pattern": "^[0-9a-f]{40,64}$", "description": "The commit that was checked out; null for a checkout that was never created." },
+          "base_ref_resolved_sha": { "type": ["string", "null"], "minLength": 1, "description": "The commit the task branch started from, as in the manifest; null when it was not recorded." },
+          "has_unpushed_commits": {
+            "type": ["boolean", "null"],
+            "description": "Whether unpushed of the end plan listed a commit: one that no remote-tracking branch contained, as of the last fetch. With --archive-unpushed those commits are in unpushed/<repo>.bundle beside this file. null for a source-backed repo, which end neither checks nor removes."
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

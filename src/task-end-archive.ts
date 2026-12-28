@@ -1,7 +1,7 @@
-import { realpathSync } from 'node:fs';
+import { constants, realpathSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { gitError } from './errors.js';
+import { CliError, describeThrown, gitError } from './errors.js';
 import { copyInto, ensureDir, exists, removeTree } from './fsutil.js';
 import { materializationType } from './materialization.js';
 import { repoWorkingPath } from './manifest.js';
@@ -12,7 +12,64 @@ import { unpushedRevisions } from './repo-reclaim.js';
 import { git } from './shell.js';
 import { lockedWorktrees, unlockWorktree } from './worktree.js';
 import type { Manifest } from './types.js';
-import { TASK_FILES_PLAN_KEY, checkoutIsStandaloneClone, type RepoEndPlan } from './task-end-plan.js';
+import { TASK_FILES_PLAN_KEY, checkoutIsStandaloneClone, provablyAbsent, taskSurfaceFiles, type RepoEndPlan } from './task-end-plan.js';
+
+// Whether every entry of a staged copy is still in the task, at the same path and of the same kind. What cannot be
+// looked at throws.
+async function hasEveryOriginal(copy: string, original: string): Promise<boolean> {
+  const [copied, kept] = await Promise.all([fs.lstat(copy), fs.lstat(original)]);
+  if ((copied.mode & constants.S_IFMT) !== (kept.mode & constants.S_IFMT)) {
+    return false;
+  }
+  for (const entry of copied.isDirectory() ? await fs.readdir(copy) : []) {
+    if (!(await hasEveryOriginal(path.join(copy, entry), path.join(original, entry)))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Removes the staging directory of a copy that failed, unless something in it may be the only copy: a file can go away
+// from the task while it is copied. Returns whether the directory is gone.
+async function discardStagedCopies(taskRoot: string, archiveStaging: string): Promise<boolean> {
+  try {
+    if (await hasEveryOriginal(archiveStaging, taskRoot)) {
+      await removeTree(archiveStaging);
+    }
+  } catch {
+    // An original that is gone, or anything that cannot be looked at or removed: what is left stays.
+  }
+  return provablyAbsent(archiveStaging);
+}
+
+/**
+ * The first step of the archive: copies `context/` and the generated files of the task into the staging directory, and
+ * moves nothing. A copy that fails takes the staging directory away again; the error is the one of the copy, with the
+ * path it failed on, and with the staging directory, and what to do about it, when that had to stay.
+ */
+export async function stageTaskFiles(taskRoot: string, manifest: Manifest, archiveStaging: string): Promise<void> {
+  let copying = path.join(taskRoot, 'context');
+  try {
+    await ensureDir(archiveStaging);
+    await copyInto(copying, path.join(archiveStaging, 'context'));
+    // A start that failed before rendering the task leaves none of them.
+    for (const filePath of taskSurfaceFiles(manifest)) {
+      copying = path.join(taskRoot, filePath);
+      if (!(await provablyAbsent(copying))) {
+        await copyInto(copying, path.join(archiveStaging, filePath));
+      }
+    }
+  } catch (error) {
+    const discarded = await discardStagedCopies(taskRoot, archiveStaging);
+    // Node names the copy for some failures, such as a file of a kind that cannot be copied. The original is what counts.
+    const failedPath = (error as NodeJS.ErrnoException).path ?? copying;
+    const named = failedPath.startsWith(`${archiveStaging}${path.sep}`) ? path.join(taskRoot, path.relative(archiveStaging, failedPath)) : failedPath;
+    // `details.staging` is an array, as in the refusal over the directories that an earlier run left.
+    throw new CliError('UNEXPECTED_ERROR', describeThrown(error), 5,
+      discarded ? undefined : 'The staging directory in details.staging was kept, because something in it may no longer be in the task or because it could not be removed. Copy what is missing from the task back before you run end again or gc: gc deletes this directory.',
+      { path: named, ...(discarded ? {} : { staging: [archiveStaging] }) });
+  }
+}
 
 export async function bundleUnpushedCommits(
   taskRoot: string,
@@ -157,10 +214,10 @@ export function pruneWorktreeMirrors(manifest: Manifest, taskRoot: string): Arra
 // Archive directories are named by task id only; the index lets people and agents
 // find an ended task by slug or display name. It is best-effort: teardown has
 // already committed when it runs, so a failed append is reported as null.
-export async function appendArchiveIndex(root: string, manifest: Manifest, archiveRoot: string): Promise<string | null> {
+export async function appendArchiveIndex(root: string, manifest: Manifest, archiveRoot: string, endedAt: string): Promise<string | null> {
   const indexPath = path.join(rootPaths(root).archive, 'index.jsonl');
   const entry = {
-    endedAt: new Date().toISOString(),
+    endedAt,
     id: manifest.task.id,
     slug: manifest.task.slug,
     workspaceName: manifest.task.workspace_name,
