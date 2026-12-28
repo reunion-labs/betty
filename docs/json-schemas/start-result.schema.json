@@ -518,6 +518,13 @@
                               "type": "string",
                               "minLength": 1
                             },
+                            "repo": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "Name of the repository whose Hook this is; null for a global Hook. Absent from results of earlier versions."
+                            },
                             "status": {
                               "enum": [
                                 "prepared",
@@ -558,6 +565,13 @@
                             "stderrPath": {
                               "type": "string",
                               "description": "Absolute path of the run's stderr log under <agent-root>/hook-runs."
+                            },
+                            "retryOf": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "The id of the run that this one retries (hooks retry); null for a first attempt. The retried run keeps its status. Absent from results of earlier versions."
                             }
                           },
                           "required": [
@@ -612,6 +626,11 @@
             "warning": {
               "description": "Deprecation message, present when the task has a repo materialized with the deprecated dangerously-cursor-source backend.",
               "type": "string"
+            },
+            "hooksWaitCommand": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The command that waits for the Hooks that go on after this result, as `<cli> hooks wait --task <task directory> --json`. Present only when a run in hooks is queued or running or, when resumed is true, when a run of an earlier command of the task is; also absent when a resumed start cannot read the run records. Never present in a dry run. Global options such as --root are not repeated."
             },
             "dependencies": {
               "type": "object",

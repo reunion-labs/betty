@@ -115,7 +115,7 @@ it('falls back to the general veto hint for a summary that does not say which ru
   // For example a summary built elsewhere, or one whose vetoing run has since been observed running again.
   const id = newHookId();
   const summary: HookSummary = { eventId: newHookId(), event: 'workspace.create.before', runIds: [id], veto: true,
-    runs: [{ id, hookId: 'gate', status: 'running', mode: 'sync', error: null, exitCode: null, stdoutPath: '/logs/stdout.log', stderrPath: '/logs/stderr.log' }] };
+    runs: [{ id, hookId: 'gate', repo: null, status: 'running', mode: 'sync', error: null, exitCode: null, stdoutPath: '/logs/stdout.log', stderrPath: '/logs/stderr.log', retryOf: null }] };
   expect(await rejection((async () => assertHooksAllowOperation(summary))())).toMatchObject({
     code: 'BLOCKING_STATE', message: 'Synchronous before Hook blocked the workspace operation.', hint: 'Inspect the Hook runs with `betty hooks status --json` and their logs; retry is explicit.',
     details: { hooks: summary, mainOperation: 'not-completed' }
@@ -143,22 +143,27 @@ it('skips a run record removed after the listing and fails closed on a record th
   const { run } = await prepared(), runs = path.join(root, 'hook-runs/runs');
   vi.spyOn(fs, 'readdir').mockResolvedValueOnce([...await fs.readdir(runs), `${newHookId()}.json`] as never);
   expect((await listHookRuns(root, manifest.task.id)).map((item) => item.id)).toEqual([run.id]);
-  await fs.writeFile(path.join(runs, `${newHookId()}.json`), '{broken');
-  await expect(listHookRuns(root, manifest.task.id)).rejects.toThrow(SyntaxError);
+  const broken = path.join(runs, `${newHookId()}.json`);
+  await fs.writeFile(broken, '{broken');
+  // What the parser says, and the file it does not name.
+  let parser = '';
+  try { JSON.parse('{broken'); } catch (error) { parser = (error as SyntaxError).message; }
+  await expect(listHookRuns(root, manifest.task.id)).rejects.toMatchObject({ code: 'UNEXPECTED_ERROR', exitCode: 5, message: parser, details: { filePath: broken } });
 });
 
 it('fails closed while listing a run file with an invalid name, a null record or one that cannot be read', async () => {
   await prepared();
   const runs = path.join(root, 'hook-runs/runs'), invalid = path.join(runs, 'not-a-run-id.json');
   await fs.writeFile(invalid, '{}');
-  await expect(listHookRuns(root)).rejects.toMatchObject({ code: 'VALIDATION_ERROR', message: 'Invalid Hook record ID.' });
+  await expect(listHookRuns(root)).rejects.toMatchObject({ code: 'VALIDATION_ERROR', message: 'Invalid Hook record ID.', details: { filePath: invalid } });
   await fs.unlink(invalid);
   const nullId = newHookId(), nullRecord = path.join(runs, `${nullId}.json`);
   await fs.writeFile(nullRecord, 'null');
-  await expect(listHookRuns(root)).rejects.toMatchObject({ code: 'VALIDATION_ERROR', message: 'Hook run does not exist.', details: { runId: nullId } });
+  await expect(listHookRuns(root)).rejects.toMatchObject({ code: 'VALIDATION_ERROR', message: 'Hook run does not exist.', details: { runId: nullId, filePath: nullRecord } });
   await fs.unlink(nullRecord);
-  await fs.mkdir(path.join(runs, `${newHookId()}.json`));
-  await expect(listHookRuns(root)).rejects.toMatchObject({ code: 'EISDIR' });
+  const directory = path.join(runs, `${newHookId()}.json`);
+  await fs.mkdir(directory);
+  await expect(listHookRuns(root)).rejects.toMatchObject({ code: 'UNEXPECTED_ERROR', exitCode: 5, message: expect.stringMatching(/^EISDIR/), details: { filePath: directory } });
 });
 
 it('derives the same unknown outcome while listing as readRun for a dead supervisor and an expired queue lease', async () => {

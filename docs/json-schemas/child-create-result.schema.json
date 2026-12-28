@@ -29,6 +29,7 @@
             "doctor": { "$ref": "start-result.schema.json#/properties/data/oneOf/0/properties/doctor" },
             "mainOperation": { "const": "succeeded" },
             "hooks": { "$ref": "start-result.schema.json#/properties/data/oneOf/0/properties/hooks" },
+            "hooksWaitCommand": { "$ref": "start-result.schema.json#/properties/data/oneOf/0/properties/hooksWaitCommand" },
             "dependencies": { "$ref": "start-result.schema.json#/properties/data/oneOf/0/properties/dependencies" },
             "maintenanceError": { "type": "string" },
             "callerFollowUps": { "$ref": "start-result.schema.json#/$defs/callerFollowUps" }

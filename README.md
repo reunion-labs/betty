@@ -89,7 +89,7 @@ Worktree checkouts, and the checkouts of a plugin that supports them, can be rem
 
 **Context files.** `context/current-task.md` carries the current goal and state; `context/notes/`, `context/evidence/` and `context/runs/` hold notes, raw outputs and per-command logs.
 
-**Hooks.** Lifecycle hooks (for example `workspace.create.after`, `workspace.repos.added`) run scripts or agent prompts at fixed points. A repository commits `.betty/hooks.json`; user-global hooks live in the user config directory. Dependency installation is an explicit hook, never inferred.
+**Hooks.** Lifecycle hooks (for example `workspace.create.after`, `workspace.repos.added`) run scripts or agent prompts at fixed points. A repository commits `.betty/hooks.json`; user-global hooks live in the user config directory. Dependency installation is an explicit hook, never inferred. `betty hooks wait --task <task>` waits for the hooks that run in the background, and `betty status <task>` shows which failed.
 
 **Safety.** Mutating commands expose `--dry-run`. `end` refuses to discard unpushed or untracked work unless you pass `--archive-unpushed` or `--archive-untracked`.
 

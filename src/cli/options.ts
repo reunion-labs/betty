@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import type { Readable } from 'node:stream';
 import { validationError } from '../errors.js';
 import type { HookExecutor } from '../hooks-config.js';
+import { HOOK_STATUSES, type HookStatus } from '../hooks-store.js';
 import type { ContextSeed } from '../types.js';
 
 export function collect(value: string, previous: string[]): string[] {
@@ -53,6 +54,23 @@ export function parseTimeout(value: string): number {
     throw validationError('Invalid --timeout value.', 'Use a non-negative number of seconds.', { value });
   }
   return parsed;
+}
+
+// `hooks status --status`, repeatable.
+export function parseHookStatuses(values: string[]): HookStatus[] {
+  const unknown = values.filter((value) => !(HOOK_STATUSES as readonly string[]).includes(value));
+  if (unknown.length > 0) {
+    throw validationError('Unknown Hook run status.', `Use one of ${HOOK_STATUSES.join(', ')}.`, { unknown, statuses: HOOK_STATUSES });
+  }
+  return values as HookStatus[];
+}
+
+export function parseLimit(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  if (!/^[1-9][0-9]*$/.test(value)) {
+    throw validationError('Invalid --limit value.', 'Use a whole number of at least 1.', { value });
+  }
+  return Number(value);
 }
 
 export function parseHookExecutor(value: unknown): HookExecutor | undefined {

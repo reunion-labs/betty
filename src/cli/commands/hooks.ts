@@ -1,9 +1,11 @@
 import path from 'node:path';
 import type { Command } from 'commander';
 import { validationError } from '../../errors.js';
+import { taskElsewhere } from '../../task-home.js';
 import { resolveTask } from '../../task-resolver.js';
 import { HOOK_EVENTS, planHooks, publicHookPlan, readRepoHookConfigs, type HookEvent } from '../../hooks-config.js';
-import { listHookRuns, readRun, resolveHookRun, waitForHook } from '../../hooks-store.js';
+import { HOOK_STATUSES, listHookRuns, readRun, resolveHookRun, waitForHook, waitForTaskHooks } from '../../hooks-store.js';
+import { selectHookRuns } from '../../hooks-status.js';
 import { listHookLocks, unlockHookWorkspace } from '../../hooks-lock.js';
 import { parseRetentionDays, pruneHookRecords } from '../../hooks-prune.js';
 import { retryHook } from '../../hooks.js';
@@ -12,7 +14,7 @@ import { resolveHookOperation } from '../../hooks-operation.js';
 import { resolveActiveTask } from '../../locate.js';
 import { readManifest } from '../../manifest.js';
 import { action } from '../action.js';
-import { parseTimeout } from '../options.js';
+import { collect, parseHookStatuses, parseLimit, parseTimeout } from '../options.js';
 import { rootFrom } from '../root.js';
 import type { CliRuntime } from '../runtime.js';
 
@@ -23,6 +25,16 @@ async function activeTaskId(root: string, selector: string): Promise<string | nu
   } catch {
     return null;
   }
+}
+
+// The manifest id of the active task that `--task` names as other task commands do. Its runs are recorded in its own
+// agent root: a list without them would look as if no Hook ran, or as if all had ended.
+async function selectedTaskId(root: string, task: string): Promise<string> {
+  const taskRoot = await resolveTask(root, task);
+  const { id } = (await readManifest(taskRoot)).task;
+  const elsewhere = await taskElsewhere(root, taskRoot, id);
+  if (elsewhere) throw validationError(elsewhere.message, elsewhere.hint, elsewhere.details);
+  return id;
 }
 
 // `hooks`: inspect and plan lifecycle Hooks, and observe, retry and resolve their durable runs, operations and locks.
@@ -48,14 +60,17 @@ export function registerHooks(program: Command, runtime: Required<CliRuntime>): 
   hooks.command('status').description('Show one Hook run, or list the runs of a task (readiness is unverified)').argument('[run-id]')
     .option('--task-id <id>', 'list the runs of this exact manifest task id, also of an ended task')
     .option('--task <task>', 'the runs of an active task, named as other task commands name it (directory name, slug or id)')
-    .action((id: string | undefined, opts: { taskId?: string; task?: string }) => action(program, runtime, 'hooks status', async () => {
+    .option('--status <status>', `in a list, only the runs in this status, repeatable: ${HOOK_STATUSES.join(', ')}`, collect, [])
+    .option('--limit <n>', 'in a list, only the newest n runs; total is their number without the limit')
+    .action((id: string | undefined, opts: { taskId?: string; task?: string; status: string[]; limit?: string }) => action(program, runtime, 'hooks status', async () => {
       if (id && opts.taskId) throw validationError('Choose a run ID or --task-id.');
       if (opts.task !== undefined && (id || opts.taskId !== undefined)) throw validationError('Choose one of a run ID, --task-id or --task.');
+      if (id && (opts.status.length > 0 || opts.limit !== undefined)) throw validationError('--status and --limit select from a list of runs and cannot be used with a run ID.');
+      const statuses = parseHookStatuses(opts.status), limit = parseLimit(opts.limit);
       const root = rootFrom(program);
       if (id) return readRun(root, id);
       if (opts.task !== undefined) {
-        const manifest = await readManifest(await resolveTask(root, opts.task));
-        return { runs: await listHookRuns(root, manifest.task.id), readiness: 'unverified' };
+        return { ...selectHookRuns(await listHookRuns(root, await selectedTaskId(root, opts.task)), statuses, limit), readiness: 'unverified' };
       }
       const runs = await listHookRuns(root, opts.taskId);
       // --task-id is the exact manifest id, because runs outlive their task. A slug or directory name matches no run:
@@ -63,14 +78,21 @@ export function registerHooks(program: Command, runtime: Required<CliRuntime>): 
       const resolvedTaskId = opts.taskId && runs.length === 0 ? await activeTaskId(root, opts.taskId) : null;
       if (resolvedTaskId && resolvedTaskId !== opts.taskId) {
         return {
-          runs, readiness: 'unverified', resolvedTaskId,
+          ...selectHookRuns(runs, statuses, limit), readiness: 'unverified', resolvedTaskId,
           warning: `No Hook run has the task id ${opts.taskId}, which names the active task whose manifest id is ${resolvedTaskId}. --task-id takes the manifest id: use --task-id ${resolvedTaskId}, or --task ${opts.taskId}.`
         };
       }
-      return { runs, readiness: 'unverified' };
+      return { ...selectHookRuns(runs, statuses, limit), readiness: 'unverified' };
     }, { implicitTaskLog: false }));
-  hooks.command('wait').description('Wait for a Hook run to finish and return it; a timeout does not cancel the Hook').argument('<run-id>').option('--timeout <seconds>', 'observation timeout; does not cancel the Hook', '600')
-    .action((id: string, opts: { timeout: string }) => action(program, runtime, 'hooks wait', async () => waitForHook(rootFrom(program), id, parseTimeout(opts.timeout)), { implicitTaskLog: false }));
+  hooks.command('wait').description('Wait for a Hook run to finish and return it, or with --task for all runs of a task; a timeout does not cancel a Hook').argument('[run-id]')
+    .option('--task <task>', 'wait until no Hook run of this active task is queued or running, and list its runs (directory name, slug or id)')
+    .option('--timeout <seconds>', 'observation timeout; does not cancel the Hook', '600')
+    .action((id: string | undefined, opts: { task?: string; timeout: string }) => action(program, runtime, 'hooks wait', async () => {
+      const root = rootFrom(program), timeout = parseTimeout(opts.timeout);
+      if (id !== undefined && opts.task === undefined) return waitForHook(root, id, timeout);
+      if (id !== undefined || opts.task === undefined) throw validationError('Choose a run ID or --task.', 'Pass the ID of one Hook run, or --task <task> to wait for all runs of a task.');
+      return { runs: await waitForTaskHooks(root, await selectedTaskId(root, opts.task), timeout), readiness: 'unverified' };
+    }, { implicitTaskLog: false }));
   hooks.command('retry').description('Retry a failed Hook run explicitly, under an idempotency key').argument('<run-id>').requiredOption('--key <key>', 'idempotency key for this explicit retry')
     .option('--ack-unknown', 'accept possible duplicate effects of an interrupted run')
     .action((id: string, opts: { key: string; ackUnknown?: boolean }) => action(program, runtime, 'hooks retry', () => retryHook(rootFrom(program), id, opts.key, Boolean(opts.ackUnknown)), { implicitTaskLog: false }));

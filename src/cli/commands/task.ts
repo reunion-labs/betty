@@ -4,6 +4,7 @@ import { addReposToTask, startTask, listTasksTolerant, statusTask } from '../../
 import { removeReposFromTask, restoreReposToTask } from '../../repo-removal.js';
 import { resolveTask } from '../../task-resolver.js';
 import { parseDepsMode } from '../../deps.js';
+import { taskHookStatus } from '../../hooks-status.js';
 import { nonCodeArtifacts } from '../../distribution.js';
 import { action } from '../action.js';
 import { inferTaskRoot } from '../command-log.js';
@@ -159,12 +160,17 @@ export function registerTaskCommands(program: Command, runtime: Required<CliRunt
       return action(program, runtime, 'ls', () => listTasksTolerant(rootFrom(program)));
     });
 
-  program.command('status').description('Show the paths, branch, HEAD, dirty files and origin of each repo of a task').argument('<task>').action((task: string) => {
+  program.command('status').description('Show the paths, branch, HEAD, dirty files and origin of each repo of a task, and its latest Hook runs').argument('<task>').action((task: string) => {
     return action(
       program,
       runtime,
       'status',
-      async () => statusTask(await resolveTask(rootFrom(program), task)),
+      async () => {
+        const root = rootFrom(program);
+        const taskRoot = await resolveTask(root, task);
+        const status = await statusTask(taskRoot);
+        return { ...status, hooks: await taskHookStatus(root, taskRoot, status.task.id) };
+      },
       { implicitTaskLog: false }
     );
   });

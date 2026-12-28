@@ -41,13 +41,15 @@ betty hooks plan <task> --event workspace.create.after --json
 betty repo add web --local-path ~/code/web --no-hooks --json
 betty hooks status --task-id <manifest-task-id> --json
 betty hooks status --task <task> --json
+betty hooks status --task <task> --status failed --limit 5 --json
+betty hooks wait --task <task> --timeout 1800 --json
 betty hooks wait <run-id> --timeout 1800 --json
 betty hooks retry <failed-run-id> --key reviewed-retry --json
 betty hooks prune --json
 betty hooks prune --older-than 30 --execute --json
 ```
 
-`hooks status --task-id` takes the task id from the manifest and also finds the runs of an ended task; `hooks status --task <task>` takes the task the way other commands do (directory name, slug or id) but only an active one. A `--task-id` given a slug or directory name lists no runs: the result then carries `warning` and the task's `resolvedTaskId`, so rerun with that id. inspect is the author's view; for the actual scope look at plan.
+`hooks status --task-id` takes the task id from the manifest and also finds the runs of an ended task; `hooks status --task <task>` takes the task the way other commands do (directory name, slug or id) but only an active one. A `--task-id` given a slug or directory name lists no runs: the result then carries `warning` and the task's `resolvedTaskId`, so rerun with that id. `--status` (repeatable) keeps the runs in a status and `--limit <n>` the newest n, with their number before the cut in `total`. `hooks wait --task <task>` waits until no run of the active task is queued or running and returns the same list; it does not wait for `prepared` or `unknown` runs, and a timeout is `BLOCKING_STATE` with the unfinished runs in `details.runIds`, so rerun it to go on waiting. Wait after the command that starts the Hooks has returned: earlier, the wait can return between two Hooks, with the later ones `prepared`. Never call it from a Hook script for the script's own task: it waits for that very run and only ends with its timeout. `The task is not in this agent root.` means that the path names a task of another root: pass the `--root` that the hint names. When a run record is damaged, every list and every wait for a task fails with the file in `details.filePath`; `hooks wait <run-id>` still works. inspect is the author's view; for the actual scope look at plan.
 
 ## Which configurations each checkout reads
 
@@ -66,7 +68,7 @@ Scripts use an argument array, a shell must be an explicit interpreter; the even
 The core never guesses the package manager or installs dependencies on its own. A repository's own local bootstrap/install script must be explicitly configured as a create-after/repos-added Hook and committed to the repository. With no Hook nothing is installed.
 
 - `--deps auto|force` and `deps status/wait/retry/run` explicitly report `DEPS_REMOVED`; the `--deps off` compatibility input returns a deprecation warning and does not turn off explicit Hooks (to turn off a repository's Hooks use `hooks: false`).
-- start/add outputs `dependencies.readiness=unverified`; a script exiting 0 does not mean the dependencies/business are verified ready. An async install is still running after start returns, so before building or testing run `hooks wait <run-id> --timeout 1800 --json`.
+- start/add outputs `dependencies.readiness=unverified`; a script exiting 0 does not mean the dependencies/business are verified ready. An async install is still running after start returns, so before building or testing run the `hooksWaitCommand` of the result (`hooks wait --task <task> --json`; add `--timeout 1800` for a long install) instead of polling, then read the `status` of each run. A `start` that resumes the task has the field too while the install still runs.
 - See the "Dependencies" section of [lifecycle-hooks.md](lifecycle-hooks.md) for details.
 - Before writing an install Hook, read [hook-examples/README.md](hook-examples/README.md): adapt one of its scripts and handle its Pitfalls (husky, Node version, script location, duration, Go repositories). To close the associated sessions at task reclaim, use the two-phase example of its "Closing sessions on workspace destruction" section.
 
@@ -80,7 +82,7 @@ State/events/logs/snapshots live in `<agent-root>/hook-runs`, remain queryable a
 
 ## Errors, interruptions and retries
 
-- When `hooks wait` returns a `status` of `failed` or `timed-out`, or a lifecycle result's `hooks` summary lists such a run, read the run's `error` (`Hook exited with code <N>.` for a nonzero exit), `exitCode`, `stdoutPath` and `stderrPath` for the cause (a vetoing before Hook is named in the error's hint as `hooks status <run-id> --json`), fix it, then create a new attempt with `hooks retry <run-id> --key <new idempotency key> --json`; for `unknown`, first confirm the process and its effects as described below.
+- When `hooks wait` returns a run with the `status` `failed` or `timed-out`, or the `hooks` of a lifecycle result or of `status` lists one, read the run's `error` (`Hook exited with code <N>.` for a nonzero exit), `exitCode`, `stdoutPath` and `stderrPath` for the cause (a vetoing before Hook is named in the error's hint as `hooks status <run-id> --json`), fix it, then create a new attempt with `hooks retry <run-id> --key <new idempotency key> --json` (the failed run stays in every list, and the new one names it in `retryOf`: when a failed run already has a retry, go by the last attempt); for `unknown`, first confirm the process and its effects as described below.
 - Hook JSON syntax errors and schema errors are both classified as `CONFIG_ERROR` (with `details.subcode` `unsupported-file-version` or `unknown-key` when a newer version may have written the file); when inspect/plan or pre-validation propagates it directly it is exit 3, and `details.configPath` marks the configuration to fix; an error about one Hook also names it in `details.hookId` (for a shebang with an argument such as `#!/usr/bin/env node`, set `interpreter` in the configuration instead); a runner catalog error while planning a prompt Hook names the catalog in `details.configPath` and the Hook in `details.hookId` and `details.hookConfigPath`. A post configuration failure after the main operation has completed still keeps the main operation successful and is reported separately in `hooks`.
 - An interrupted result is unknown, is not replayed automatically, and exactly-once is not guaranteed. An explicit retry uses a new run ID, the same event ID, retryOf and an idempotency key; creating a new attempt for unknown/abandoned needs `--ack-unknown`; prepared does not allow a direct retry.
 - After observing the actual process/effects and confirming the workspace is no longer used, `hooks resolve <run-id> --note <evidence> --execute` can mark it abandoned; that command does not kill, roll back or pose as a successful execution.

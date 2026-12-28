@@ -549,20 +549,44 @@ dispatch was recorded; it can also survive an interruption or an earlier veto.
 ```bash
 betty hooks status --task-id <manifest-task-id> --json
 betty hooks status --task <task> --json
+betty hooks status --task <task> --status failed --limit 5 --json
 betty hooks status <run-id> --json
+betty hooks wait --task <task> --timeout 1800 --json
 betty hooks wait <run-id> --timeout 1800 --json
 betty hooks retry <failed-run-id> --key attempt-2 --json
 betty hooks retry <unknown-run-id> --key inspected-retry --ack-unknown --json
 ```
 
-Status/wait use run IDs or manifest task ID, so they work after task destruction.
+With a run ID, or for status the manifest task ID, status and wait also work after
+task destruction.
 `hooks status --task <task>` resolves an active task as other task commands do
 (directory name, slug or id) and lists the runs of its manifest id. When
 `--task-id` matches no run but names an active task by its slug or directory
 name, the empty list carries `warning` and that task's `resolvedTaskId`.
+`--status` (repeatable) and `--limit <n>` narrow a list to the runs in a status and
+to the newest n of them; with a limit, `total` counts the runs without it.
+
+`hooks wait --task <task>` returns when no run of the active task is queued or
+running, with the list of `hooks status --task`. It does not wait for unknown runs,
+which do not end by themselves, nor for prepared ones, which have not been started:
+while a `start` in another session is still starting its Hooks one after the other,
+the wait can return between two of them, so wait after that command has returned. A
+Hook script must not wait for its own task: its own run is running, so the wait
+only ends with its timeout. A timeout is `BLOCKING_STATE` with the unfinished runs
+in `details.runIds`. A task given by its path has to be in the agent root of the
+command, which records its runs; otherwise `hooks wait --task` and `hooks status
+--task` are refused with the `--root` to pass. One damaged run record in the root
+fails both, with the file in `details.filePath`; a wait for a run ID reads only its
+own record. When a Hook goes on after `start`,
+`add-repo` or `child create` has returned, the result has this command ready to run
+in `hooksWaitCommand`; a later `start` that resumes the task has it too while the
+Hook still runs. `status <task>` lists the newest runs in its `hooks`, so a
+failed one is seen there too; it never changes the exit code or the health of the
+workspace.
+
 Wait timeout leaves the process running. A terminal failed/unknown status is
 returned as data, not misrepresented as execution success. Each retry has a new
-run ID and `retryOf`, attempt number and idempotency key; it retains the event ID,
+run ID and `retryOf` (also in the run summaries of results and `status`), attempt number and idempotency key; it retains the event ID,
 original context/result and exact snapshot. A repeated key returns the same retry
 without executing again; a different key on the same parent is refused (inspect
 the child attempt), including when that child is still `prepared`. This lookup never queues the child. Successful, active or prepared attempts cannot be retried directly. Consumers
@@ -730,8 +754,9 @@ Install Hooks commonly trip over the following; the examples handle each one:
   working directory is the live checkout. Reach repository files through the
   working directory or `git rev-parse --show-toplevel`, not `$0`.
 - Duration: `timeout_ms` defaults to 5 minutes; raise it for large installs. An
-  async install is still running when `start` returns, so run `hooks wait
-  <run-id> --timeout 1800 --json` before building or testing. Wait stops
+  async install is still running when `start` returns, so run its
+  `hooksWaitCommand` (`hooks wait --task <task> --json`), with `--timeout 1800`
+  for a long install, before building or testing. Wait stops
   watching after 600 seconds by default and never stops the Hook, so running it
   again is safe.
 

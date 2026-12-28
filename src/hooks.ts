@@ -11,6 +11,7 @@ import { hookInterpreter, planHooks, readHookConfig, reposWithHooksOff, type Hoo
 import { acquireHookWorkspaceLock } from './hooks-lock.js';
 import { assertCallerConfirmation } from './hooks-order.js';
 import { runHookProcess, spawnHookWorker } from './hooks-process.js';
+import { summarizeHookRun, type HookRunSummary } from './hooks-status.js';
 import { workerCommand } from './worker-command.js';
 import { assertDurableHookStore, canonicalHookPath, claimRun, ensureHookStore, hookStore, newHookId, readRun, recordPath, saveRun, type HookContext, type HookEventRecord, type HookRun } from './hooks-store.js';
 import type { Manifest } from './types.js';
@@ -22,7 +23,7 @@ export interface HookSummary {
   eventId: string;
   event: HookEvent;
   runIds: string[];
-  runs: Array<{ id: string; hookId: string; status: HookRun['status']; mode: 'sync' | 'async'; error: string | null; exitCode: number | null; stdoutPath: string; stderrPath: string }>;
+  runs: HookRunSummary[];
   veto: boolean;
 }
 
@@ -226,7 +227,7 @@ export async function dispatchHookEvent(root: string, record: HookEventRecord, r
   for (const id of record.runIds) {
     let run = await readRun(root, id);
     if (claimed && !summary.veto) run = await startRun(root, run, result);
-    summary.runs.push({ id, hookId: run.hookId, status: run.status, mode: run.hook.mode, error: run.error, exitCode: run.exitCode, stdoutPath: run.stdoutPath, stderrPath: run.stderrPath });
+    summary.runs.push(summarizeHookRun(run));
     if (!summary.veto && run.context.phase === 'before' && run.hook.mode === 'sync' && run.hook.on_failure === 'block' && ['failed', 'timed-out', 'unknown', 'abandoned'].includes(run.status)) {
       summary.veto = true; vetoingRuns.set(summary, id);
     }

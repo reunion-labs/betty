@@ -106,11 +106,11 @@ A repository-free task runs only global Hooks; once `add-repo` adds its first re
 betty hooks inspect /path/to/source-repo --json
 betty hooks plan <task> --event workspace.create.after --json
 betty hooks status --task-id <manifest-task-id> --json
-betty hooks wait <run-id> --timeout 1800 --json
+betty hooks wait --task <task> --timeout 1800 --json
 betty hooks retry <run-id> --key reviewed-retry --json
 ```
 
-Runs, snapshots and logs persist at `<agent-root>/hook-runs`, outside reclaimed workspaces. The directory is private to the user who runs the CLI (mode 0700); one an earlier version created with the default mode is tightened the next time a lock is taken or an event is prepared, unless another user owns it. Hook completion does not verify dependency readiness. `--deps auto|force` and all `deps status/wait/retry/run` commands fail with `DEPS_REMOVED`; `--deps off` is accepted with a deprecation warning and does not disable explicit Hooks.
+Runs, snapshots and logs persist at `<agent-root>/hook-runs`, outside reclaimed workspaces. The directory is private to the user who runs the CLI (mode 0700); one an earlier version created with the default mode is tightened the next time a lock is taken or an event is prepared, unless another user owns it. When an async Hook goes on after `start`, `add-repo` or `child create`, the result names the command that waits for it in `hooksWaitCommand`, and so does a later `start` that resumes the task while the Hook still runs; `status <task>` then shows in `hooks` whether a run failed. Hook completion does not verify dependency readiness. `--deps auto|force` and all `deps status/wait/retry/run` commands fail with `DEPS_REMOVED`; `--deps off` is accepted with a deprecation warning and does not disable explicit Hooks.
 
 ## End
 

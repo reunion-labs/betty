@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { cliName } from './distribution.js';
 import { SUBCODES, subcodeDetails } from './error-subcodes.js';
-import { blockingError, validationError } from './errors.js';
+import { CliError, asCliError, blockingError, isCliError, validationError } from './errors.js';
 import { ensureDir, readJson, writeJson } from './fsutil.js';
 import { rootStorage } from './paths.js';
 import { acquireHookWorkspaceLock } from './hooks-lock.js';
@@ -16,7 +16,8 @@ import type { Manifest } from './types.js';
 
 // handed-off: a caller prompt given to the calling Agent, which performs it;
 // Betty neither executes nor tracks its outcome.
-export type HookStatus = 'handed-off' | 'prepared' | 'queued' | 'running' | 'succeeded' | 'failed' | 'timed-out' | 'unknown' | 'disabled' | 'abandoned';
+export const HOOK_STATUSES = ['prepared', 'queued', 'running', 'succeeded', 'failed', 'timed-out', 'unknown', 'disabled', 'abandoned', 'handed-off'] as const;
+export type HookStatus = typeof HOOK_STATUSES[number];
 export interface HookContext {
   schemaVersion: 1;
   eventId: string;
@@ -110,7 +111,15 @@ export function recordPath(root: string, id: string, kind: 'runs' | 'events' = '
 export async function saveRun(root: string, run: HookRun): Promise<void> { await writeJson(recordPath(root, run.id), run); }
 
 export async function readRun(root: string, id: string): Promise<HookRun> {
-  return observedRun(id, await readJson<HookRun | null>(recordPath(root, id), null));
+  const file = recordPath(root, id);
+  try { return observedRun(id, await readJson<HookRun | null>(file, null)); }
+  catch (error) { throw isCliError(error) ? error : unreadableRecord(error, file); }
+}
+
+// The failure to read one record, which says nothing about the file by itself: the same error, with the file in its details.
+function unreadableRecord(error: unknown, filePath: string): CliError {
+  const { code, message, exitCode, hint, details } = asCliError(error);
+  return new CliError(code, message, exitCode, hint, { ...details, filePath });
 }
 
 function observedRun(id: string, run: HookRun | null): HookRun {
@@ -126,27 +135,32 @@ function observedRun(id: string, run: HookRun | null): HookRun {
 }
 
 export async function listHookRuns(root: string, taskId?: string): Promise<HookRun[]> {
+  const directory = path.join(hookStore(root), 'runs');
   let files: string[];
-  try { files = await fs.readdir(path.join(hookStore(root), 'runs')); }
+  try { files = await fs.readdir(directory); }
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error; }
   const runs: HookRun[] = [];
   // Every run is kept until it is pruned, so read each record with one synchronous
   // call: several times faster than an awaited existence check and read per file.
   // Writers replace records by rename, so a read never sees a partial record; one
-  // removed since the listing (by prune) is skipped, anything else fails closed.
+  // removed since the listing (by prune) is skipped, anything else fails closed:
+  // which task a damaged record belongs to is not known, so it fails every list.
   for (const file of files.filter((name) => name.endsWith('.json')).sort()) {
     const id = file.slice(0, -5);
-    let record: HookRun | null;
-    try { record = JSON.parse(readFileSync(recordPath(root, id), 'utf8')) as HookRun | null; }
-    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue; throw error; }
-    const run = observedRun(id, record);
+    let run: HookRun;
+    try { run = observedRun(id, JSON.parse(readFileSync(recordPath(root, id), 'utf8')) as HookRun | null); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue; throw unreadableRecord(error, path.join(directory, file)); }
     if (!taskId || run.taskId === taskId) runs.push(run);
   }
   return runs.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
 }
 
-/** Whether an unfinished run ends without help: its worker is at work or about to start. Any other has to be inspected and resolved. */
-export function runEndsByItself(run: HookRun): boolean {
+/**
+ * Whether an unfinished run ends without help: its worker is at work or about to start. A prepared run is only started
+ * by the command that prepared it, so once that command has returned it has to be inspected and resolved, like an
+ * unknown one.
+ */
+export function runEndsByItself(run: Pick<HookRun, 'status'>): boolean {
   return run.status === 'queued' || run.status === 'running';
 }
 
@@ -180,14 +194,45 @@ export async function claimRun(root: string, id: string): Promise<boolean> {
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false; throw error; }
 }
 
-export async function waitForHook(root: string, id: string, timeoutSeconds: number): Promise<HookRun> {
+function waitDeadline(timeoutSeconds: number): number {
   if (!Number.isFinite(timeoutSeconds) || timeoutSeconds < 0) throw validationError('Hook wait timeout must be nonnegative.');
-  const deadline = Date.now() + timeoutSeconds * 1000;
+  return Date.now() + timeoutSeconds * 1000;
+}
+
+// Reads the run again and again until it has ended or the deadline has passed, and returns it as it was read last.
+async function observeUntil(root: string, id: string, deadline: number): Promise<HookRun> {
   for (;;) {
     const run = await readRun(root, id);
-    if (!['queued', 'running'].includes(run.status)) return run;
-    if (Date.now() >= deadline) throw blockingError('Timed out waiting for Hook; it has not been cancelled.', undefined, { runId: id, status: run.status, ...subcodeDetails(SUBCODES.hookRunning, true) });
+    if (!runEndsByItself(run) || Date.now() >= deadline) return run;
     await new Promise((resolve) => setTimeout(resolve, Math.min(100, deadline - Date.now())));
+  }
+}
+
+export async function waitForHook(root: string, id: string, timeoutSeconds: number): Promise<HookRun> {
+  const run = await observeUntil(root, id, waitDeadline(timeoutSeconds));
+  if (!runEndsByItself(run)) return run;
+  throw blockingError('Timed out waiting for Hook; it has not been cancelled.', undefined, { runId: id, status: run.status, ...subcodeDetails(SUBCODES.hookRunning, true) });
+}
+
+/**
+ * Waits until no run of the task is queued or running, and returns all its runs as `listHookRuns` does. A prepared or
+ * unknown run may never end, so it is returned as it is and not waited for. While the command that starts the Hooks is
+ * still at work, that can be between two of them, with the later ones prepared.
+ */
+export async function waitForTaskHooks(root: string, taskId: string, timeoutSeconds: number): Promise<HookRun[]> {
+  const deadline = waitDeadline(timeoutSeconds);
+  for (;;) {
+    const runs = await listHookRuns(root, taskId);
+    const pending = runs.filter(runEndsByItself);
+    if (!pending.length) return runs;
+    if (Date.now() >= deadline) {
+      throw blockingError('Timed out waiting for the Hooks of the task; none of them has been cancelled.',
+        `Run the command again to go on waiting, or pass a longer --timeout. \`${cliName()} hooks status --task-id ${taskId} --json\` shows the runs.`,
+        { taskId, runIds: pending.map((run) => run.id), ...subcodeDetails(SUBCODES.hookRunning, true) });
+    }
+    // Listing reads every record of the root, so between two lists only the pending runs are read. The next list also
+    // finds a run that was started meanwhile, such as a retry.
+    for (const run of pending) await observeUntil(root, run.id, deadline);
   }
 }
 

@@ -20,7 +20,7 @@ import { rootPaths, rootStorage, slugify } from './paths.js';
 import { readPersonalPrompt } from './personal-prompt.js';
 import { git } from './shell.js';
 import { doctorAllowsLifecycle, findTaskRootsBySlug, globalHookEvents, taskId } from './task.js';
-import { findActiveTaskById, taskRef } from './task-relations.js';
+import { activeTaskAt, findActiveTaskById, taskRef } from './task-relations.js';
 import { resolveTask } from './task-resolver.js';
 import { recordStartFailure, renderTaskFiles, workspaceFileName } from './templates.js';
 import { addWorktreeAtCommit, worktreeCommonDirMatches } from './worktree.js';
@@ -341,11 +341,9 @@ async function planChild(root: string, parentRoot: string, slug: string, options
     });
   }
   // A parent elsewhere would share another root's mirror, and neither its end
-  // nor this root's child return could find the relation. The plan then uses the
-  // entry under tasks/, so results name a directory that works as a selector
-  // even when the parent was passed through a symbolic link.
-  const listed = await findActiveTaskById(root, parent.task.id);
-  if (!listed || (await fs.realpath(listed.root)) !== (await fs.realpath(parentRoot))) {
+  // nor this root's child return could find the relation.
+  const listed = await activeTaskAt(root, parentRoot, parent.task.id);
+  if (!listed) {
     throw validationError('The parent must be an active task of this agent root.', 'Pass a task under this agent root by its directory name, id or slug; a task that is ending cannot get child tasks.', {
       parentRoot,
       tasksDir: rootPaths(root).tasks
@@ -599,8 +597,8 @@ export async function returnChildResults(root: string, childInput: string, paths
 async function handBack(root: string, given: string, child: Manifest, parentId: string, paths: string[], options: ChildReturnOptions): Promise<Record<string, unknown>> {
   // As for the parent in child create, the entry under tasks/ names the child,
   // and a task directory elsewhere or one being ended is refused.
-  const listed = await findActiveTaskById(root, child.task.id);
-  if (!listed || (await fs.realpath(listed.root)) !== (await fs.realpath(given))) {
+  const listed = await activeTaskAt(root, given, child.task.id);
+  if (!listed) {
     throw validationError('The child must be an active task of this agent root.', 'Pass a child task under this agent root by its directory name, id or slug; a task that is ending cannot hand back results.', {
       childRoot: given,
       tasksDir: rootPaths(root).tasks

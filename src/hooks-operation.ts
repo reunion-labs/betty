@@ -1,12 +1,15 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { CliError, blockingError, isCliError, validationError } from './errors.js';
 import fs from 'node:fs/promises';
+import path from 'node:path';
+import { cliName } from './distribution.js';
 import { acquireHookWorkspaceLock } from './hooks-lock.js';
 import { assertHookOperationAvailable, recoverEmptyHookOperation, publishHookOperation, readHookOperation, saveHookOperation, type HookOperation } from './hooks-operation-store.js';
 import type { AgentHookRequest } from './hooks-prompt.js';
 import { dispatchHookEvent, pendingHookResult, prepareHookEvent, type HookOptions, type HookSummary } from './hooks.js';
-import { newHookId, readRun, recordPath, type HookContext, type HookEventRecord } from './hooks-store.js';
+import { listHookRuns, newHookId, readRun, recordPath, runEndsByItself, type HookContext, type HookEventRecord, type HookRun } from './hooks-store.js';
 import type { HookEvent } from './hooks-config.js';
+import { shellWord } from './shell.js';
 import type { Manifest } from './types.js';
 
 const active = new AsyncLocalStorage<{ root: string; operation: HookOperation }>();
@@ -74,6 +77,22 @@ function operationResult(operation: HookOperation): Record<string, unknown> {
   return { ...operation.result, ...(maintenanceError ? { maintenanceError } : {}) };
 }
 
+type HookEventResult = HookSummary | { event: string; error: string };
+
+// The result field with the command that waits for the Hooks of a task that go on after this one returns; nothing when
+// none of `runs` does.
+function hooksWaitCommand(taskRoot: string, runs: Array<Pick<HookRun, 'status'>>): { hooksWaitCommand?: string } {
+  return runs.some(runEndsByItself) ? { hooksWaitCommand: `${cliName()} hooks wait --task ${shellWord(path.basename(taskRoot))} --json` } : {};
+}
+
+/**
+ * The same field for a `start` that resumes a task. It fires no Hook, but one of an earlier command may still run, such
+ * as the install of the first `start`. Run records that cannot be read are no reason to fail: the field is left out.
+ */
+export async function resumedHooksWaitCommand(root: string, taskRoot: string, taskId: string): Promise<{ hooksWaitCommand?: string }> {
+  return hooksWaitCommand(taskRoot, await listHookRuns(root, taskId).catch(() => []));
+}
+
 export async function finishHookMain(root: string, manifest: Manifest, mainResult: Record<string, unknown>, event?: HookEvent): Promise<Record<string, unknown>> {
   const operation = currentHookOperation()!;
   operation.phase = 'after'; operation.result = mainResult;
@@ -81,7 +100,7 @@ export async function finishHookMain(root: string, manifest: Manifest, mainResul
   await saveHookOperation(root, operation);
   const result = operationResult(operation);
   if (!event) return result;
-  let summary: HookSummary | { event: string; error: string };
+  let summary: HookEventResult;
   let followUps: CallerFollowUp[] = [];
   try {
     summary = await lifecycleHooks(root, operation.taskRoot, operation.manifest, event, operation.input.hookOptions as HookOptions, {
@@ -93,7 +112,10 @@ export async function finishHookMain(root: string, manifest: Manifest, mainResul
   } catch (error) {
     summary = { event, error: (error as Error).message };
   }
-  return { ...result, hooks: [...result.hooks as unknown[], summary], ...(followUps.length ? { callerFollowUps: followUps } : {}) };
+  const hooks = [...result.hooks as HookEventResult[], summary];
+  // A destroyed task has no such command, because `hooks wait --task` takes an active task.
+  const runs = operation.kind === 'destroy' ? [] : hooks.flatMap((entry) => ('runs' in entry ? entry.runs : []));
+  return { ...result, hooks, ...hooksWaitCommand(operation.taskRoot, runs), ...(followUps.length ? { callerFollowUps: followUps } : {}) };
 }
 
 export async function failHookOperation(root: string, taskRoot: string, manifest: Manifest, options: HookOptions, error: unknown): Promise<never> {

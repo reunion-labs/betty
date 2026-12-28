@@ -68,6 +68,16 @@ export async function findActiveTaskById(root: string, id: string): Promise<Acti
   return matches.length === 1 ? matches[0] : null;
 }
 
+/**
+ * The active task of this root with the id, when `taskRoot` is its directory, by any path; otherwise null. The entry
+ * under tasks/ is returned, so results name a directory that works as a selector even when `taskRoot` goes through a
+ * symbolic link.
+ */
+export async function activeTaskAt(root: string, taskRoot: string, id: string): Promise<ActiveTask | null> {
+  const listed = await findActiveTaskById(root, id);
+  return listed && (await fs.realpath(listed.root)) === (await fs.realpath(taskRoot)) ? listed : null;
+}
+
 export async function activeChildTasks(root: string, parentId: string): Promise<ActiveTask[]> {
   return activeTasksWhere(root, (task) => task.parent_id === parentId);
 }

@@ -12,6 +12,7 @@ import { git } from './shell.js';
 import { workspaceFileName } from './templates.js';
 import { businessRuntime } from './task-common.js';
 import { sourceBranchPublicStatus } from './source-backend.js';
+import type { Manifest } from './types.js';
 
 function isTransientTaskDir(name: string): boolean {
   return name.includes(TERMINATING_INFIX);
@@ -118,7 +119,8 @@ export async function listTasksTolerant(root: string): Promise<Array<Record<stri
   return result;
 }
 
-export async function statusTask(taskRoot: string): Promise<Record<string, unknown>> {
+/** The task and its repos; the command `status` adds the Hook runs, which are recorded in the agent root (`taskHookStatus`). */
+export async function statusTask(taskRoot: string): Promise<{ task: Manifest['task']; repos: Record<string, unknown> }> {
   const manifest = await readManifest(taskRoot);
   assertRepoPathsUsable(taskRoot, Object.values(manifest.repos).map((repo) => repo.path));
   const repos: Record<string, unknown> = {};

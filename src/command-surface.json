@@ -36,7 +36,8 @@
       "                                 their restore points (no lifecycle Hooks run)",
       "  ls                             List tasks",
       "  status <task>                  Show the paths, branch, HEAD, dirty files and",
-      "                                 origin of each repo of a task",
+      "                                 origin of each repo of a task, and its latest",
+      "                                 Hook runs",
       "  child                          Create one-level child tasks from a parent",
       "                                 task and hand their results back",
       "  locate <task>                  Read-only exact active task resolution with",
@@ -910,7 +911,8 @@
     "help": [
       "Usage: betty status [options] <task>",
       "",
-      "Show the paths, branch, HEAD, dirty files and origin of each repo of a task",
+      "Show the paths, branch, HEAD, dirty files and origin of each repo of a task,",
+      "and its latest Hook runs",
       "",
       "Options:",
       "  -h, --help  display help for command",
@@ -1804,8 +1806,9 @@
       "                                    run for a task, read-only",
       "  status [options] [run-id]         Show one Hook run, or list the runs of a",
       "                                    task (readiness is unverified)",
-      "  wait [options] <run-id>           Wait for a Hook run to finish and return",
-      "                                    it; a timeout does not cancel the Hook",
+      "  wait [options] [run-id]           Wait for a Hook run to finish and return",
+      "                                    it, or with --task for all runs of a task;",
+      "                                    a timeout does not cancel a Hook",
       "  retry [options] <run-id>          Retry a failed Hook run explicitly, under",
       "                                    an idempotency key",
       "  resolve [options] <run-id>        Mark an interrupted Hook run resolved by",
@@ -1873,11 +1876,16 @@
       "Show one Hook run, or list the runs of a task (readiness is unverified)",
       "",
       "Options:",
-      "  --task-id <id>  list the runs of this exact manifest task id, also of an",
-      "                  ended task",
-      "  --task <task>   the runs of an active task, named as other task commands name",
-      "                  it (directory name, slug or id)",
-      "  -h, --help      display help for command",
+      "  --task-id <id>     list the runs of this exact manifest task id, also of an",
+      "                     ended task",
+      "  --task <task>      the runs of an active task, named as other task commands",
+      "                     name it (directory name, slug or id)",
+      "  --status <status>  in a list, only the runs in this status, repeatable:",
+      "                     prepared, queued, running, succeeded, failed, timed-out,",
+      "                     unknown, disabled, abandoned, handed-off (default: [])",
+      "  --limit <n>        in a list, only the newest n runs; total is their number",
+      "                     without the limit",
+      "  -h, --help         display help for command",
       ""
     ],
     "options": [
@@ -1892,23 +1900,44 @@
         "description": "the runs of an active task, named as other task commands name it (directory name, slug or id)",
         "defaultValue": null,
         "mandatory": false
+      },
+      {
+        "flags": "--status <status>",
+        "description": "in a list, only the runs in this status, repeatable: prepared, queued, running, succeeded, failed, timed-out, unknown, disabled, abandoned, handed-off",
+        "defaultValue": [],
+        "mandatory": false
+      },
+      {
+        "flags": "--limit <n>",
+        "description": "in a list, only the newest n runs; total is their number without the limit",
+        "defaultValue": null,
+        "mandatory": false
       }
     ]
   },
   {
     "command": "hooks wait",
     "help": [
-      "Usage: betty hooks wait [options] <run-id>",
+      "Usage: betty hooks wait [options] [run-id]",
       "",
-      "Wait for a Hook run to finish and return it; a timeout does not cancel the Hook",
+      "Wait for a Hook run to finish and return it, or with --task for all runs of a",
+      "task; a timeout does not cancel a Hook",
       "",
       "Options:",
+      "  --task <task>        wait until no Hook run of this active task is queued or",
+      "                       running, and list its runs (directory name, slug or id)",
       "  --timeout <seconds>  observation timeout; does not cancel the Hook (default:",
       "                       \"600\")",
       "  -h, --help           display help for command",
       ""
     ],
     "options": [
+      {
+        "flags": "--task <task>",
+        "description": "wait until no Hook run of this active task is queued or running, and list its runs (directory name, slug or id)",
+        "defaultValue": null,
+        "mandatory": false
+      },
       {
         "flags": "--timeout <seconds>",
         "description": "observation timeout; does not cancel the Hook",

@@ -2,7 +2,7 @@ import path from 'node:path';
 import { parseRepoBackend, readConfig } from './config.js';
 import { dependencyMigration, parseDepsMode } from './deps.js';
 import { assertHooksAllowOperation, pendingHookResult, type HookOptions } from './hooks.js';
-import { beginHookOperation, currentHookOperation, failHookOperation, finishHookMain, lifecycleHooks, markHookMutation } from './hooks-operation.js';
+import { beginHookOperation, currentHookOperation, failHookOperation, finishHookMain, lifecycleHooks, markHookMutation, resumedHooksWaitCommand } from './hooks-operation.js';
 import type { HookOperation } from './hooks-operation-store.js';
 import { planHooks, publicHookPlan } from './hooks-config.js';
 import { assertCallerConfirmation, hookOrder } from './hooks-order.js';
@@ -230,6 +230,7 @@ async function executePreparedStart(root: string, operation: HookOperation): Pro
       doctor,
       mainOperation: 'succeeded',
       hooks,
+      ...(resumed ? await resumedHooksWaitCommand(root, taskRoot, manifest.task.id) : {}),
       dependencies: dependencyMigration(options.deps !== undefined),
       ...sourceBackendWarning(manifest.repos)
     }, resumed ? undefined : 'workspace.create.after');

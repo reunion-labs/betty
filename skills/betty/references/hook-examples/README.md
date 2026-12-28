@@ -81,8 +81,8 @@ Notes:
 - **Duration.** `timeout_ms` defaults to 5 minutes; these examples allow 30.
   Raise it above the slowest install you expect, since a run that exceeds it is
   killed and ends `timed-out`. An async install keeps running after `start`
-  returns: find it with `betty hooks status --task-id <task-id> --json`
-  and run `betty hooks wait <run-id> --timeout 1800 --json` before
+  returns: run the `hooksWaitCommand` of the result, which is
+  `betty hooks wait --task <task> --json`, with `--timeout 1800` added before
   building or testing. `hooks wait` stops watching after 600 seconds by
   default; it never stops the Hook, so running it again is safe.
 

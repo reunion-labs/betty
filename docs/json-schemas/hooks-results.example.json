@@ -63,5 +63,222 @@
       "warning": "No Hook run has the task id fix-login, which names the active task whose manifest id is a1b2c3d4. --task-id takes the manifest id: use --task-id a1b2c3d4, or --task fix-login."
     }
   },
-  "resolveNote": "hooks resolve data has {dryRun, run}; run matches hook-run.schema.json. hooks status <id>, wait and retry data is a Hook run. A prepared child left after retry reservation must first be inspected/resolved, then explicitly retried with a new key and --ack-unknown. Parent same-key retry is readback only; loser/orphan attempts cannot extend the chain."
+  "listLimit": {
+    "ok": true,
+    "command": "hooks status",
+    "data": {
+      "runs": [
+        {
+          "schemaVersion": 1,
+          "id": "0b6a1f7e-3c52-4c0e-9a41-5d2f8e7b1c01",
+          "eventId": "c3f5a8d1-6b7e-4f29-8c10-9e4d2b7a5f03",
+          "taskId": "a1b2c3d4",
+          "hookId": "announce",
+          "scope": "global",
+          "repo": null,
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "configPath": "/home/dev/.config/betty/hooks.json",
+          "hook": {
+            "id": "announce",
+            "events": [
+              "workspace.create.after"
+            ],
+            "enabled": true,
+            "resources": [],
+            "mode": "sync",
+            "cwd": "snapshot",
+            "timeout_ms": 300000,
+            "on_failure": "block",
+            "script": "announce.sh",
+            "interpreter": "/bin/sh",
+            "args": []
+          },
+          "interpreterPath": "/bin/sh",
+          "operationId": "e8a2d4c6-1f3b-4a5d-9c7e-6b8f0d2a4c04",
+          "snapshotRoot": "/agent-root/hook-runs/artifacts/0b6a1f7e-3c52-4c0e-9a41-5d2f8e7b1c01/snapshot",
+          "snapshotDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "context": {
+            "schemaVersion": 1,
+            "eventId": "c3f5a8d1-6b7e-4f29-8c10-9e4d2b7a5f03",
+            "event": "workspace.create.after",
+            "phase": "after",
+            "operation": "create",
+            "task": {
+              "id": "a1b2c3d4",
+              "slug": "fix-login",
+              "workspace_name": null,
+              "created_at": "2026-09-12T08:00:05.000Z",
+              "personal_prompt": null
+            },
+            "workspace": {
+              "taskRoot": "/agent-root/tasks/task-fix-login-a1b2c3d4",
+              "repos": [],
+              "addedRepos": []
+            },
+            "result": {
+              "status": "succeeded",
+              "error": null,
+              "archiveRoot": null,
+              "diskReclaimed": null
+            },
+            "runId": "0b6a1f7e-3c52-4c0e-9a41-5d2f8e7b1c01",
+            "repo": null,
+            "execution": {
+              "cwd": "/agent-root/hook-runs/artifacts/0b6a1f7e-3c52-4c0e-9a41-5d2f8e7b1c01/snapshot",
+              "snapshotRoot": "/agent-root/hook-runs/artifacts/0b6a1f7e-3c52-4c0e-9a41-5d2f8e7b1c01/snapshot",
+              "attempt": 1,
+              "retryOf": null
+            }
+          },
+          "status": "succeeded",
+          "pid": 4242,
+          "createdAt": "2026-09-12T08:00:05.000Z",
+          "startedAt": "2026-09-12T08:00:05.000Z",
+          "endedAt": "2026-09-12T08:00:05.000Z",
+          "heartbeatAt": "2026-09-12T08:00:05.000Z",
+          "exitCode": 0,
+          "error": null,
+          "retryOf": null,
+          "retryKey": null,
+          "attempt": 1,
+          "stdoutPath": "/agent-root/hook-runs/artifacts/0b6a1f7e-3c52-4c0e-9a41-5d2f8e7b1c01/stdout.log",
+          "stderrPath": "/agent-root/hook-runs/artifacts/0b6a1f7e-3c52-4c0e-9a41-5d2f8e7b1c01/stderr.log"
+        }
+      ],
+      "total": 3,
+      "readiness": "unverified"
+    }
+  },
+  "waitTask": {
+    "ok": true,
+    "command": "hooks wait",
+    "data": {
+      "runs": [],
+      "readiness": "unverified"
+    }
+  },
+  "waitTaskTimeout": {
+    "ok": false,
+    "command": "hooks wait",
+    "error": {
+      "code": "BLOCKING_STATE",
+      "message": "Timed out waiting for the Hooks of the task; none of them has been cancelled.",
+      "hint": "Run the command again to go on waiting, or pass a longer --timeout. `betty hooks status --task-id a1b2c3d4 --json` shows the runs.",
+      "details": {
+        "taskId": "a1b2c3d4",
+        "runIds": [
+          "7d1c9e20-8f4b-4e6a-b3d5-2a9c6f0e4b02"
+        ],
+        "subcode": "hook-running",
+        "retryable": true
+      }
+    }
+  },
+  "lifecycle": {
+    "hooks": [
+      {
+        "eventId": "c3f5a8d1-6b7e-4f29-8c10-9e4d2b7a5f03",
+        "event": "workspace.create.after",
+        "runIds": [
+          "0b6a1f7e-3c52-4c0e-9a41-5d2f8e7b1c01",
+          "7d1c9e20-8f4b-4e6a-b3d5-2a9c6f0e4b02"
+        ],
+        "runs": [
+          {
+            "id": "0b6a1f7e-3c52-4c0e-9a41-5d2f8e7b1c01",
+            "hookId": "announce",
+            "repo": null,
+            "status": "succeeded",
+            "mode": "sync",
+            "error": null,
+            "exitCode": 0,
+            "stdoutPath": "/agent-root/hook-runs/artifacts/0b6a1f7e-3c52-4c0e-9a41-5d2f8e7b1c01/stdout.log",
+            "stderrPath": "/agent-root/hook-runs/artifacts/0b6a1f7e-3c52-4c0e-9a41-5d2f8e7b1c01/stderr.log",
+            "retryOf": null
+          },
+          {
+            "id": "7d1c9e20-8f4b-4e6a-b3d5-2a9c6f0e4b02",
+            "hookId": "install",
+            "repo": "web",
+            "status": "queued",
+            "mode": "async",
+            "error": null,
+            "exitCode": null,
+            "stdoutPath": "/agent-root/hook-runs/artifacts/7d1c9e20-8f4b-4e6a-b3d5-2a9c6f0e4b02/stdout.log",
+            "stderrPath": "/agent-root/hook-runs/artifacts/7d1c9e20-8f4b-4e6a-b3d5-2a9c6f0e4b02/stderr.log",
+            "retryOf": null
+          }
+        ],
+        "veto": false
+      }
+    ],
+    "hooksWaitCommand": "betty hooks wait --task task-fix-login-a1b2c3d4 --json"
+  },
+  "status": {
+    "ok": true,
+    "command": "status",
+    "data": {
+      "task": {
+        "id": "a1b2c3d4",
+        "slug": "fix-login",
+        "workspace_name": null,
+        "created_at": "2026-09-12T08:00:00.000Z"
+      },
+      "repos": {},
+      "hooks": {
+        "counts": {
+          "succeeded": 2,
+          "failed": 1
+        },
+        "runs": [
+          {
+            "id": "5e2f7a90-1c3d-4b68-a7f4-0d9b8c6e2a05",
+            "hookId": "install",
+            "repo": "web",
+            "status": "succeeded",
+            "mode": "async",
+            "error": null,
+            "exitCode": 0,
+            "stdoutPath": "/agent-root/hook-runs/artifacts/5e2f7a90-1c3d-4b68-a7f4-0d9b8c6e2a05/stdout.log",
+            "stderrPath": "/agent-root/hook-runs/artifacts/5e2f7a90-1c3d-4b68-a7f4-0d9b8c6e2a05/stderr.log",
+            "retryOf": "7d1c9e20-8f4b-4e6a-b3d5-2a9c6f0e4b02",
+            "event": "workspace.create.after",
+            "createdAt": "2026-09-12T08:10:00.000Z"
+          },
+          {
+            "id": "7d1c9e20-8f4b-4e6a-b3d5-2a9c6f0e4b02",
+            "hookId": "install",
+            "repo": "web",
+            "status": "failed",
+            "mode": "async",
+            "error": "Hook exited with code 1.",
+            "exitCode": 1,
+            "stdoutPath": "/agent-root/hook-runs/artifacts/7d1c9e20-8f4b-4e6a-b3d5-2a9c6f0e4b02/stdout.log",
+            "stderrPath": "/agent-root/hook-runs/artifacts/7d1c9e20-8f4b-4e6a-b3d5-2a9c6f0e4b02/stderr.log",
+            "retryOf": null,
+            "event": "workspace.create.after",
+            "createdAt": "2026-09-12T08:00:05.000Z"
+          },
+          {
+            "id": "0b6a1f7e-3c52-4c0e-9a41-5d2f8e7b1c01",
+            "hookId": "announce",
+            "repo": null,
+            "status": "succeeded",
+            "mode": "sync",
+            "error": null,
+            "exitCode": 0,
+            "stdoutPath": "/agent-root/hook-runs/artifacts/0b6a1f7e-3c52-4c0e-9a41-5d2f8e7b1c01/stdout.log",
+            "stderrPath": "/agent-root/hook-runs/artifacts/0b6a1f7e-3c52-4c0e-9a41-5d2f8e7b1c01/stderr.log",
+            "retryOf": null,
+            "event": "workspace.create.after",
+            "createdAt": "2026-09-12T08:00:05.000Z"
+          }
+        ],
+        "truncated": false,
+        "readiness": "unverified"
+      }
+    }
+  },
+  "examplesNote": "listLimit is hooks status --limit 1 for a task with three runs: each item is a whole run (hook-run.schema.json), and a longer list has the oldest first. waitTask is hooks wait --task, with the shape of hooks status --task. lifecycle shows the Hook fields of a start, add-repo or child create result. status shows its hooks beside an empty repos: install failed, and its retry (retryOf) succeeded, so the last attempt counts.",
+  "resolveNote": "hooks resolve data has {dryRun, run}; run matches hook-run.schema.json. hooks status <id>, wait <id> and retry data is a Hook run. A prepared child left after retry reservation must first be inspected/resolved, then explicitly retried with a new key and --ack-unknown. Parent same-key retry is readback only; loser/orphan attempts cannot extend the chain."
 }

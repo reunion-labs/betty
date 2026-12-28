@@ -99,7 +99,7 @@ The parent task itself is unchanged: its manifest records no children, its surfa
 
 ## Lifecycle Hook context
 
-Generated task guides use `hooks status --task-id <manifest-task-id>` and keep dependency readiness unverified. Hook state and JSON context are stored outside the workspace under `<agent-root>/hook-runs`. Script context v1 carries event/run identity, operation, phase, task/workspace/repo, execution snapshot/cwd and the main result including actual archiveRoot; see [Hook contract](lifecycle-hooks.md). No Hook declarations or repository Hook switches are stored in task context.
+Generated task guides use `hooks status --task-id <manifest-task-id>` and keep dependency readiness unverified; `status <task>` lists the newest runs as well. Hook state and JSON context are stored outside the workspace under `<agent-root>/hook-runs`. Script context v1 carries event/run identity, operation, phase, task/workspace/repo, execution snapshot/cwd and the main result including actual archiveRoot; see [Hook contract](lifecycle-hooks.md). No Hook declarations or repository Hook switches are stored in task context.
 
 ## Personal prompt section
 

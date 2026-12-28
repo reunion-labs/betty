@@ -1588,6 +1588,13 @@
                               "type": "string",
                               "minLength": 1
                             },
+                            "repo": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "Name of the repository whose Hook this is; null for a global Hook. Absent from results of earlier versions."
+                            },
                             "status": {
                               "enum": [
                                 "prepared",
@@ -1628,6 +1635,13 @@
                             "stderrPath": {
                               "type": "string",
                               "description": "Absolute path of the run's stderr log under <agent-root>/hook-runs."
+                            },
+                            "retryOf": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "The id of the run that this one retries (hooks retry); null for a first attempt. The retried run keeps its status. Absent from results of earlier versions."
                             }
                           },
                           "required": [
@@ -1800,6 +1814,13 @@
                               "type": "string",
                               "minLength": 1
                             },
+                            "repo": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "Name of the repository whose Hook this is; null for a global Hook. Absent from results of earlier versions."
+                            },
                             "status": {
                               "enum": [
                                 "prepared",
@@ -1840,6 +1861,13 @@
                             "stderrPath": {
                               "type": "string",
                               "description": "Absolute path of the run's stderr log under <agent-root>/hook-runs."
+                            },
+                            "retryOf": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "The id of the run that this one retries (hooks retry); null for a first attempt. The retried run keeps its status. Absent from results of earlier versions."
                             }
                           },
                           "required": [
