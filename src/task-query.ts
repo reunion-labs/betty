@@ -148,7 +148,8 @@ export async function statusTask(taskRoot: string): Promise<{ task: Manifest['ta
     const repoPath = repoWorkingPath(taskRoot, repo);
     const branch = git(['branch', '--show-current'], repoPath, true).stdout.trim();
     const head = git(['rev-parse', '--short', 'HEAD'], repoPath, true).stdout.trim();
-    const dirty = git(['status', '--porcelain'], repoPath, true).stdout.trim();
+    // The first of the two status columns can be a space, also in the first line.
+    const dirty = git(['status', '--porcelain'], repoPath, true).stdout.trimEnd();
     const dirtyLines = dirty ? dirty.split('\n') : [];
     const originResult = git(['remote', 'get-url', 'origin'], repoPath, true);
     const plan = checkoutRuntime(repo);

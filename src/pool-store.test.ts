@@ -549,6 +549,19 @@ describe('fill lock', () => {
     const taker = (pid: number, ageMs: number) => ({ pid, startedAt: new Date(Date.now() - ageMs).toISOString(), nonce: 'taker' });
     const marker = (turn = 0, nonce = 'dead-owner') => `${paths.lock}.reap-${nonce}${turn === 0 ? '' : `.${turn}`}`;
     const leave = (content: unknown, turn = 0) => fs.writeFile(marker(turn), JSON.stringify(content));
+    const files = async () => (await fs.readdir(paths.dir)).sort();
+    const suspend = (ms: number) => vi.setSystemTime(Date.now() + ms);
+    // Runs `then` after the process has read `file` for the nth time.
+    function afterRead(file: string, nth: number, then: () => Promise<unknown> | unknown): () => number {
+      const readFile = fs.readFile.bind(fs);
+      let looks = 0;
+      vi.spyOn(fs, 'readFile').mockImplementation((async (target: string, encoding: BufferEncoding) => {
+        const content = await readFile(target, encoding);
+        if (target === file && (looks += 1) === nth) await then();
+        return content;
+      }) as never);
+      return () => looks;
+    }
 
     it.each([
       ['a live process', () => taker(process.pid, 0)],
@@ -592,16 +605,88 @@ describe('fill lock', () => {
       expect(await fs.readdir(paths.dir)).toEqual(['fill.lock']);
     });
 
-    it('leaves the lock to a takeover that ended just now', async () => {
+    // Without the marker below it, the one that is left used to stop every later takeover.
+    describe.each([
+      ['a dead lock', 'dead-owner', () => deadLock()],
+      ['a lock that cannot be read', 'unreadable', async () => {
+        await fs.mkdir(paths.dir, { recursive: true });
+        await fs.writeFile(paths.lock, '{ broken');
+      }]
+    ])('with a gap in the numbers of the markers, for %s', (_label, nonce, lockThere) => {
+      it.each([
+        [[1], []], [[0, 2], []], [[1, 3], []], [[1, 2, 5], [5]],
+        // The first free number has no marker after it, so it is the turn, and nobody looks further.
+        [[2], [2]]
+      ])('goes on after the markers %j, and leaves %j', async (turns, left) => {
+        // The markers that stay do not stop the next takeover either.
+        for (const round of [1, 2]) {
+          await lockThere();
+          for (const turn of turns) await fs.writeFile(marker(turn, nonce), JSON.stringify(taker(deadPid(), 0)));
+          const lock = await acquirePoolLock(paths);
+          expect(lock, String(round)).not.toBeNull();
+          expect(await files()).toEqual(['fill.lock', ...left.map((turn) => path.basename(marker(turn, nonce)))]);
+          await lock!.release();
+        }
+      });
+
+      it('is refused while a live process has the turn after the gap', async () => {
+        await lockThere();
+        await fs.writeFile(marker(1, nonce), JSON.stringify(taker(process.pid, 0)));
+        const before = await fs.readFile(paths.lock, 'utf8');
+        expect(await acquirePoolLock(paths)).toBeNull();
+        expect(await fs.readFile(paths.lock, 'utf8')).toBe(before);
+        // The gap is filled now, so that the turns stay in their order.
+        expect(await files()).toEqual(['fill.lock', path.basename(marker(0, nonce)), path.basename(marker(1, nonce))]);
+      });
+    });
+
+    it.each([
+      ['and gets the next one', false],
+      ['which another process has already followed', true]
+    ])('removes the marker with which it filled a gap when it loses its turn to a takeover that removes the lock, %s', async (_label, followed) => {
       await deadLock();
-      await leave(taker(deadPid(), 0));
+      await leave(taker(process.pid, 0), 1);
+      afterRead(marker(1), 1, async () => {
+        await fs.rm(paths.lock);
+        if (followed) await fs.writeFile(paths.lock, JSON.stringify({ ...taker(process.pid, 0), nonce: 'newcomer' }));
+      });
+      const lock = await acquirePoolLock(paths);
+      expect(lock === null).toBe(followed);
+      // The marker of the other takeover is for that one to remove.
+      expect(await files()).toEqual(['fill.lock', 'fill.lock.reap-dead-owner.1']);
+    });
+
+    it('takes the turn of a takeover that ended just now without removing the lock', async () => {
+      await deadLock();
+      await leave(taker(process.pid, 0));
       const readFile = fs.readFile.bind(fs);
+      let gone = false;
       vi.spyOn(fs, 'readFile').mockImplementation((async (target: string, encoding: BufferEncoding) => {
-        if (target === marker()) await fs.rm(target);
+        if (target === marker() && !gone) {
+          gone = true;
+          await fs.rm(target);
+        }
         return readFile(target, encoding);
       }) as never);
-      expect(await acquirePoolLock(paths)).toBeNull();
-      expect(await fs.readdir(paths.dir)).toEqual(['fill.lock']);
+      const lock = await acquirePoolLock(paths);
+      expect(gone).toBe(true);
+      expect(await lock?.held()).toBe(true);
+      expect(await files()).toEqual(['fill.lock']);
+    });
+
+    it('leaves no marker when it cannot remove the lock, so that the next try is the same', async () => {
+      await deadLock();
+      const rm = fs.rm.bind(fs);
+      vi.spyOn(fs, 'rm').mockImplementation(async (target, options) => {
+        if (target === paths.lock) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+        await rm(target, options);
+      });
+      for (let tries = 0; tries < 2; tries += 1) {
+        await expect(acquirePoolLock(paths)).rejects.toMatchObject({ code: 'EBUSY' });
+        expect(await files()).toEqual(['fill.lock']);
+      }
+      vi.mocked(fs.rm).mockRestore();
+      expect(await acquirePoolLock(paths)).not.toBeNull();
     });
 
     it('fails when it cannot tell whose the marker is', async () => {
@@ -635,23 +720,50 @@ describe('fill lock', () => {
       expect(await fs.readdir(paths.dir)).toEqual(['fill.lock']);
     });
 
-    // The process was suspended after it had looked at the lock, for so long that others counted its marker as left behind.
-    it.each([
-      ['is at work', async () => { await leave(taker(process.pid, 0), 1); }, 'dead-owner'],
-      ['has the lock', async () => { await fs.rm(marker()); await fs.writeFile(paths.lock, JSON.stringify({ ...taker(process.pid, 0), nonce: 'newcomer' })); }, 'newcomer']
-    ])('is given up by a process that wakes up when the next takeover %s', async (_label, others, holder) => {
-      await deadLock();
-      const readFile = fs.readFile.bind(fs);
-      let looks = 0;
-      vi.spyOn(fs, 'readFile').mockImplementation((async (target: string, encoding: BufferEncoding) => {
-        const content = await readFile(target, encoding);
-        // The second look is the one under the marker.
-        if (target === paths.lock && (looks += 1) === 2) await others();
-        return content;
-      }) as never);
-      expect(await acquirePoolLock(paths)).toBeNull();
-      expect(looks).toBe(2);
-      expect((await readPoolLockOwner(paths))?.nonce).toBe(holder);
+    describe('by a process that was suspended for so long that others count its marker as left behind', () => {
+      beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+      });
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      const own = 'fill.lock.reap-dead-owner';
+      it.each([
+        ['is at work', async () => { await leave(taker(process.pid, 0), 1); }, 'dead-owner', ['fill.lock', own, `${own}.1`]],
+        ['was killed as well', async () => { await leave(taker(deadPid(), 0), 1); }, 'dead-owner', ['fill.lock', own, `${own}.1`]],
+        ['has the lock', async () => { await fs.rm(marker()); await fs.writeFile(paths.lock, JSON.stringify({ ...taker(process.pid, 0), nonce: 'newcomer' })); }, 'newcomer', ['fill.lock']],
+        ['has not come yet', () => undefined, 'dead-owner', ['fill.lock', own]]
+      ])('gives up when the next takeover %s, and leaves the markers as they are', async (_label, others, holder, left) => {
+        await deadLock();
+        // The second look at the lock is the one under the marker.
+        const looks = afterRead(paths.lock, 2, async () => {
+          suspend(STALE_RECOVERY_CLAIM_MS);
+          await others();
+        });
+        expect(await acquirePoolLock(paths)).toBeNull();
+        expect(looks()).toBe(2);
+        vi.mocked(fs.readFile).mockRestore();
+        expect((await readPoolLockOwner(paths))?.nonce).toBe(holder);
+        expect(await files()).toEqual(left);
+
+        // Without its own marker there would be a gap below the other one. Later commands get the lock, and clean up.
+        if (holder === 'newcomer') return;
+        suspend(STALE_RECOVERY_CLAIM_MS);
+        const next = await acquirePoolLock(paths);
+        expect(await next?.held()).toBe(true);
+        expect(await files()).toEqual(['fill.lock']);
+      });
+
+      it('gives up without a marker when that happened before it linked one', async () => {
+        await deadLock();
+        await leave(taker(deadPid(), 0));
+        const looks = afterRead(paths.lock, 1, () => suspend(STALE_RECOVERY_CLAIM_MS));
+        expect(await acquirePoolLock(paths)).toBeNull();
+        expect(looks()).toBe(2);
+        expect((await readPoolLockOwner(paths))?.nonce).toBe('dead-owner');
+        expect(await files()).toEqual(['fill.lock', own]);
+      });
     });
 
     // Real processes that start together, round after round, on a dead lock with the markers of killed takeovers.
@@ -661,10 +773,10 @@ describe('fill lock', () => {
       const pools = Array.from({ length: rounds }, (_, round) => poolPaths(path.join(base, `round-${round}`), 'alpha'));
       for (const [round, pool] of pools.entries()) {
         await fs.mkdir(pool.dir, { recursive: true });
-        // Every third lock is one that cannot be read, and there are no, one or two leftover markers.
+        // Every third lock is one that cannot be read, there are no, one or two leftover markers, and some have a gap.
         const unreadable = round % 3 === 0;
         await fs.writeFile(pool.lock, unreadable ? '{ broken' : JSON.stringify({ ...taker(gone, 0), nonce: 'dead-owner' }));
-        for (let turn = 0; turn < round % 4 % 3; turn += 1) {
+        for (let turn = round % 5 === 4 ? 1 : 0; turn < round % 4 % 3; turn += 1) {
           await fs.writeFile(`${pool.lock}.reap-${unreadable ? 'unreadable' : 'dead-owner'}${turn === 0 ? '' : `.${turn}`}`, JSON.stringify(taker(gone, 0)));
         }
       }
@@ -737,6 +849,7 @@ describe('fill lock', () => {
       });
       expect(await acquirePoolLock(paths)).toBeNull();
       expect(poolLockLive(await readPoolLockOwner(paths))).toBe(true);
+      expect(await files()).toEqual(['fill.lock', 'fill.lock.reap-dead-owner']);
     });
 
     it('gives up when someone else keeps winning the takeover', async () => {

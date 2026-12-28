@@ -1,5 +1,6 @@
 // What an agent sees of the Hooks of a task without reading run records: the runs in lifecycle results and `status`, the
 // command that waits for them, `hooks wait --task`, and the filters of `hooks status`.
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -571,9 +572,29 @@ describe('the Hook runs of a task', () => {
     const link = path.join(linking, 'tasks', 'task-linked');
     await fs.symlink(taskRoot, link);
     for (const agentRoot of [linking, third]) {
-      expect(await runsAt(agentRoot, link), agentRoot).toMatchObject({ message: 'The task is not in this agent root.', hint: expect.stringContaining(`\`--root ${root}\`.`), details: { taskAgentRoot: root } });
+      expect(await runsAt(agentRoot, link), agentRoot).toMatchObject({ message: 'The task is not in this agent root.', hint: expect.stringContaining(`\`--root ${root}\` and the real path of the task, \`${taskRoot}\`.`), details: { taskAgentRoot: root } });
     }
     expect(await runsAt(root, link)).toEqual({ runs: 1 });
+  });
+
+  it('are found by following the hint when such a link is given by its name, which the other root does not have', async () => {
+    const [odd, linking] = [await otherRoot("it's odd."), await otherRoot('linking')];
+    await globalHooks(hook('install', 'pass.mjs', CREATED));
+    const { taskRoot } = (await cliIn(odd, 'start', 'demo')).data;
+    await fs.symlink(taskRoot, path.join(linking, 'tasks', 'task-linked'));
+    const refused = await runsAt(linking, 'task-linked');
+    expect(refused).toMatchObject({ message: 'The task is not in this agent root.', details: { taskRoot: path.join(linking, 'tasks', 'task-linked'), root: linking, taskAgentRoot: odd } });
+    expect((await cliIn(odd, 'hooks', 'status', '--task', 'task-linked')).error.details.subcode).toBe('task-not-found');
+
+    // The two pieces in backticks, read as a shell reads them.
+    const pieces = [...(refused as { hint: string }).hint.matchAll(/`([^`]+)`/g)].map((match) => match[1]!);
+    const words = spawnSync('sh', ['-c', `printf '%s\\n' ${pieces.join(' ')}`], { encoding: 'utf8' }).stdout.trimEnd().split('\n');
+    expect(words).toEqual(['--root', odd, taskRoot]);
+    const [option, agentRoot, task] = words as [string, string, string];
+    for (const command of [['hooks', 'status', '--task'], ['hooks', 'wait', '--task']]) {
+      expect((await cliIn(linking, ...command, task, option, agentRoot)).data.runs, command.join(' ')).toHaveLength(1);
+    }
+    expect((await cliIn(linking, 'status', task, option, agentRoot)).data.hooks).toMatchObject({ counts: { succeeded: 1 } });
   });
 
   it('are found through a link outside every root, also when a copy of the task has the same id', async () => {
@@ -593,7 +614,7 @@ describe('the Hook runs of a task', () => {
     expect(await runsAt(root, taskRoot)).toEqual({ runs: 1 });
     // From another root, the link says which one it is; the moved directory itself does not.
     const other = await otherRoot('other');
-    expect(await runsAt(other, taskRoot)).toMatchObject({ details: { taskAgentRoot: root } });
+    expect(await runsAt(other, taskRoot)).toMatchObject({ hint: expect.stringContaining(`\`--root ${root}\`.`), details: { taskAgentRoot: root } });
     expect(await runsAt(other, moved)).toMatchObject({ details: { taskAgentRoot: null } });
   });
 

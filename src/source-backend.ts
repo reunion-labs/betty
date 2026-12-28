@@ -185,7 +185,7 @@ function precheckSourceRepo(repoName: string, repo: ManifestRepo): SourceRepoPla
       baseSha: null,
       branchStatus: 'skipped',
       currentBranch: branch.status === 0 && branch.stdout.trim() ? branch.stdout.trim() : null,
-      dirty: dirty.stdout.trim().split('\n')
+      dirty: dirty.stdout.trimEnd().split('\n')
     };
   }
 

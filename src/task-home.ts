@@ -46,7 +46,8 @@ export async function taskElsewhere(root: string, taskRoot: string, taskId: stri
     return null;
   }
   // A path that is no link itself keeps its spelling: the root may be reached through a link that the caller knows.
-  const [first, second] = path.dirname(real) === holder ? [await homeOf(taskRoot), actual] : [actual, await homeOf(taskRoot)];
+  const linked = path.dirname(real) !== holder;
+  const [first, second] = linked ? [actual, await homeOf(taskRoot)] : [await homeOf(taskRoot), actual];
   const endedHere = path.dirname(real) === ownArchive;
   const home = endedHere ? { root, ended: true } : first ?? second;
   const details = { taskRoot, root, taskAgentRoot: home?.root ?? null };
@@ -57,9 +58,11 @@ export async function taskElsewhere(root: string, taskRoot: string, taskId: stri
       details
     };
   }
+  // The task may have been given by the name of a link in tasks/ of this root, which the other root does not have.
+  const realTask = linked && actual !== null ? ` and the real path of the task, \`${shellWord(real)}\`` : '';
   return {
     message: 'The task is not in this agent root.',
-    hint: `The Hook runs of a task are recorded in its own agent root. Run the command again with ${home === null ? '`--root <agent-root>`, the root whose tasks/ directory holds the task' : `\`--root ${shellWord(home.root)}\``}.`,
+    hint: `The Hook runs of a task are recorded in its own agent root. Run the command again with ${home === null ? '`--root <agent-root>`, the root whose tasks/ directory holds the task' : `\`--root ${shellWord(home.root)}\`${realTask}`}.`,
     details
   };
 }

@@ -439,36 +439,58 @@ function takeoverMarker(paths: PoolPaths, dead: PoolLockOwner | null, turn = 0):
   return `${paths.lock}.reap-${dead?.nonce ?? 'unreadable'}${turn === 0 ? '' : `.${turn}`}`;
 }
 
-// Whether a marker was left by a takeover that was killed. A takeover takes milliseconds, so one as old as a stale
-// recovery claim of a Hook lock was, even when its pid runs: another process has it now. A damaged marker was too,
-// because markers are linked complete. A marker that is gone belonged to a takeover that ended.
-async function isLeftoverMarker(marker: string): Promise<boolean> {
-  const taker = await readLockRecord(marker);
-  if (taker === undefined) {
-    return false;
-  }
-  // A time that cannot be read makes the comparison false.
-  return taker === null || !processAlive(taker.pid) || !(Date.now() - Date.parse(taker.startedAt) < STALE_RECOVERY_CLAIM_MS);
+// Whether the record of a takeover is so new that its marker counts. A takeover takes milliseconds, so one as old as a
+// stale recovery claim of a Hook lock has been killed or suspended, also when its pid runs: another process may have it
+// now. A time that cannot be read makes the comparison false.
+function isRecent(taker: PoolLockOwner): boolean {
+  return Date.now() - Date.parse(taker.startedAt) < STALE_RECOVERY_CLAIM_MS;
 }
 
-// Links the first marker that no earlier takeover has and gives its turn, or null while another process is at work. A
-// leftover marker stays where it is and the next turn follows it. Moving it out of the way instead would leave a moment
-// without a marker, in which a second process could start: a turn is linked at most once, so there is one winner.
-async function claimTakeover(paths: PoolPaths, dead: PoolLockOwner | null, staged: string): Promise<number | null> {
-  for (let turn = 0; ; turn += 1) {
-    const marker = takeoverMarker(paths, dead, turn);
-    try {
-      await fs.link(staged, marker);
-      return turn;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
-        throw error;
-      }
+async function linkMarker(staged: string, marker: string): Promise<boolean> {
+  try {
+    await fs.link(staged, marker);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+      return false;
     }
-    if (!(await isLeftoverMarker(marker))) {
-      return null;
-    }
+    throw error;
   }
+}
+
+// Links the first marker that no earlier takeover has: that turn is claimed. Not claimed while another process is at
+// work, and `turn` is then the first number that this process has not passed. A marker that a killed takeover left stays
+// where it is and the next turn follows it; so does a damaged one, because markers are linked complete. Moving it out of
+// the way instead would leave a moment without a marker, in which a second process could start: a turn is linked at most
+// once, so there is one winner.
+//
+// A free number below one that is taken is no turn: a takeover that was killed while it removed its markers left it, or
+// somebody removed the file by hand. It is filled and the walk goes on, so that a gap cannot stop every later takeover.
+//
+// A process that was suspended so long that its own markers count as leftovers gives up. Two of them would otherwise
+// pass each other for ever, and one that goes on is not seen by the others.
+async function claimTakeover(paths: PoolPaths, dead: PoolLockOwner | null, staged: string, owner: PoolLockOwner): Promise<{ turn: number; claimed: boolean }> {
+  let turn = 0;
+  while (isRecent(owner)) {
+    const marker = takeoverMarker(paths, dead, turn);
+    if (await linkMarker(staged, marker)) {
+      if (!(await exists(takeoverMarker(paths, dead, turn + 1)))) {
+        return { turn, claimed: true };
+      }
+      turn += 1;
+      continue;
+    }
+    const taker = await readLockRecord(marker);
+    if (taker === undefined) {
+      // Its takeover has ended since, and removes its markers: this number is free now.
+      continue;
+    }
+    if (taker !== null && processAlive(taker.pid) && isRecent(taker)) {
+      break;
+    }
+    turn += 1;
+  }
+  return { turn, claimed: false };
 }
 
 // A lock whose process is gone, or older than POOL_LOCK_STALE_MS, is taken over;
@@ -477,33 +499,40 @@ async function claimTakeover(paths: PoolPaths, dead: PoolLockOwner | null, stage
 // nobody removes the lock of a process that took over a moment earlier. True once
 // the dead lock is out of the way, whoever removed it: the next link decides who
 // gets the new one.
-async function takeOverDeadLock(paths: PoolPaths, dead: PoolLockOwner | null, staged: string, nonce: string): Promise<boolean> {
-  const turn = await claimTakeover(paths, dead, staged);
-  if (turn === null) {
-    return false;
-  }
+//
+// Markers go only once the lock they are for is gone, and then every process removes those that it passed, also one
+// that did not get a turn. A process that gives up before that leaves its own, so that the numbers keep no gap: the next
+// takeover finds every turn that was taken, and passes this one once it is a leftover.
+async function takeOverDeadLock(paths: PoolPaths, dead: PoolLockOwner | null, staged: string, owner: PoolLockOwner): Promise<boolean> {
+  const { turn, claimed } = await claimTakeover(paths, dead, staged, owner);
   const marker = takeoverMarker(paths, dead, turn);
-  try {
-    const current = await readLock(paths);
-    if (current === undefined) {
-      return true;
-    }
-    if (takeoverMarker(paths, current) !== takeoverMarker(paths, dead) || poolLockLive(current)) {
+  const current = await readLock(paths);
+  const isDeadLock = current !== undefined && takeoverMarker(paths, current) === takeoverMarker(paths, dead);
+  if (isDeadLock) {
+    if (!claimed || poolLockLive(current)) {
       return false;
     }
-    // A process suspended here for so long that its marker counts as a leftover may have been followed by another turn,
-    // or outlived it. That turn removes the markers in their order, its own last, so they are looked at in reverse.
-    if ((await exists(takeoverMarker(paths, dead, turn + 1))) || (await readLockRecord(marker))?.nonce !== nonce) {
+    // A process that was suspended here may have been followed by another turn, or outlived it. That turn removes the
+    // markers in their order, its own last, so they are looked at in reverse. The time is looked at last: only a
+    // process that is suspended between this line and the removal can still remove the lock of the one that followed.
+    if ((await exists(takeoverMarker(paths, dead, turn + 1))) || (await readLockRecord(marker))?.nonce !== owner.nonce || !isRecent(owner)) {
       return false;
     }
-    await fs.rm(paths.lock, { force: true });
-    for (let earlier = 0; earlier < turn; earlier += 1) {
-      await fs.rm(takeoverMarker(paths, dead, earlier), { force: true });
+    try {
+      await fs.rm(paths.lock, { force: true });
+    } catch (error) {
+      // Nobody can have followed yet, so this leaves no gap, and repeated failures do not pile up markers.
+      await fs.rm(marker, { force: true });
+      throw error;
     }
-    return true;
-  } finally {
+  }
+  for (let passed = 0; passed < turn; passed += 1) {
+    await fs.rm(takeoverMarker(paths, dead, passed), { force: true });
+  }
+  if (claimed) {
     await fs.rm(marker, { force: true });
   }
+  return isDeadLock || current === undefined;
 }
 
 // At most one process fills a repo's pool. The lock file is created complete
@@ -554,7 +583,7 @@ export async function acquirePoolLock(paths: PoolPaths): Promise<PoolLock | null
         // Released, or removed by a takeover, since the link above failed.
         continue;
       }
-      if (poolLockLive(holder) || !(await takeOverDeadLock(paths, holder, staged, owner.nonce))) {
+      if (poolLockLive(holder) || !(await takeOverDeadLock(paths, holder, staged, owner))) {
         return null;
       }
     }

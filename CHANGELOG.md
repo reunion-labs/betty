@@ -28,15 +28,16 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 - A `launch.yaml` with `schema_version: 1` that has `remote_targets` or `remote_apps` is refused with the hint to change `schema_version` to 2.
 - When a lock cannot be reclaimed by running the command again, the hint says what to do first: make the directory of the lock writable (mirror, registry, business registry, config and pool config locks).
 - A mirror lock whose holder is gone or unknown when the wait for it ends has `details.retryable` `true` instead of `false`, because the next command reclaims it. The hint says to run the command again, and to use `cache unlock` only if it times out on the lock again. `details.ownerAlive` is unchanged. A mirror lock in a directory that this user cannot write has `retryable` `false`, also while its holder is running, where it was `true`: no command of this user can then take the lock.
-- `hooks status --task` with the path of a task of another agent root is refused with a `VALIDATION_ERROR` that names the `--root` to pass, instead of an empty list. The runs of a task are recorded in its own root. The path of an ended task, its archive directory, is refused as well, with the `hooks status --task-id` command that lists its runs.
+- `hooks status --task` with the path of a task of another agent root is refused with a `VALIDATION_ERROR` that names the `--root` to pass, and the real path of the task when it was given through a symbolic link, instead of an empty list. The runs of a task are recorded in its own root. The path of an ended task, its archive directory, is refused as well, with the `hooks status --task-id` command that lists its runs.
 - The error for a damaged Hook run record has the file in `details.filePath`.
 
 ### Fixed
 
 - When `context/` or a generated file of the task cannot be copied, `end --execute` removes the staging directory it just made in `archive/`, unless something in it is no longer in the task. The error has the path in `details.path`, and names a directory that stays in `details.staging`, with a hint to copy the missing files back before `gc` deletes it.
 - Background deletion of an ended task, a removed checkout or a discarded pool entry no longer stops at read-only directories.
-- A process that is killed while it takes over the pool fill lock of a dead process no longer blocks every later `pool fill` and `cache rebuild --execute` of the repository. Before, the marker it left, `fill.lock.reap-*`, had to be deleted by hand.
-- When several processes found the pool fill lock of a dead process at the same time, two of them could get it. Now exactly one does.
+- A process that is killed or suspended while it takes over the pool fill lock of a dead process no longer blocks every later `pool fill` and `cache rebuild --execute` of the repository. Before, the marker it left, `fill.lock.reap-*`, had to be deleted by hand.
+- When several processes found the pool fill lock of a dead process at the same time, two of them could get it. Now exactly one does, unless a process is suspended for more than five minutes just before it removes the old lock (see [Filling](docs/cli-contract.md#filling)).
+- The first entry of `dirty` in `status` keeps the space at its start. A change that is not staged read `M a.txt`, which looks like a staged one, instead of ` M a.txt`. The same goes for `dirty` in the source branch state of a `dangerously-cursor-source` repository, in `start`, `status` and the manifest.
 - The background update check no longer counts it as a failure that a prerelease version is installed, which only an explicit `--target` can leave. `update check` and `update apply` without `--target` still fail.
 - `update-result.schema.json` accepts the output of a distribution with another product name.
 

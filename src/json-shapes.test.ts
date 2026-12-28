@@ -130,8 +130,10 @@ beforeAll(async () => {
   await show('gc', 'gc');
   await show('ls', 'ls');
   await show('end --dry-run', 'end', 'demo');
-  await show('start', 'start', 'last');
+  const last = (await show('start', 'start', 'last')).taskRoot;
   await show('end --execute', 'end', 'last', '--execute', '--reclaim-sync');
+  await show('hooks status --task-id', 'hooks', 'status', '--task-id', path.basename(last).slice('task-last-'.length));
+  await show('hooks status --task-id', 'hooks', 'status', '--task-id', 'last');
 
   // For the filters: changed files, a failing check, a task whose manifest cannot be read, and betty as a command.
   await fs.appendFile(path.join(demo, 'repos', 'web', 'README.md'), 'changed\n');
@@ -199,11 +201,13 @@ it('describes the nested shapes that a guess gets wrong', () => {
   expect(Object.keys(ended.plan.web)).toEqual(['block', 'archive', 'delete', 'unpushed', 'errors']);
   expect(Object.keys(ended.contextSize)).toEqual(['bytes', 'files', 'largest', 'unreadable', 'truncated']);
   expect(listed.map((data) => 'total' in data)).toEqual([false, true]);
-  const [byId, bySlug] = printed.get('hooks status --task-id')!;
+  const [byId, bySlug, endedById, endedBySlug] = printed.get('hooks status --task-id')!;
   expect(byId.runs).toHaveLength(2);
   expect(bySlug).toMatchObject({ runs: [], resolvedTaskId: status.task.id, warning: expect.stringContaining('--task-id takes the manifest id') });
-  // Git prints ` M README.md` and `?? new.txt`.
-  expect(changed.repos.web.dirty).toEqual(['M README.md', '?? new.txt']);
+  // The task had ended when it was asked for by its slug.
+  expect(endedById.runs.length).toBeGreaterThan(0);
+  expect(endedBySlug).toEqual({ runs: [], readiness: 'unverified' });
+  expect(changed.repos.web.dirty).toEqual([' M README.md', '?? new.txt']);
   const [none, both] = printed.get('hooks inspect')!;
   expect(none).toEqual({ configPath: null, hooks: [], configs: [] });
   expect(both.configs.map((config: any) => config.subdirectory)).toEqual([undefined, 'sub']);

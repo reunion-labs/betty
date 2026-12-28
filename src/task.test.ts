@@ -636,6 +636,7 @@ describe('task lifecycle', () => {
     const sources = await makeTempDir('betty-src-');
     await initRoot(root, { repoBackend: 'dangerously-cursor-source' });
     const source = await makeSourceRepo(sources, 'repo-a');
+    await fs.writeFile(path.join(source, 'README.md'), 'changed, not staged\n');
     await fs.writeFile(path.join(source, 'scratch.txt'), 'dirty\n');
     await scanRepos(root, sources, true);
 
@@ -658,7 +659,7 @@ describe('task lifecycle', () => {
           taskBranch: repo.task_branch,
           baseRef: 'main',
           baseRefResolvedSha: null,
-          dirty: [expect.stringContaining('scratch.txt')]
+          dirty: [' M README.md', '?? scratch.txt']
         }
       ]
     });
@@ -675,7 +676,7 @@ describe('task lifecycle', () => {
         task_branch: repo.task_branch,
         base_ref: 'main',
         base_ref_resolved_sha: null,
-        dirty: [expect.stringContaining('scratch.txt')]
+        dirty: [' M README.md', '?? scratch.txt']
       }
     });
     expect(git(['branch', '--show-current'], source).stdout.trim()).toBe('main');
@@ -687,7 +688,7 @@ describe('task lifecycle', () => {
     expect((status.repos as Record<string, Record<string, unknown>>)['repo-a']).toMatchObject({
       path: source,
       branch: 'main',
-      dirty: [expect.stringContaining('scratch.txt')],
+      dirty: [' M README.md', '?? scratch.txt'],
       sourceBranch: {
         status: 'skipped',
         reason: 'dirty-source-repo',
@@ -695,7 +696,7 @@ describe('task lifecycle', () => {
         currentBranch: 'main',
         taskBranch: repo.task_branch,
         baseRefResolvedSha: null,
-        dirty: [expect.stringContaining('scratch.txt')]
+        dirty: [' M README.md', '?? scratch.txt']
       }
     });
     const doctor = await doctorTask(taskRoot);
