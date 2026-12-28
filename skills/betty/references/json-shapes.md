@@ -1,0 +1,141 @@
+# Shapes of the `--json` results
+
+Read this file when you parse the output of a command with `jq` or a script and do not know whether `data` is an array or an object, or what a field is called. It lists the top-level fields and the places where a guess usually goes wrong; what a field means is in the reference of its command. The envelope (`ok`, `command`, `data`, `error`), the exit codes and `error.details.subcode` are in [SKILL.md](../SKILL.md#json-envelope-and-exit-codes).
+
+Look at the shape before you write a filter:
+
+```bash
+betty <command> --json | jq '.data | type, (if type == "array" then .[0] // {} else . end | keys)'
+```
+
+## Where the schemas are
+
+The npm package has a JSON Schema for each file named in the tables below, in its directory `docs/json-schemas/`. They are not in the directory of this Skill. For an npm installation, `data.executionRoot` of `betty update status --json` is the root of the package that runs. A CLI that runs from a source checkout does not have this field (`supported` is `false`): `docs/json-schemas/` is then in the root of that repository, which you have to find yourself. The schemas also describe the files that commands leave behind: `command-result` for `command-result.json` in `context/runs/`, `run-index-entry` and `archive-index-entry` for the lines of the two `index.jsonl` files, and `end-record` for `archive/<task-id>/end-record.json`.
+
+## Where a guess goes wrong
+
+- **Arrays.** `data` of `ls`, `repo ls`, `business ls` and `cache inspect` is the array itself, without a key such as `tasks` or `repos` around it. All other commands in this file give an object.
+- **Failures.** A command that fails prints nothing on stdout; its JSON is on stderr, so `2>/dev/null` throws the reason away. `doctor` fails (exit 1) when a check does not pass: the report is then in `error.details` and not in `data`.
+- **The directory of a task** is `root` in `ls`, in `parent` and `child` of `child create` and `child return`, and in `children` of `end --dry-run`. It is `taskRoot` in `locate`, `start`, `add-repo`, `child create`, `remove-repo` and `restore-repo`. `status`, `doctor` and `end --dry-run` do not give it: use `locate`. After `end --execute` it is gone, and `archiveRoot` is what is left.
+- **`repos`** is an object with the repository names as keys in `status` and `business show`. It is an array of names in `start`, `add-repo`, `remove-repo`, `restore-repo` and the items of `business ls`, and an array of objects in `child create`, `repo pull` and the `pool` commands (the name is in `repo`) and in `ls --fields repos` (the name is in `name`).
+- **`hooks`** is an array with one entry per event in `start`, `add-repo`, `child create` and `end --execute`, and the runs are in `hooks[].runs[]`. In the dry runs of the first three it is an array of planned Hooks, without runs. In `end --dry-run` it is `{ before, after, failure }`, each an array of planned Hooks. In `status` it is `{ counts, runs, truncated, readiness }`, with `error` when the runs are not known. In `repo ls` and `repo show` it is the switch of the repository, a boolean.
+- **A Hook run** has the name of its repository in `repo` when it is in `hooks` of a lifecycle result or of `status`. In `hooks status` and `hooks wait` you get the whole record, where `repo` is an object with the name in `repo.name`. Both are `null` for a global Hook. A run that failed does not make these commands fail: read its `status`.
+- **One run or a list.** `hooks status <run-id>` and `hooks wait <run-id>` give the run itself. With `--task` or `--task-id` they give `runs`, and `total` only with `--limit`. `--task-id` takes nothing but the `id` of the task: with a slug or a directory name, `runs` is `[]` although Hooks ran, and `resolvedTaskId` and `warning` in the result say so.
+- **Branches.** `branch` in `status` is the branch that is checked out now, `""` for a detached `HEAD`. The branch of the task is `taskBranch` in `ls --fields repos` and in `child create`. `head` in `status` is abbreviated.
+- **`dirty`** in `status` has one text per changed file, the letters of `git status --porcelain` and the path, and is `[]` for a clean checkout. Count the entries, but do not cut them by columns: when Git starts the first line with a space, as for a change that is not staged, that entry has lost it (`M a.txt` instead of ` M a.txt`). Ask Git when you need the paths or have to tell staged from unstaged changes.
+- **The task block** (`task`) has `workspace_name` and `created_at`, as in the manifest. `ls` has `workspaceName` and `createdAt`, and `task` of `locate` has `workspaceName`.
+- **An item of `ls` can be `{ name, root, error }`**, for a task whose manifest cannot be read, whatever `--fields` names. Leave out items with `error` before you use `id` or `slug`.
+- **`plan` of `end`** has the repository names as keys, and also `__task-files__` for files in the task root and `__quarantine__`. An entry of `block` can be a marker such as `<stash-entries>` instead of a path; the reason and the commands to run are in `errors` of the same key.
+- **`dryRun`** is `true` in every dry run. After the real run it is `false` in some results and absent in others, so test for `== true`.
+- **`hooksWaitCommand`** of `start`, `add-repo` and `child create` is there only while a Hook of the task is queued or running. It is a whole command, not a run ID.
+
+## Results that are arrays
+
+"Always" are the fields that every item has, "Sometimes" those that depend on the item.
+
+| Command | Schema | Always | Sometimes |
+| --- | --- | --- | --- |
+| `ls` | `list-result` | `name`, `id`, `slug`, `workspaceName`, `workspaceFile`, `workspacePath`, `root`, `createdAt`, `repoCount` | `parentId` |
+| `repo ls` | `repo-list-result` | `repo`, `git_url`, `local_path`, `source_preference`, `base_ref`, `read_only`, `hooks`, `mirror`, `pool` | |
+| `business ls` | `business-list-result` | `business`, `repos` | |
+| `cache inspect` | none | `repo`, `mirror`, `bytes`, `lastFetch`, `activeTasks` | |
+
+`ls --fields <a,b>` gives only the named fields, in that order. It also takes `repos`, `businesses`, `realPath` and `lastActivityAt`, which the plain list does not have; the schema of such a list is `$defs.selectedFieldsResult` in `list-result`. `--match`, `--parent` and `--limit` change which tasks are listed, not their shape.
+
+## Results that are objects
+
+With the global `--brief`, a result with a doctor report also has `brief: true`.
+
+### Commands that only read
+
+| Command | Schema | Always | Sometimes |
+| --- | --- | --- | --- |
+| `locate` | `locate-result` | `schemaVersion`, `selector`, `platform`, `agentRoot`, `tasksRoot`, `taskRoot`, `taskName`, `task` | |
+| `status` | `status-result` | `task`, `repos`, `hooks` | |
+| `doctor` | `doctor-result` | `ok`, `health`, `operational`, `summary`, `task`, `checks` | `before`, `repair`, `after` |
+| `end --dry-run` | `end-result` | `dryRun`, `task`, `hasBlock`, `contextSize`, `requiresArchiveUntracked`, `requiresArchiveUnpushed`, `plan`, `hooks`, `hookOrder` | `children`, `unreadableManifests`, `unreadableManifestsHint`, `executeBlockers` |
+| `repo show` | `repo-show-result` | `repo`, `git_url`, `local_path`, `source_preference`, `base_ref`, `read_only`, `hooks`, `mirror`, `pool`, `mirror_path`, `pool_config` | |
+| `business show` | `business-show-result` | `business`, `repos` | |
+| `hooks status --task` | none | `runs`, `readiness` | `total` |
+| `hooks status --task-id` | none | `runs`, `readiness` | `total`, `resolvedTaskId`, `warning` |
+| `hooks wait --task` | none | `runs`, `readiness` | |
+| `hooks plan` | none | `dryRun`, `event`, `plan` | |
+| `hooks inspect` | `hook-inspect` | `configPath`, `hooks`, `configs` | `digest`, `resources` |
+| `hooks locks` | `hook-locks-result` | `locks` | |
+| `config show` | `config-result` | `configPath`, `config` | `warning` |
+| `prompt show` | `prompt-result` | `configPath`, `configured`, `prompt` | |
+| `plugins list` | `plugins-list-result` | `apiVersion`, `core`, `distribution`, `plugins` | |
+| `pool status` | `pool-status-result` | `repos` | |
+| `gc --dry-run` | `gc-result` | `dryRun`, `sentinels` | |
+
+- `status`: each repository has `path`, `logicalPath`, `branch`, `head`, `dirty`, `origin`, `source`, `materialization`, `sourceBranch`, `checkout`, `businesses`, `runtime` and `lastFetch`. `hooks.counts` has a number for each run status that occurs, over all runs; `hooks.runs` has the newest 20.
+- `doctor`: a check has `check`, `ok`, `state` and `category`, with `repo` for a check of a repository, and `hint` or `repairAction` when there is something to do. `state` is `pass`, `drift`, `repairable` or `error`. `before`, `repair` and `after` come with `--repair`.
+- `end --dry-run`: every key of `plan` has `block`, `archive`, `delete`, `unpushed` and `errors`, as arrays. `contextSize` is `{ bytes, files, largest, unreadable, truncated }`. An entry of `unreadableManifests` is `{ name, code }`, with `subcode` when the error has one.
+- `hooks status`, `hooks wait` and `hooks plan` have no schema for the whole result: `hook-run` describes one run and `hook-plan` the array in `plan`.
+- `hooks inspect`: without a configuration in the root of the checkout, `configPath` is `null`, `hooks` is `[]`, and `digest` and `resources` are missing. `configs` has every configuration, the one of the root included; `subdirectory` is missing in that one.
+- `update status` is a flat object with `update-result` as its schema. It has `activeVersion`, `executionRoot`, `state` and `locked` only when `supported` is `true`.
+
+### Commands that change something
+
+| Command | Schema | Always | Sometimes |
+| --- | --- | --- | --- |
+| `start` | `start-result` | `taskRoot`, `workspaceFile`, `workspacePath`, `resumed`, `task`, `repos`, `businesses`, `businessRepoSelections`, `repoSelections`, `localRefresh`, `sourceBranchStatus`, `doctor`, `mainOperation`, `hooks`, `dependencies` | `resumedHint`, `worktreePool`, `quarantined`, `seed`, `warning`, `hooksWaitCommand`, `maintenanceError`, `callerFollowUps` |
+| `start --dry-run` | `start-result` | `dryRun`, `taskRoot`, `task`, `resumed`, `repos`, `hooks`, `hookOrder`, `repoHooks`, `dependencies` | `resumedHint`, `warning` |
+| `add-repo` | `add-repo-result` | `taskRoot`, `workspaceFile`, `workspacePath`, `task`, `repos`, `addedRepos`, `alreadyPresentRepos`, `businesses`, `businessRepoSelections`, `repoSelections`, `localRefresh`, `sourceBranchStatus`, `doctor`, `mainOperation`, `hooks`, `dependencies` | `worktreePool`, `quarantined`, `seed`, `warning`, `hooksWaitCommand`, `maintenanceError`, `callerFollowUps`, `restorePointHints` |
+| `add-repo --dry-run` | `add-repo-result` | `dryRun`, `taskRoot`, `task`, `addedRepos`, `alreadyPresentRepos`, `hooks`, `hookOrder`, `repoHooks`, `dependencies` | `warning`, `restorePointHints` |
+| `child create` | `child-create-result` | `taskRoot`, `workspaceFile`, `workspacePath`, `task`, `parent`, `repos`, `inputs`, `repoLocalFiles`, `receipt`, `doctor`, `mainOperation`, `hooks`, `dependencies` | `hooksWaitCommand`, `maintenanceError`, `callerFollowUps` |
+| `child create --dry-run` | `child-create-result` | `dryRun`, `taskRoot`, `task`, `parent`, `repos`, `inputs`, `repoLocalFiles`, `receipt`, `hooks`, `hookOrder`, `repoHooks`, `dependencies` | |
+| `child return` | `child-return-result` | `dryRun`, `child`, `parent`, `destination`, `files` | |
+| `remove-repo` | `remove-repo-result` | `dryRun`, `taskRoot`, `task`, `force`, `removedRepos`, `alreadyRemovedRepos`, `repos`, `plan`, `restorePoints`, `workspaceFile`, `workspacePath`, `doctor` | |
+| `remove-repo --dry-run` | `remove-repo-result` | `dryRun`, `taskRoot`, `task`, `force`, `hasBlock`, `requiresForce`, `removedRepos`, `alreadyRemovedRepos`, `repos`, `plan`, `restorePoints`, `workspaceFile`, `workspacePath` | |
+| `restore-repo` | `restore-repo-result` | `dryRun`, `taskRoot`, `task`, `restoredRepos`, `alreadyRestoredRepos`, `repos`, `restorePoints`, `verification`, `workspaceFile`, `workspacePath`, `doctor` | `quarantined` |
+| `restore-repo --dry-run` | `restore-repo-result` | `dryRun`, `taskRoot`, `task`, `restoredRepos`, `alreadyRestoredRepos`, `repos`, `plan`, `restorePoints`, `workspaceFile`, `workspacePath` | |
+| `end --execute` | `end-result` | `dryRun`, `mainOperation`, `archiveRoot`, `archiveIndex`, `endRecord`, `logDir`, `removedTaskRoot`, `unpushedBundles`, `plan`, `hooks` | `reclaim`, `worktreePrune`, `unreadableManifests`, `unreadableManifestsHint`, `maintenanceError`, `callerFollowUps` |
+| `init` | `init-result` | `root`, `registry`, `config`, `repoBackend`, `tasks`, `mirrors`, `registeredRepos` | `repoActions`, `warning` |
+| `repo add` | none | `repo`, `entry` | |
+| `repo scan` | `repo-scan-result` | `scanned` | `registry`, `actions` |
+| `repo pull` | `repo-pull-result` | `repos`, `summary` | |
+| `business add` | `business-add-result` | `business`, `repo`, `checkout` | |
+| `pool set` | `pool-set-result` | `repo`, `configPath`, `pool`, `fillDispatched` | |
+| `pool fill` | `pool-fill-result` | `repos` | |
+| `pool prune` | `pool-prune-result` | `dryRun`, `all`, `repos`, `totals` | |
+| `cache gc` | `cache-gc-result` | `destructivePrune`, `dryRun`, `mirrors`, `maintenance`, `message`, `hint` | |
+| `hooks prune` | `hooks-prune-result` | `dryRun`, `olderThanDays`, `cutoff`, `pruned`, `skipped`, `totals` | |
+| `gc` | `gc-result` | `reaped`, `skipped` | `hint` |
+
+- `start` and the other lifecycle commands: an entry of `hooks` has `event` and `runs`, or `event` and `error` when the Hooks of the event could not be planned or started. A run has `id`, `hookId`, `repo`, `status`, `mode`, `error`, `exitCode`, `stdoutPath`, `stderrPath` and `retryOf`.
+- `child create`: an entry of `repos` has `repo`, `path`, `parentBranch`, `baseSha` and `taskBranch`.
+- `end --execute`: `archiveIndex`, `endRecord` and `logDir` are paths, or `null` when that file could not be written; the task has ended all the same. `reclaim` and `worktreePrune` are missing when the cleanup failed: `maintenanceError` then says why.
+
+The results of `open` are in [open-terminal.md](open-terminal.md), [open-workspace.md](open-workspace.md) and [remote-open.md](remote-open.md).
+
+## Filters
+
+Replace what is in angle brackets. Each of them prints nothing when there is nothing to report, unless its comment says otherwise.
+
+```bash
+# The ID, slug and directory of every task that can be read
+betty ls --json | jq -r '.data[] | select(.error | not) | [.id, .slug, .root] | @tsv'
+# The tasks with a text in their name, without reading the whole list
+betty ls --match <text> --fields slug,root --json | jq -r '.data[] | select(.error | not) | [.slug, .root] | @tsv'
+# The slugs of the five newest tasks, the newest first
+betty ls --limit 5 --fields slug --json | jq -r '.data[] | select(.error | not) | .slug'
+# The child tasks of a task
+betty ls --parent <task> --fields slug --json | jq -r '.data[].slug'
+# The repositories of every task with their task branch
+betty ls --fields slug,repos --json | jq -r '.data[] | select(.error | not) | .slug as $task | .repos[] | [$task, .name, .taskBranch] | @tsv'
+# The tasks whose manifest cannot be read, with the file to fix
+betty ls --json | jq -c '.data[] | select(.error) | {name, code: .error.code, file: .error.details.filePath}'
+# Each repository of a task: the branch checked out now and the number of changed files
+betty status <task> --json | jq -r '.data.repos | to_entries[] | [.key, .value.branch, (.value.dirty | length)] | @tsv'
+# How many Hook runs of a task are in each status; error is null unless the runs are not known
+betty status <task> --json | jq -c '.data.hooks | {counts, error}'
+# The Hook runs of a task that did not succeed, with the log to read
+betty hooks status --task <task> --json | jq -r '.data.runs[] | select(.status != "succeeded") | [.hookId, (.repo.name // "global"), .status, .stderrPath] | @tsv'
+# The checks of doctor that did not pass, whether the command failed or not
+betty doctor <task> --json 2>&1 | jq -c '(.data // .error.details).checks[]? | select(.state != "pass") | {check, repo, state}'
+# What the end of a task would meet: always one line
+betty end <task> --dry-run --json | jq -c '.data | {hasBlock, blocked: [.plan | to_entries[] | select(.value.block | length > 0) | .key], contextBytes: .contextSize.bytes, unreadable: [.unreadableManifests[]?.name]}'
+# Which failure it was: the error code and the subcode, "-" when there is none
+betty status <task> --json 2>&1 >/dev/null | jq -r '.error | [.code, .details.subcode // "-"] | @tsv'
+```

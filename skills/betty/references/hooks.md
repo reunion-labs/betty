@@ -1,6 +1,6 @@
 # Lifecycle Hooks
 
-Read this file when configuring, checking or debugging lifecycle Hooks, turning off a repository's Hooks, taking over the prompts handed to the caller during start/add-repo/end (exit code 6, `--hook-executor caller`), waiting for or retrying a Hook run, or when a command reports a held lock or you must handle the locks an interrupted operation left. The full contract (inputs and outputs, snapshots, every detail of the recovery steps) is the shipped [lifecycle-hooks.md](lifecycle-hooks.md); ready-to-adapt examples and the common pitfalls of install Hooks (husky, Node version, script location, duration, Go repositories) are in [hook-examples/README.md](hook-examples/README.md).
+Read this file when configuring, checking or debugging lifecycle Hooks, turning off a repository's Hooks, taking over the prompts handed to the caller during start/add-repo/end (exit code 6, `--hook-executor caller`), waiting for or retrying a Hook run, or when a command reports a held lock or you must handle the locks an interrupted operation left. The full contract (inputs and outputs, snapshots, every detail of the recovery steps) is the shipped [lifecycle-hooks.md](lifecycle-hooks.md); ready-to-adapt examples and the common pitfalls of install Hooks (husky, browser downloads, an unreachable registry, the pnpm store, Node version, script location, duration, Go repositories) are in [hook-examples/README.md](hook-examples/README.md). Who can make a Hook run, what it can reach and how to look at it first are in [hook-security.md](hook-security.md).
 
 ## Where configuration lives
 
@@ -70,7 +70,7 @@ The core never guesses the package manager or installs dependencies on its own. 
 - `--deps auto|force` and `deps status/wait/retry/run` explicitly report `DEPS_REMOVED`; the `--deps off` compatibility input returns a deprecation warning and does not turn off explicit Hooks (to turn off a repository's Hooks use `hooks: false`).
 - start/add outputs `dependencies.readiness=unverified`; a script exiting 0 does not mean the dependencies/business are verified ready. An async install is still running after start returns, so before building or testing run the `hooksWaitCommand` of the result (`hooks wait --task <task> --json`; add `--timeout 1800` for a long install) instead of polling, then read the `status` of each run. A `start` that resumes the task has the field too while the install still runs.
 - See the "Dependencies" section of [lifecycle-hooks.md](lifecycle-hooks.md) for details.
-- Before writing an install Hook, read [hook-examples/README.md](hook-examples/README.md): adapt one of its scripts and handle its Pitfalls (husky, Node version, script location, duration, Go repositories). To close the associated sessions at task reclaim, use the two-phase example of its "Closing sessions on workspace destruction" section.
+- Before writing an install Hook, read [hook-examples/README.md](hook-examples/README.md): adapt one of its scripts and handle its Pitfalls (husky, browser downloads, registry, pnpm store, Node version, script location, duration, Go repositories). To close the associated sessions at task reclaim, use the two-phase example of its "Closing sessions on workspace destruction" section.
 
 ## Records, retention and reclaim
 

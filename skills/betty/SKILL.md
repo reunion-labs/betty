@@ -50,6 +50,8 @@ When you only need the verdict of a doctor report, add the global `--brief` (`be
 
 `error.details.subcode`, when present, says which failure it is without parsing `message`, and `error.details.retryable` whether the same command, run again unchanged a little later, may succeed. When `retryable` is `true`, wait and rerun it; when it is `false`, change something first; when it is absent, the CLI cannot tell (a Git or network failure, for example), so go by the hint. New values may appear: treat an unknown one as absent.
 
+`data` is an array for some commands and an object for others, and names such as `repos` and `hooks` do not have the same shape everywhere. Before you write a `jq` filter, look in [json-shapes.md](references/json-shapes.md), which also has filters for `ls`, `status`, `hooks status`, `doctor` and `end`.
+
 | `details.subcode` | What to do |
 | --- | --- |
 | `task-not-found` | No active or ended task has this name; look it up with `ls --match <text>` |
@@ -175,7 +177,7 @@ betty end <task> --dry-run --json
 betty end <task> --execute --json
 ```
 
-Dry-run first, resolve every block, then execute; the blocks, the classification rules and the result fields are in [closeout.md](references/closeout.md).
+Dry-run first, resolve every block, then execute; the blocks, the classification rules and the result fields are in [closeout.md](references/closeout.md). Nothing has to run before it, neither `status` nor `doctor`: the dry run itself checks each repo for uncommitted changes, untracked files and unpushed commits (as of the last fetch).
 
 - The dry run sorts files into `block`, `archive` and `delete`, and lists in `unpushed` the commits of worktree and plugin-provided checkout repos that no remote-tracking branch or baseline commit contains. Tracked-file changes, Git read failures, uncommitted changes of a source repo, ignored directories that the dry run needs to check but cannot read fully, or a non-empty quarantine all block; so do stash entries of a plugin-provided standalone clone and initialized submodules of any worktree or clone, whose `errors` hint gives the commands that keep or clear them.
 - `archive` holds the files that execution keeps under `archive/<task-id>/`: every untracked file that is not ignored, also under build-output names such as `dist/` or `build/` (only dependency installs and caches such as `node_modules/` or `.venv/` go to `delete`), and an ignored file only when it matches a protected pattern (such as `.env*`, `*.local`, `*.patch`, keys and certificates, `notes*`); other ignored files are deleted with the task.
@@ -199,8 +201,10 @@ After `end --execute` was interrupted or failed, rerun `end <task> --dry-run --j
 | Taking a repository out of a task or restoring it (`remove-repo`, `restore-repo`, `restorePointHints`) | [references/remove-restore.md](references/remove-restore.md) |
 | Parent and child tasks (`child create`, `child return`) | [references/child-tasks.md](references/child-tasks.md) |
 | Configuring or debugging lifecycle Hooks, the `hooks` commands, a failed Hook run or a retry, exit code 6 and `--hook-executor caller`; a command that reports a held lock (operation, workspace or mirror lock) or an interrupted operation | [references/hooks.md](references/hooks.md); the full contract is [references/lifecycle-hooks.md](references/lifecycle-hooks.md) |
+| Judging whether the Hooks of a repository may run: who can change them, which environment and files they reach, how to look at them first and turn them off | [references/hook-security.md](references/hook-security.md) |
 | Writing a dependency install, event recording, session recycle or Agent prompt Hook for a repository: ready-to-adapt examples and common pitfalls | [references/hook-examples/README.md](references/hook-examples/README.md) |
 | Closeout classification and block details, `neverCreated`, `__task-files__`, archives and bundles, recovery after a failed or interrupted `end`, `--reclaim-sync` | [references/closeout.md](references/closeout.md) |
 | Installing, refreshing or troubleshooting the CLI and the Skill, the `update` commands, confirming the actual version, rolling back to an older version | [references/installation-and-updates.md](references/installation-and-updates.md) |
 | Multi-repo development: the task root cannot discover repository Skills and repository `AGENTS.md`, so start one tmux-hosted native session per repository | [references/repo-session-examples/README.md](references/repo-session-examples/README.md) |
+| Parsing `--json` output with `jq` or a script: array or object, field names, where the schemas are, ready filters | [references/json-shapes.md](references/json-shapes.md) |
 | Creating or running the built-in acceptance samples | [references/acceptance.md](references/acceptance.md) |

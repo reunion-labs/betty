@@ -71,6 +71,12 @@ Thresholds are 100% for statements, branches, functions and lines on every file 
 
 The Skill is a short start path plus references. `skills/betty/SKILL.md` holds only what an Agent needs before its first command (the principles, the JSON envelope and exit codes, the everyday loop) and a table of when to read which reference; every conditional topic (opening, the pool, removal and restore, child tasks, Hooks, closeout details, setup) has one file under `skills/betty/references/`, written so that an Agent sent there by the table needs nothing else but `SKILL.md`. Put a new fact in the one place that covers it and link to it rather than repeating it, and update the table when a reference is added or its topic changes. The mapping below names `skills/betty/SKILL.md`; when a change is documented in a reference alone, the gate still asks for `SKILL.md`, so either the change also touches it (for example its table) or a sync decision names the reference.
 
+`skills/betty/references/json-shapes.md` lists the top-level fields of the results. `src/json-shapes.test.ts` reads its tables and fails when a field is missing in them or in the schema, or when a command prints something else; it also runs every `jq` filter of the file against a temporary root (skipped where `jq` is not installed). `references/hook-security.md` states what a Hook can reach: change it together with `docs/lifecycle-hooks.md`.
+
+The install scripts in `references/hook-examples/scripts/` are copied into other repositories, where nobody updates them. Each has a `Recipe revision` line: set it to the current date, in all of them, whenever one of them changes, so that a copy can be compared with the shipped script.
+
+What the CLI deliberately does not do is collected in [Boundaries](architecture.md#boundaries), with the document that owns each statement. When you change such a statement, change that list too.
+
 `skills/betty/references/lifecycle-hooks.md` is a byte copy of `docs/lifecycle-hooks.md`: copy the file over after editing it, because `docs:check` fails while they differ. `skill:check` enforces that the Skill's `metadata.version` equals the package `version`; `pnpm sync:skill-version` writes it. Never edit it by hand.
 
 ### Documentation sync mapping

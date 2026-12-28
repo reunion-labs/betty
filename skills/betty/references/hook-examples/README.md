@@ -23,9 +23,17 @@ entry in the repo registry (`repos.yaml`, or `betty repo add <name> ... --no-hoo
 | --- | --- |
 | `scripts/install-pnpm.sh`, `install-npm.sh`, `install-rush.sh`, `install-bootstrap.sh`, `install-go.sh` with `repo-hooks.json` | Install from the root of a full checkout |
 | `scripts/select-node-major.sh` | Block to paste into an install script when the repository needs a Node major other than the CLI's |
+| `scripts/check-registry.sh` | Optional block to paste into an npm, pnpm or Rush install script: stop within about ten seconds when the npm registry does not answer |
+
+Each install script has a `Recipe revision` line. Keep it in your copy: when an
+install fails, compare its date with that of the script in the installed Skill,
+to see whether the copy lacks a later change.
 
 A script that exits 0 has completed; it does not prove the dependencies are
 ready. Add the repository's own checks if it needs them.
+
+Read [hook-security.md](../hook-security.md) before you give an install Hook a
+secret, such as a registry token in its environment.
 
 ### Server-side Go repositories
 
@@ -58,6 +66,31 @@ Notes:
   with the repository's mirror and every other task worktree. An install that
   runs husky (through a `prepare` script or a husky dependency) would write
   them, so the full-checkout scripts export `HUSKY=0 HUSKY_SKIP_INSTALL=1`.
+- **Browser downloads.** Packages such as `puppeteer`, `playwright-chromium` and
+  older versions of `playwright` download a browser in their install scripts. It
+  does not come from the npm registry, so the download can fail or hang although
+  the registry works. The Node scripts therefore export `PUPPETEER_SKIP_DOWNLOAD`,
+  `PUPPETEER_SKIP_CHROMIUM_DOWNLOAD` (the only name that early puppeteer versions
+  know) and `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD`. Remove that line when a test or
+  script of the repository starts such a browser and nothing else installs it.
+  Other packages have a switch of their own, for example
+  `CYPRESS_INSTALL_BINARY=0`.
+- **Registry out of reach.** By default npm waits minutes for a registry that does
+  not answer, and tries again. `check-registry.sh` asks it one question first and
+  gives up after ten seconds at the latest (`PROBE_SECONDS`), also when a firewall
+  drops the packets. npm uses its configured registry for this; for a registry
+  that only the repository's tool knows, set `PROBE_REGISTRY` in the block. The
+  registry has to have the package in `PROBE_PACKAGE`.
+- **One pnpm store for all tasks.** pnpm keeps its store per user and disk by
+  default and links packages from it into each project, so the worktrees of all
+  tasks on that disk already share one. Rush does not: its `pnpmStore` setting is
+  `local` by default, which puts the store under `common/temp` of the checkout, so
+  each new worktree starts with an empty one. The repository can set
+  `pnpmStore` to `global`, or the script can export `RUSH_PNPM_STORE_PATH`; Rush
+  names less isolation between builds as the cost. Keep the store on the disk of
+  the agent root, because pnpm can only link within one file system and copies
+  otherwise, and share it only between users who trust each other. Betty neither
+  creates nor cleans such a store.
 - **Node version.** Hooks inherit the environment of the betty CLI,
   including its Node (22 or later). A repository that supports only another
   major, for example Node 18 in its `engines` field, has to

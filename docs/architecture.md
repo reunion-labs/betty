@@ -110,3 +110,29 @@ Script and prompt definitions share configuration scope, the repository Hook swi
 `hooks-order.ts` owns the execution order. `planHooks` tags each entry with its stage (`confirm`, `run` or `follow-up`), sorts by stage and rejects configs that list caller prompts out of order; events record runs in that order, so dispatch follows the printed `hookOrder`. `start` and `end` check the confirmation token of before-event caller prompts before beginning an operation, and `prepareHookEvent` checks it again against the exact plan it records.
 
 `hooks-operation-store.ts` and `hooks-operation.ts` persist lifecycle operations outside task directories. Short slug locks serialize decisions; durable operation ownership spans one CLI invocation and never waits for a caller. After and failure caller prompts are returned as follow-ups once the operation's result is saved. A process disappearing during mutation leaves the operation unknown. Under a recovered dead-owner operation lock, only zero-run operations auto-abandon; any event/orphan run retains manual inspection. `end`, `remove-repo` and `restore-repo` can recover a dead-owner workspace lock with runId=null when no unfinished task Hook runs remain, including snapshot-cwd runs; a never-dispatched `prepared` run whose operation record is succeeded, failed or abandoned does not count as unfinished. This is distinct from zero-run operation abandonment. Other workspace/run acquisition remains manual (`hooks unlock`).
+
+## Boundaries
+
+What the CLI deliberately does not do, collected from the documents that say so. Check a proposal against this list before you design it. The document in the last column owns the statement: change it there first, with a maintainer's decision, and then here.
+
+| The CLI does not | Stated in |
+| --- | --- |
+| keep task data in this repository, or build a heavy intake workflow around the generated `AGENTS.md` and `current-task.md`, which stay lightweight | [AGENTS.md](../AGENTS.md#architecture-rules), [Context files](context.md) |
+| treat anything but `context/manifest.yaml` as the source of truth of a task; the mirror cache, which every worktree needs as its Git common directory, is not one either | [Manifest schema](manifest-schema.md), [above](#plugins) |
+| infer or upgrade other manifest layouts at runtime | [Manifest schema](manifest-schema.md) |
+| rewrite `context/current-task.md` when it repairs a task: the file is the user's after its creation | [Context files](context.md) |
+| prescribe how agents work: Record Keeping only fixes where records go and what shape they take | [Context files](context.md#record-keeping) |
+| add PATH shims, OS sandboxing, shared mutable dependency directories of its own or cross-repository atomic commits | [AGENTS.md](../AGENTS.md#architecture-rules) |
+| install dependencies or a runtime, detect a package manager, or say that dependencies are ready | [Hook contract](lifecycle-hooks.md#dependencies) |
+| read Hooks from anywhere but the repositories and the user's global file: no agent-root layer, per-workspace override, filter or matching language | [Hook contract](lifecycle-hooks.md#configuration) |
+| create or enable a Hook configuration, or ask for approval before an enabled Hook runs | [Hook contract](lifecycle-hooks.md#configuration) |
+| isolate what it starts: Hooks, terminals and agents run with the user's privileges | [Hook contract](lifecycle-hooks.md#local-execution-and-closure), [Security policy](../SECURITY.md#scope-notes) |
+| perform a caller prompt or wait for it, or infer from the terminal, the parent process or the environment which Agent is calling | [Hook contract](lifecycle-hooks.md#prompt-hooks-and-agent-runners) |
+| install a model client, or add behavior for one orchestrator or provider | [Hook contract](lifecycle-hooks.md#prompt-hooks-and-agent-runners) |
+| run interrupted Hook work again by itself, or delete Hook records unless `hooks prune --execute` is run | [Hook contract](lifecycle-hooks.md#failure-interruption-and-retry) |
+| install, upgrade or log in to a terminal or an agent when it opens a task | [CLI contract](cli-contract.md#coding-agents) |
+| nest child tasks deeper than one level, keep a child and its parent in step after the creation, or merge what `child return` copied | [CLI contract](cli-contract.md#child-tasks), [Operations](operations.md#child-tasks), [Context files](context.md#record-keeping) |
+| archive or delete the files of a source checkout that a task uses directly | [Operations](operations.md#end) |
+| delete quarantined checkouts by itself | [Operations](operations.md#start-and-resume) |
+| load a plugin that is neither bundled by the distribution nor listed in `plugins.yaml`, or let plugins import more of the core than the plugin API module | [Plugins](plugins.md#discovery-and-loading), [CONTRIBUTING.md](../CONTRIBUTING.md#adding-a-plugin-extension-point) |
+| update itself to another major version, a prerelease or an older version without an explicit target, or change PATH, shell files, registry configuration, workspaces or other machines when it updates | [Updates](auto-update.md) |

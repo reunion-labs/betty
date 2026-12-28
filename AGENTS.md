@@ -7,7 +7,7 @@ This repository implements the `betty` CLI: agent-first, non-interactive managem
 - Keep task data outside this repository. Task data lives under the agent root (`tasks/`, `cache/`, `archive/`, `.betty/`).
 - `context/manifest.yaml` is the source of truth for a task.
 - Keep generated `AGENTS.md` and `context/current-task.md` lightweight; do not build a heavy intake workflow into the CLI.
-- Do not add PATH shims, OS sandboxing, shared mutable dependency directories or cross-repository atomic commits.
+- Do not add PATH shims, OS sandboxing, shared mutable dependency directories or cross-repository atomic commits. The rule on dependency directories covers those that the CLI itself would create and manage; the bundled Skill may recommend that a user shares the store of a package manager, such as the one of pnpm.
 - Product names come from one identity module. Never hard-code the product name in runtime code; reviewers have to catch it, because `name:check` (run by `pnpm docs:check`) only reports a name other than the current one (the identity's legacy names, none today) outside protected lines and checks that `package.json` and the skill directory agree with the identity. A hard-coded current name passes it, and `node scripts/rename.mjs --to <name>` would still rewrite it. The default identity has no legacy names; the mechanism stays for a future rename.
 
 ## Editing rules

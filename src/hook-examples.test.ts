@@ -1,9 +1,11 @@
 import fs from 'node:fs/promises';
+import { createServer, type AddressInfo } from 'node:net';
 import path from 'node:path';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readHookConfig } from './hooks-config.js';
-import { run } from './shell.js';
+import { run, runBounded } from './shell.js';
+import { externalTimeout } from './testing/external-timeout.js';
 import { makeTempDir } from './testing/index.js';
 
 const examples = path.join(process.cwd(), 'skills/betty/references/hook-examples');
@@ -35,12 +37,96 @@ it.each([
 
 it('ships install scripts and the Node selection block as valid POSIX sh', async () => {
   const scripts = (await fs.readdir(path.join(examples, 'scripts'))).filter((name) => name.endsWith('.sh'));
-  expect(scripts).toContain('select-node-major.sh');
+  expect(scripts).toEqual(expect.arrayContaining(['select-node-major.sh', 'check-registry.sh']));
   for (const name of scripts) {
     const checked = run('/bin/sh', ['-n', path.join(examples, 'scripts', name)], { allowFailure: true });
     expect(checked.status, `${name}: ${checked.stderr}`).toBe(0);
   }
 });
+
+// Pastes a block below `set -eu` of an install script, as its first line says.
+async function pasted(block: string, script: string): Promise<string> {
+  const read = (name: string) => fs.readFile(path.join(examples, 'scripts', name), 'utf8');
+  const file = path.join(base, 'install-deps.sh');
+  await fs.writeFile(file, (await read(script)).replace('set -eu\n', `set -eu\n${await read(block)}`));
+  return file;
+}
+
+it('dates every install script the same, and skips browser downloads in those that run npm packages', async () => {
+  const revisions = new Set<string>();
+  for (const name of ['install-pnpm.sh', 'install-npm.sh', 'install-rush.sh', 'install-bootstrap.sh', 'install-go.sh']) {
+    const script = await fs.readFile(path.join(examples, 'scripts', name), 'utf8');
+    revisions.add(/^# Recipe revision (\d{4}-\d{2}-\d{2}) of the betty Skill/m.exec(script)![1]!);
+    const switches = run('/bin/sh', ['-c', `${script.replace(/^(pnpm|npm|node|go) .*$/gm, '')}\nenv`], { env: { PATH: '/usr/bin:/bin' } }).stdout;
+    for (const variable of ['PUPPETEER_SKIP_DOWNLOAD', 'PUPPETEER_SKIP_CHROMIUM_DOWNLOAD', 'PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD']) {
+      expect(switches.includes(`${variable}=1\n`), `${name} ${variable}`).toBe(name !== 'install-go.sh');
+    }
+  }
+  expect(revisions.size).toBe(1);
+});
+
+it('checks the registry with npm before the install, and stops when it does not answer', async () => {
+  const file = await pasted('check-registry.sh', 'install-npm.sh');
+  // Accepts connections and never answers, like a proxy that drops requests.
+  const silent = createServer();
+  await new Promise<void>((resolve) => { silent.listen(0, '127.0.0.1', resolve); });
+  const install = (registry: string, bin = '') => runBounded('/bin/sh', [file], {
+    cwd: base, allowFailure: true, timeoutMs: externalTimeout(25_000),
+    env: { PATH: `${bin}${path.dirname(process.execPath)}:/usr/bin:/bin`, HOME: base, npm_config_registry: registry, npm_config_update_notifier: 'false' }
+  });
+  try {
+    for (const registry of [`http://127.0.0.1:${(silent.address() as AddressInfo).port}/`, 'http://127.0.0.1:9/']) {
+      const stopped = await install(registry);
+      expect(stopped).toMatchObject({ status: 1, stdout: '' });
+      expect(stopped.stderr).toContain('The npm registry did not answer; check the network, the proxy and .npmrc, then retry this Hook.');
+    }
+  } finally {
+    silent.close();
+  }
+  // One that answers: the install goes on. A stub shows what npm is asked, also with a registry set in the block.
+  await writeExecutable(path.join(base, 'bin', 'npm'), 'echo "npm $*" >> "$HOME/calls"');
+  expect((await install('http://127.0.0.1:9/', `${path.join(base, 'bin')}:`)).status).toBe(0);
+  await fs.writeFile(file, (await fs.readFile(file, 'utf8')).replace(/^PROBE_REGISTRY=$/m, 'PROBE_REGISTRY=https://registry.example.test/'));
+  expect((await install('http://127.0.0.1:9/', `${path.join(base, 'bin')}:`)).status).toBe(0);
+  const question = 'npm view npm version --fetch-retries=0 --fetch-timeout=5000';
+  expect((await fs.readFile(path.join(base, 'calls'), 'utf8')).trimEnd().split('\n')).toEqual([question, 'npm ci', `${question} --registry https://registry.example.test/`, 'npm ci']);
+}, externalTimeout(60_000));
+
+// What npm does while a firewall drops its packets is left to the system, for minutes. A stub that does not end stands for it.
+it('stops an npm that does not end after its own limit, and goes on at once after one that does', async () => {
+  const file = await pasted('check-registry.sh', 'install-npm.sh');
+  const shipped = await fs.readFile(file, 'utf8');
+  expect(shipped).toMatch(/^PROBE_SECONDS=10$/m);
+  const bin = path.join(base, 'bin');
+  const env = { PATH: `${bin}:${path.dirname(process.execPath)}:/usr/bin:/bin`, HOME: base };
+  const install = async (limit: number, script = shipped) => {
+    await fs.writeFile(file, script.replace(/^PROBE_SECONDS=10$/m, `PROBE_SECONDS=${limit}`));
+    const start = Date.now();
+    return { ...await runBounded('/bin/sh', [file], { cwd: base, allowFailure: true, timeoutMs: externalTimeout(50_000), env }), ms: Date.now() - start };
+  };
+
+  await writeExecutable(path.join(bin, 'npm'), 'echo "$$" > "$HOME/pid"\necho "output of npm" >&2\nexec sleep 40');
+  const stopped = await install(1);
+  expect(stopped).toMatchObject({
+    status: 1, stdout: '',
+    stderr: 'output of npm\nnpm did not finish within 1 seconds.\nThe npm registry did not answer; check the network, the proxy and .npmrc, then retry this Hook.\n'
+  });
+  expect(stopped.ms).toBeGreaterThanOrEqual(1000);
+  expect(stopped.ms).toBeLessThan(externalTimeout(20_000));
+  const pid = Number(await fs.readFile(path.join(base, 'pid'), 'utf8'));
+  expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }));
+
+  // The limit is no delay, and the install keeps its output and its exit code.
+  await writeExecutable(path.join(bin, 'npm'), '[ "$1" = view ] && exit 0\necho installing\nexit 7');
+  const installed = await install(40);
+  expect(installed).toMatchObject({ status: 7, stdout: 'installing\n', stderr: '' });
+  expect(installed.ms).toBeLessThan(externalTimeout(20_000));
+  // Without npm there is nothing to ask.
+  await fs.rm(path.join(bin, 'npm'));
+  env.PATH = bin;
+  await fs.symlink(process.execPath, path.join(bin, 'node'));
+  expect(await install(40)).toMatchObject({ status: 1, stderr: expect.stringMatching(/^spawnSync npm ENOENT\nThe npm registry did not answer/) });
+}, externalTimeout(60_000));
 
 async function writeExecutable(file: string, body: string) {
   await fs.mkdir(path.dirname(file), { recursive: true });

@@ -16,11 +16,14 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 - `end --dry-run` gives the size of `context/` in `contextSize`, with its five largest children.
 - `end --execute` writes `archive/<task-id>/end-record.json` with `branch`, `head`, `base_ref_resolved_sha` and `has_unpushed_commits` of each repo. The result has its path in `endRecord`, and the directory of the record of the run in `logDir`.
 - `end` names the tasks whose manifest cannot be read in `unreadableManifests`, because one of them may be a child of the task that ends. It does not block.
+- The bundled Skill has two new references. `references/json-shapes.md` lists the top-level fields of the `--json` results, where a guess usually goes wrong, and `jq` filters. `references/hook-security.md` says who can make a Hook run, what it can reach, and how to look at it first and turn it off.
+- The Hook examples have `scripts/check-registry.sh`, an optional block that stops an install within about ten seconds when the npm registry does not answer, and explain how all tasks can use one pnpm store.
 - A command that is given an ended task says so: `error.details.archived` and the hint name its archive directory. The task can be given by id, slug, directory name or former path.
 - A file that a newer version may have written is reported as such. For a higher `schema_version`, `error.details` has `fileVersion` and `supportedVersion`; for unknown keys, `unknownKeys` has their full paths. The hint gives the upgrade command. Such files are still refused.
 
 ### Changed
 
+- The example install scripts for npm, pnpm, Rush and `npm run bootstrap` skip the browser downloads of puppeteer and playwright packages, and have a `Recipe revision` date. Copies in your repositories do not change.
 - The errors of a `hooks.json` that does not parse or validate have a hint that names the file.
 - A `launch.yaml` with `schema_version: 1` that has `remote_targets` or `remote_apps` is refused with the hint to change `schema_version` to 2.
 - When a lock cannot be reclaimed by running the command again, the hint says what to do first: make the directory of the lock writable (mirror, registry, business registry, config and pool config locks).
