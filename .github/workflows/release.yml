@@ -1,8 +1,15 @@
-# Stages a tagged release on npm using npm trusted publishing (OIDC): no npm
-# token and no GitHub environment are configured here. This workflow can only
-# move a version into npm's staging area; it cannot make a version public.
-# A maintainer reviews the staged package on npmjs.com and approves it with
-# two-factor authentication — that step, not this workflow, publishes it.
+# Publishes a tagged release on npm using npm trusted publishing (OIDC): no npm
+# token and no GitHub environment are configured here. Pushing a tag makes the
+# version public, and nobody is asked again. What stands in for that question is
+# the shasum that a maintainer computed on their own machine and wrote into the
+# tag: only a package with exactly that shasum is published.
+#
+# Three jobs, so that the identity that npm trusts stays away from code that
+# could misuse it. `build` runs the dependencies and the tests and has no
+# `id-token` permission. `publish` has it, and runs nothing from the repository:
+# it takes the package from `build` and the expected shasum from `check`, which
+# has not run any dependency either.
+#
 # See docs/releasing.md.
 name: Release
 
@@ -13,7 +20,12 @@ on:
   # Manual fallback: use this if a tag was pushed before this workflow was
   # enabled, or a run needs retrying. Run it with "Use workflow from" set to
   # the tag, not a branch.
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      shasum:
+        description: 'Expected shasum of the package, instead of the one in the tag (a pushed tag cannot be changed)'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -22,16 +34,25 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  # Trusted publishing needs npm 11.5.1+ and Node 22.14+; the npm that ships
+  # with Node 22 is older. The package is packed and published with this one.
+  NPM_VERSION: 11.21.3
+
 jobs:
-  stage:
-    name: Stage on npm
+  check:
+    name: Check the tag
     runs-on: ubuntu-latest
     if: github.repository == 'reunion-labs/betty' && startsWith(github.ref, 'refs/tags/v')
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      id-token: write
+    timeout-minutes: 10
+    outputs:
+      commit: ${{ steps.tag.outputs.commit }}
+      dist-tag: ${{ steps.tag.outputs.dist-tag }}
+      shasum: ${{ steps.tag.outputs.shasum }}
     steps:
+      # With `fetch-depth: 0` this version fetches the tag as it is. Versions
+      # before 6.0.2 replaced an annotated tag by its commit, and the message
+      # with the shasum was gone.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -42,29 +63,76 @@ jobs:
           node-version: 22
           package-manager-cache: false
 
-      - name: Check the tag matches package.json and is on main
+      - name: Check the version, the commit and the shasum
+        id: tag
         env:
           REF_NAME: ${{ github.ref_name }}
+          SHASUM_INPUT: ${{ inputs.shasum }}
         run: |
           set -euo pipefail
-          tag_version="${REF_NAME#v}"
-          pkg_version=$(node -p "require('./package.json').version")
-          if [ "$tag_version" != "$pkg_version" ]; then
-            echo "Tag $REF_NAME does not match package.json version $pkg_version" >&2
+          stop() {
+            echo "::error title=Nothing was published::$1"
             exit 1
+          }
+
+          name=$(node -p "require('./package.json').name")
+          version=$(node -p "require('./package.json').version")
+          commit=$(git rev-parse HEAD)
+          if [ "$REF_NAME" != "v$version" ]; then
+            stop "The tag $REF_NAME does not match the version in package.json, which is $version."
           fi
           if ! git merge-base --is-ancestor HEAD origin/main; then
-            echo "The commit tagged $REF_NAME is not on origin/main" >&2
-            exit 1
+            stop "The commit of the tag $REF_NAME, $commit, is not on main."
           fi
-          case "$pkg_version" in
+
+          if [ -n "$SHASUM_INPUT" ]; then
+            shasum=$SHASUM_INPUT
+            wanted="The shasum given to this run is not one of 40 lowercase hexadecimal digits."
+          else
+            if [ "$(git cat-file -t "refs/tags/$REF_NAME")" != tag ]; then
+              stop "The tag $REF_NAME is a lightweight tag, which has no message and so no shasum. Run this workflow by hand for the tag and give it the shasum."
+            fi
+            shasum=$(git for-each-ref --format='%(contents)' "refs/tags/$REF_NAME" | sed -n 's/^shasum: //p')
+            wanted="The message of the tag $REF_NAME needs exactly one line 'shasum: <40 lowercase hexadecimal digits>'. Run this workflow by hand for the tag and give it the shasum."
+          fi
+          # Also keeps anything else out of the output file and the later jobs.
+          if [[ ! "$shasum" =~ ^[0-9a-f]{40}$ ]]; then
+            stop "$wanted"
+          fi
+
+          # npm takes each version once. An answer that does not come is no
+          # reason to stop: npm checks again when the package is published.
+          published=$(npm view "$name@$version" dist.shasum 2>/dev/null || true)
+          if [ "$published" = "$shasum" ]; then
+            stop "$name@$version is already on npm, and it is this package: an earlier run published it. Do not run this again; go on with the step Verify in docs/releasing.md."
+          elif [ -n "$published" ]; then
+            stop "$name@$version is already on npm with another shasum, $published. A version can be published only once, so this package needs a new version."
+          fi
+
+          case "$version" in
             *-*) dist_tag=next ;;
             *) dist_tag=latest ;;
           esac
           {
-            echo "DIST_TAG=$dist_tag"
-            echo "RELEASE_COMMIT=$(git rev-parse HEAD)"
-          } >> "$GITHUB_ENV"
+            echo "commit=$commit"
+            echo "dist-tag=$dist_tag"
+            echo "shasum=$shasum"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build the package
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
 
       - name: Enable Corepack
         run: corepack enable
@@ -75,57 +143,120 @@ jobs:
       - name: Validate
         run: pnpm validate
 
-      - name: Use an npm release new enough for staged publishing
-        # npm stage publish needs npm 11.15.0+ and Node 22.14+; the npm that
-        # ships with the Node 22 setup above is older than that.
-        run: npm install --global npm@11.21.3
+      - name: Install npm
+        run: npm install --global "npm@$NPM_VERSION"
 
-      - name: Stage the release on npm
-        # prepack runs normally here (it builds dist/ again and chmods the
-        # two bin files to 0o755); skipping it with --ignore-scripts would
-        # publish a tarball with different file modes, and a different
-        # shasum, than a plain `npm pack` of the same commit.
+      - name: Pack the package
+        # prepack runs normally here (it builds dist/ again and chmods the two
+        # bin files to 0o755); skipping it with --ignore-scripts would make a
+        # package with different file modes, and a different shasum, than a
+        # plain `npm pack` of the same commit.
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/package"
+          npm pack --pack-destination "$RUNNER_TEMP/package"
+
+      # Before the comparison, so that a package with another shasum can be
+      # looked at. When this job fails, `publish` does not run.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: ${{ runner.temp }}/package/*.tgz
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Compare the shasum
+        env:
+          SHASUM: ${{ needs.check.outputs.shasum }}
+        run: |
+          set -euo pipefail
+          actual=$(sha1sum "$RUNNER_TEMP"/package/*.tgz | cut -d ' ' -f 1)
+          if [ "$actual" != "$SHASUM" ]; then
+            echo "::error title=Nothing was published::The package built here has the shasum $actual, and $SHASUM is expected. It was built with Node $(node --version) and npm $(npm --version). Find out why before anything else: see 'When the shasum differs' in docs/releasing.md."
+            exit 1
+          fi
+
+  publish:
+    name: Publish on npm
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+    steps:
+      # No checkout and no `pnpm install`: see the top of this file.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Install npm
+        run: npm install --global "npm@$NPM_VERSION"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: ${{ runner.temp }}/package
+
+      - name: Publish the package
+        # npm sends the bytes of the file, and for a file it runs no scripts.
         #
-        # npm's publish and stage-publish commands stream prepack's build
-        # output straight to stdout by default, which would corrupt the JSON
-        # that the next step parses. --foreground-scripts=false turns that
-        # off (it is already the default for every other npm command; these
-        # two commands only override it while the flag is left unset).
-        # Trusted publishing adds provenance automatically; no --provenance
-        # flag is needed.
+        # Without --provenance, trusted publishing adds provenance only if npm
+        # can find out that the package is public. If that request fails, npm
+        # publishes without provenance and does not say so. With the flag it
+        # makes the provenance first, and publishes nothing if it cannot.
         #
         # `latest` is npm's default tag and is left out on purpose: npm then
         # refuses a version lower than the newest one it already has.
+        env:
+          DIST_TAG: ${{ needs.check.outputs.dist-tag }}
+          SHASUM: ${{ needs.check.outputs.shasum }}
         run: |
           set -euo pipefail
+          # Always this name, and never the one that arrived. `build` chose
+          # that one, and npm reads what it gets as a package spec: a file name
+          # such as `x@host:repo.tgz` stands for a git repository, which npm
+          # would clone, run scripts of and publish, whatever is in the file.
+          files=("$RUNNER_TEMP"/package/*.tgz)
+          package=$RUNNER_TEMP/package.tgz
+          cp -- "${files[0]}" "$package"
+          if ! echo "$SHASUM  $package" | sha1sum --check --strict; then
+            echo "::error title=Nothing was published::The package that arrived here is not the one with the expected shasum $SHASUM."
+            exit 1
+          fi
           tag_args=()
           if [ "$DIST_TAG" != latest ]; then tag_args=(--tag "$DIST_TAG"); fi
-          npm stage publish --access public "${tag_args[@]}" --foreground-scripts=false --json > "$RUNNER_TEMP/stage.json"
+          if ! npm publish "$package" --access public --provenance "${tag_args[@]}" --logs-dir "$RUNNER_TEMP/npm-logs"; then
+            # npm says only here why it did not take this workflow for a
+            # trusted publisher; what it prints is that a login is needed.
+            grep -h ' oidc ' "$RUNNER_TEMP"/npm-logs/*.log || true
+            echo "::error title=npm publish failed::The reason is above. 'ENEEDAUTH' means that npm does not take this workflow for a trusted publisher of the package: check the settings on npmjs.com against docs/releasing.md. 'previously published' means that the version is already on npm. After any other error, look whether the version is on npm before you run this again."
+            exit 1
+          fi
 
-      - name: Write the staging summary
+      - name: Write the summary
+        env:
+          COMMIT: ${{ needs.check.outputs.commit }}
+          DIST_TAG: ${{ needs.check.outputs.dist-tag }}
         run: |
           set -euo pipefail
-          # shellcheck disable=SC2016 # single quotes are intentional: this is a JS literal, not shell
-          node -e '
-            const fs = require("node:fs");
-            const data = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + "/stage.json", "utf8"));
-            const pkg = data[Object.keys(data)[0]];
-            const lines = [
-              "## Staged on npm",
-              "",
-              "Compare these values with the entry in the **Staged Packages** tab on",
-              "npmjs.com before approving. Reject instead of approving if anything differs.",
-              "",
-              "| Field | Value |",
-              "| --- | --- |",
-              "| Package | `" + pkg.name + "` |",
-              "| Version | `" + pkg.version + "` |",
-              "| Dist-tag | `" + process.env.DIST_TAG + "` |",
-              "| Commit | `" + process.env.RELEASE_COMMIT + "` |",
-              "| Stage ID | `" + (pkg.stageId || "(not reported)") + "` |",
-              "| Shasum | `" + pkg.shasum + "` |",
-              "| Integrity | `" + pkg.integrity + "` |",
-              "",
-            ];
-            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
-          '
+          package=$RUNNER_TEMP/package.tgz
+          manifest=$(tar -xzOf "$package" package/package.json)
+          name=$(jq -r .name <<< "$manifest")
+          version=$(jq -r .version <<< "$manifest")
+          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          ## Published on npm
+
+          \`$name@$version\` is public. It can take a few minutes until npm shows it, because npm scans a new version first: wait, and do not publish again.
+
+          | Field | Value |
+          | --- | --- |
+          | Package | \`$name\` |
+          | Version | \`$version\` |
+          | Dist-tag | \`$DIST_TAG\` |
+          | Commit | \`$COMMIT\` |
+          | Shasum | \`$(sha1sum "$package" | cut -d ' ' -f 1)\` |
+          | Integrity | \`sha512-$(openssl dgst -sha512 -binary "$package" | base64 --wrap 0)\` |
+
+          These values are computed from the file that was published. Compare them with [the version on npmjs.com](https://www.npmjs.com/package/$name/v/$version) or with \`npm view $name@$version dist\`, and go on with the step **Verify** in [docs/releasing.md](https://github.com/$GITHUB_REPOSITORY/blob/$COMMIT/docs/releasing.md#steps).
+          EOF
