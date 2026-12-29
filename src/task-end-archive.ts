@@ -12,6 +12,7 @@ import { unpushedRevisions } from './repo-reclaim.js';
 import { git } from './shell.js';
 import { lockedWorktrees, unlockWorktree } from './worktree.js';
 import type { Manifest } from './types.js';
+import { requireReadable } from './unreadable-branches.js';
 import { TASK_FILES_PLAN_KEY, checkoutIsStandaloneClone, provablyAbsent, taskSurfaceFiles, type RepoEndPlan } from './task-end-plan.js';
 
 // Whether every entry of a staged copy is still in the task, at the same path and of the same kind. What cannot be
@@ -89,7 +90,7 @@ export async function bundleUnpushedCommits(
     const bundleFile = path.join(archiveStaging, relativeBundle);
     await ensureDir(path.join(archiveStaging, 'unpushed'));
     // The same tips as the plan: a standalone clone is deleted with every local branch.
-    const { tips, exclusions } = unpushedRevisions(repoPath, repo, { includeLocalBranches: checkoutIsStandaloneClone(repo, repoPath) });
+    const { tips, exclusions } = requireReadable(name, repoPath, unpushedRevisions(repoPath, repo, { includeLocalBranches: checkoutIsStandaloneClone(repo, repoPath) }));
     const args = ['bundle', 'create', bundleFile, ...tips, '--not', ...exclusions];
     const result = git(args, repoPath, true);
     if (result.status !== 0) {

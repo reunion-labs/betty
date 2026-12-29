@@ -20,6 +20,7 @@ import {
 } from './repo-reclaim.js';
 import { git } from './shell.js';
 import type { ManifestRepo } from './types.js';
+import { unreadableBranches, unreadableBranchesHint } from './unreadable-branches.js';
 import { worktreeHead } from './worktree.js';
 
 // remove-repo's inspection of a checkout: the plan entry reported for each repository and what its restore point
@@ -66,6 +67,7 @@ export interface Inspection {
 
 // The part of a removal target an inspection reads.
 interface InspectionTarget {
+  name: string;
   repo: ManifestRepo;
   backend: Backend;
   resume: 'prepared' | 'removing' | null;
@@ -188,6 +190,18 @@ export async function inspectCheckout(taskRoot: string, target: InspectionTarget
     plan.blockers.push({ reason: 'git-log-failed', forceable: false, detail: unpushed.error });
   }
   plan.unpushed = unpushed.commits;
+  // As for end. A worktree's task branch stays in the shared mirror, but without its commit restore-repo fails.
+  const unreadable = unreadableBranches(repoPath, unpushed.revisions);
+  if (unreadable.length > 0) {
+    plan.blockers.push({
+      reason: 'unreadable-branches',
+      forceable: false,
+      count: unreadable.length,
+      detail: unreadable.map((branch) => branch.report),
+      hint: unreadableBranchesHint(target.name, repoPath, unreadable, (it) => `The restore point could not hold the commits that only ${it}, not even with --force.`,
+        `the plan of ${target.name}, in detail of the blocker unreadable-branches`)
+    });
+  }
   if (isClone(backend)) {
     // The clone is deleted whole, so the point keeps every commit the base does not have, pushed or not,
     // and the stashes and sparse scope that only live in the clone.

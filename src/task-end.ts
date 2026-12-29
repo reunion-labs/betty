@@ -62,11 +62,14 @@ async function executeBlockers(root: string, manifest: Manifest): Promise<Array<
   return blockers;
 }
 
-// The hints of the checks in the plan for what deleting a checkout loses besides its files and commits (a clone's stash
-// entries, the initialized submodules of any checkout), which say what to do about each.
+// The hints of the checks in the plan for what deleting a checkout loses besides its files and the commits that Git can
+// list (a clone's stash entries, the initialized submodules of any checkout, branches that cannot be read), which say
+// what to do about each.
+const CHECKOUT_LOSSES: unknown[] = ['stash-entries', 'submodules-initialized', 'unreadable-branches'];
+
 function checkoutLossHints(parts: EndPlanParts): string[] {
   return Object.values(parts.repoPlans).flatMap((repoPlan) =>
-    repoPlan.errors.filter((error) => error.reason === 'stash-entries' || error.reason === 'submodules-initialized').map((error) => error.hint as string));
+    repoPlan.errors.filter((error) => CHECKOUT_LOSSES.includes(error.reason)).map((error) => error.hint as string));
 }
 
 // For each clone whose other local branches hold unpushed commits: the commands that push or delete those branches.

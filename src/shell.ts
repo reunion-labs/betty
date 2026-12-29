@@ -58,6 +58,8 @@ export interface RunResult {
   status: number;
   // Absent for normal results to preserve existing runner result shapes.
   outputLimitExceeded?: true;
+  // The command could not be started or was killed, so `status` is not its answer. Absent like the one above.
+  unanswered?: true;
 }
 
 export interface RunOptions {
@@ -67,6 +69,8 @@ export interface RunOptions {
   timeoutMs?: number;
   input?: string;
   maxBufferBytes?: number;
+  /** `latin1` keeps each byte of the output as one character, for output that need not be UTF-8. */
+  encoding?: 'utf8' | 'latin1';
 }
 
 // The most output of a failed command that an error carries: the last 16 KiB of each stream. A command can print up to
@@ -162,7 +166,7 @@ export function run(command: string, args: string[], options: RunOptions = {}): 
   const result = spawnSync(command, args, {
     cwd: options.cwd,
     env: childEnv(command, options.env),
-    encoding: 'utf8',
+    encoding: options.encoding ?? 'utf8',
     input: options.input,
     timeout: options.timeoutMs,
     maxBuffer: options.maxBufferBytes ?? MAX_OUTPUT_BUFFER_BYTES
@@ -179,7 +183,11 @@ export function run(command: string, args: string[], options: RunOptions = {}): 
   if (!options.allowFailure && status !== 0) {
     throw commandFailure(command, args, options.cwd, { stdout, stderr, status, timedOut, outputLimitExceeded });
   }
-  return { stdout, stderr, status, ...(outputLimitExceeded ? { outputLimitExceeded: true as const } : {}) };
+  return {
+    stdout, stderr, status,
+    ...(outputLimitExceeded ? { outputLimitExceeded: true as const } : {}),
+    ...(result.status === null ? { unanswered: true as const } : {})
+  };
 }
 
 export interface RunLoggedOptions extends RunOptions {
@@ -262,8 +270,8 @@ export async function runLogged(command: string, args: string[], options: RunLog
   return { stdout, stderr, status };
 }
 
-export function git(args: string[], cwd?: string, allowFailure = false): RunResult {
-  return run('git', args, { cwd, allowFailure });
+export function git(args: string[], cwd?: string, allowFailure = false, env?: NodeJS.ProcessEnv): RunResult {
+  return run('git', args, { cwd, allowFailure, env });
 }
 
 // Detached updater children must survive their caller and have a bounded process

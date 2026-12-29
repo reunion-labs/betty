@@ -8,6 +8,7 @@ import { canonicalHookPath } from './hooks-store.js';
 import { findCheckoutProvider } from './checkout-providers.js';
 import { materializationType } from './materialization.js';
 import {
+  ENGLISH,
   branchesWithUnpushedCommits,
   classifyReclaim,
   coveredByArchivedDirectory,
@@ -16,12 +17,14 @@ import {
   listUnpushedCommits,
   protectedPathsInIgnoredDirectory,
   submoduleRepositories,
-  type UnpushedCommit
+  type UnpushedCommit,
+  type UnpushedRevisions
 } from './repo-reclaim.js';
 import { repoWorkingPath } from './manifest.js';
 import { git, shellWord } from './shell.js';
 import { workspaceFileName } from './templates.js';
 import type { Manifest, ManifestRepo } from './types.js';
+import { ignoredBranches, leavesCommits, unreadableBranches, unreadableBranchesHint } from './unreadable-branches.js';
 
 export interface RepoEndPlan {
   block: string[];
@@ -155,9 +158,14 @@ async function checkoutNeverCreated(repoPath: string, repo: ManifestRepo): Promi
   if (checkoutProviderOwns(repo) || (await provablyAbsent(repo.cache))) {
     return true;
   }
-  const branch = git(['--git-dir', repo.cache, 'for-each-ref', '--format=%(refname)', `refs/heads/${repo.task_branch}`], undefined, true);
+  const branch = git(['--git-dir', repo.cache, 'for-each-ref', '--format=%(refname)', `refs/heads/${repo.task_branch}`], undefined, true, ENGLISH);
   const worktrees = git(['--git-dir', repo.cache, 'worktree', 'list', '--porcelain'], undefined, true);
-  if (branch.status !== 0 || branch.stdout.trim() !== '' || worktrees.status !== 0) {
+  // Git leaves out a task branch whose file is damaged, but it was there. So was one that is gone while its log is not and
+  // names commits of its own. That of a start that was interrupted only names the commit to start from.
+  if (branch.status !== 0 || branch.stdout.trim() !== '' || ignoredBranches(branch.stderr).length > 0 || worktrees.status !== 0) {
+    return false;
+  }
+  if (leavesCommits(repo.cache, `refs/heads/${repo.task_branch}`)) {
     return false;
   }
   try {
@@ -194,8 +202,9 @@ export function checkoutIsStandaloneClone(repo: ManifestRepo, repoPath: string):
   if (provider) {
     return !provider.usesMirror;
   }
-  // Only called once `git status` has read the checkout, so Git can answer.
-  const [gitDir, commonDir] = git(['rev-parse', '--git-dir', '--git-common-dir'], repoPath, true).stdout.split('\n');
+  // Only called once `git status` has read the checkout, so Git can answer. If it does not, that must not pass for a
+  // linked worktree, whose other branches and stash entries are not looked at.
+  const [gitDir, commonDir] = git(['rev-parse', '--git-dir', '--git-common-dir'], repoPath).stdout.split('\n');
   return gitDir === commonDir;
 }
 
@@ -260,6 +269,25 @@ function planSubmoduleLosses(repoPlan: RepoEndPlan, name: string, repoPath: stri
   }
   repoPlan.block.push('<submodules-initialized>');
   repoPlan.errors.push({ reason: 'submodules-initialized', paths, hint: hint.join(' ') });
+  return true;
+}
+
+// Branches that go with the checkout and whose commit Git cannot give: every local branch of a standalone clone, and the
+// task branch and the checked-out branch of a worktree. What they hold is not in `unpushed` and --archive-unpushed cannot
+// save it, so they block. A worktree's commits stay in the shared mirror, but teardown deletes the task branch with its
+// log and the log of the checkout, and then nothing names them any more. Returns whether it blocks.
+function planUnreadableBranches(repoPlan: RepoEndPlan, name: string, repoPath: string, revisions: UnpushedRevisions): boolean {
+  const branches = unreadableBranches(repoPath, revisions);
+  if (branches.length === 0) {
+    return false;
+  }
+  repoPlan.block.push('<unreadable-branches>');
+  repoPlan.errors.push({
+    reason: 'unreadable-branches',
+    branches: branches.map((branch) => branch.report),
+    hint: unreadableBranchesHint(name, repoPath, branches, (it) => `end would lose the commits that only ${it}: they are not in unpushed, and --archive-unpushed cannot save them.`,
+      `the plan of ${name}, in branches of the error unreadable-branches`)
+  });
   return true;
 }
 
@@ -438,6 +466,9 @@ export async function buildEndPlan(taskRoot: string, manifest: Manifest): Promis
       hasBlock = true;
     }
     const unpushed = listUnpushedCommits(repoPath, repo, { includeLocalBranches: clone });
+    if (planUnreadableBranches(repoPlans[name], name, repoPath, unpushed.revisions)) {
+      hasBlock = true;
+    }
     if (unpushed.error) {
       hasBlock = true;
       repoPlans[name].block.push('<git-log-failed>');

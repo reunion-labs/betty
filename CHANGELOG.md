@@ -4,6 +4,11 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## Unreleased
 
+### Fixed
+
+- `end` and `remove-repo` refuse a repository with a branch whose commit cannot be read, instead of leaving the branch out without a word and deleting the commits that only it holds. In a standalone clone every local branch counts, in a worktree the task branch and the one that is checked out. Causes are a missing or damaged commit, a damaged or unreadable file of the branch, a branch that is gone while its log still names commits that nothing else has or is damaged, a branch whose log says that it was at such a commit before something other than Git changed it, or goes on with something damaged after the commit that the branch is at, and a name that is not UTF-8. Such a call went through before, and `--archive-unpushed` and `--force` do not override the refusal, because they could not save these commits either. The plan has every branch with its cause, the commit to keep if that is known for sure, else the last one that was seen, and what Git said. The hint has the commands to get the commits back, keep them or let them go, as examples for the causes when there are more than two branches; see [Branches that cannot be read](docs/operations.md#branches-that-cannot-be-read).
+- `end` and `remove-repo` fail when Git cannot be started or is killed while they look for unpushed commits, instead of taking that for a branch without commits.
+
 ## 0.3.0 — Clearer errors, visible Hook runs and safer teardown
 
 ### Added

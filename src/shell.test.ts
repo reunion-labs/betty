@@ -27,6 +27,18 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+describe('the result of a command', () => {
+  it('says when a command gave no answer, and keeps bytes that are not UTF-8 when asked to', () => {
+    const options = { allowFailure: true };
+    expect(run('sh', ['-c', 'exit 3'], options)).toEqual({ stdout: '', stderr: '', status: 3 });
+    expect(run('sh', ['-c', 'kill -9 $$'], options)).toEqual({ stdout: '', stderr: '', status: 1, unanswered: true });
+    expect(run('no-such-command', [], options)).toMatchObject({ status: 1, stderr: expect.stringContaining('ENOENT'), unanswered: true });
+    const print = ['-c', "printf 'a\\377\\303\\251'"];
+    expect(run('sh', print).stdout).toBe('a\uFFFD\u00e9');
+    expect(Buffer.from(run('sh', print, { encoding: 'latin1' }).stdout, 'latin1')).toEqual(Buffer.from([0x61, 0xff, 0xc3, 0xa9]));
+  });
+});
+
 // Git exports these to hooks and aliases, so a CLI started from a pre-commit hook
 // or `rebase --exec` inherits them, pointing at the repository that ran the hook.
 describe('the environment of git calls', () => {

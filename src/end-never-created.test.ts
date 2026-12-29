@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -346,6 +346,44 @@ describe('end planning for a missing checkout that cannot be proven never create
 
     git(['--git-dir', repo.cache, 'worktree', 'prune']);
     expect(await endTask(root, taskRoot, false)).toMatchObject({ hasBlock: false, plan: { 'repo-a': neverCreated } });
+    await expect(endTask(root, taskRoot, true, { reclaim: 'sync' })).resolves.toMatchObject({ dryRun: false, removedTaskRoot: taskRoot });
+  });
+
+  it('blocks while the mirror has the task branch with a damaged file, which Git does not list', async () => {
+    await registerRepos(['repo-a']);
+    const taskRoot = await failedStart('never-created-damaged-branch', ['repo-a'], 'repo-a');
+    expect((await endTask(root, taskRoot, false)).plan).toEqual({ 'repo-a': neverCreated });
+    const { repo } = await taskRepo(taskRoot);
+    const file = path.join(repo.cache, 'refs/heads', repo.task_branch);
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    writeFileSync(file, '');
+    expect(git(['--git-dir', repo.cache, 'for-each-ref', `refs/heads/${repo.task_branch}`]).stdout).toBe('');
+    const dry = await endTask(root, taskRoot, false);
+    expect(dry).toMatchObject({ dryRun: true, hasBlock: true });
+    expect(dry.plan).toEqual({ 'repo-a': statusFailed('ENOENT') });
+    await expect(endTask(root, taskRoot, true, { reclaim: 'sync' })).rejects.toMatchObject(blocked);
+  });
+
+  it('blocks while the mirror has a log with commits of a task branch that is gone, and not for one that only names the start', async () => {
+    await registerRepos(['repo-a']);
+    const taskRoot = await failedStart('never-created-lost-branch', ['repo-a'], 'repo-a');
+    const { repo } = await taskRepo(taskRoot);
+    const mirror = ['--git-dir', repo.cache];
+    const start = git([...mirror, 'rev-list', '--all', '--max-count=1']).stdout.trim();
+    const own = git([...mirror, '-c', 'user.name=Test', '-c', 'user.email=test@example.local', 'commit-tree', `${start}^{tree}`, '-p', start, '-m', 'own']).stdout.trim();
+    const log = path.join(repo.cache, 'logs/refs/heads', repo.task_branch);
+    await fs.mkdir(path.dirname(log), { recursive: true });
+    const lines = (...shas: string[]) => writeFileSync(log, shas.map((sha, index) => `${shas[index - 1] ?? '0'.repeat(40)} ${sha} Test <test@example.local> 1700000000 +0000\tcommit\n`).join(''));
+    lines(start);
+    expect((await endTask(root, taskRoot, false)).plan).toEqual({ 'repo-a': neverCreated });
+    lines(start, own);
+    expect((await endTask(root, taskRoot, false)).plan).toEqual({ 'repo-a': statusFailed('ENOENT') });
+    await expect(endTask(root, taskRoot, true, { reclaim: 'sync' })).rejects.toMatchObject(blocked);
+    // Nobody can say what is in a log that may not be read.
+    lines(start);
+    chmodSync(log, 0);
+    expect((await endTask(root, taskRoot, false)).plan).toEqual({ 'repo-a': process.getuid?.() === 0 ? neverCreated : statusFailed('ENOENT') });
+    rmSync(log);
     await expect(endTask(root, taskRoot, true, { reclaim: 'sync' })).resolves.toMatchObject({ dryRun: false, removedTaskRoot: taskRoot });
   });
 

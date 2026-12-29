@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { git } from './shell.js';
+import { commandFailure, git, type RunResult } from './shell.js';
 import type { ManifestRepo } from './types.js';
 import { holdsRepository, listPopulatedGitlinks } from './worktree.js';
 
@@ -124,6 +124,29 @@ export interface UnpushedCommit {
   subject: string;
 }
 
+/** For a Git command whose messages are read and not only shown: Git translates them. */
+export const ENGLISH: NodeJS.ProcessEnv = { LC_ALL: 'C' };
+
+// Whether the revision names a commit that the repository has. A Git that could not be started or was killed has not
+// said no, so that throws.
+export function namesCommit(repoPath: string, revision: string): boolean {
+  const args = ['rev-parse', '--verify', '--quiet', `${revision}^{commit}`];
+  const result = git(args, repoPath, true);
+  if (result.unanswered) {
+    throw commandFailure('git', args, repoPath, result);
+  }
+  return result.status === 0;
+}
+
+export interface UnpushedRevisions {
+  tips: string[];
+  exclusions: string[];
+  /** What would be a tip, and has no commit that Git can give: it is not there, or it cannot be read. */
+  without: string[];
+  /** The list of all local branches with the arguments that gave it, when they count. */
+  branches: { args: string[]; result: RunResult } | null;
+}
+
 // Teardown deletes the task worktree or clone and its task branch, so a commit that
 // only the task branch or checked-out HEAD can reach is lost. Only remote-tracking
 // branches and the recorded base commit count as kept: a tag can be local-only, and
@@ -131,39 +154,45 @@ export interface UnpushedCommit {
 //
 // `includeLocalBranches` adds every local branch as a tip: removing a standalone clone
 // deletes all of its local branches, not only the task branch.
+//
+// Whoever deletes something by this has to look at `unreadableBranches` of the result as well: the commits of a branch
+// in `without` are not among those that the tips reach.
 export function unpushedRevisions(
   repoPath: string,
   repo: ManifestRepo,
   options: { includeLocalBranches?: boolean } = {}
-): { tips: string[]; exclusions: string[] } {
-  const resolvable = (rev: string) => git(['rev-parse', '--verify', '--quiet', `${rev}^{commit}`], repoPath, true).status === 0;
-  const localBranches = options.includeLocalBranches
-    ? git(['for-each-ref', '--format=%(refname)', 'refs/heads'], repoPath).stdout.split('\n').filter(Boolean)
-    : [];
-  const tips = [...new Set(['HEAD', `refs/heads/${repo.task_branch}`, ...localBranches])].filter(resolvable);
+): UnpushedRevisions {
+  const args = ['for-each-ref', '--format=%(refname)', 'refs/heads'];
+  const branches = options.includeLocalBranches ? { args, result: git(args, repoPath, false, ENGLISH) } : null;
+  const localBranches = branches ? branches.result.stdout.split('\n').filter(Boolean) : [];
+  const tips = [...new Set(['HEAD', `refs/heads/${repo.task_branch}`, ...localBranches])];
+  const known = new Set(tips.filter((tip) => namesCommit(repoPath, tip)));
   const exclusions = ['--remotes'];
-  if (repo.base_ref_resolved_sha && resolvable(repo.base_ref_resolved_sha)) {
+  if (repo.base_ref_resolved_sha && namesCommit(repoPath, repo.base_ref_resolved_sha)) {
     exclusions.push(repo.base_ref_resolved_sha);
   }
-  return { tips, exclusions };
+  return { tips: tips.filter((tip) => known.has(tip)), exclusions, without: tips.filter((tip) => !known.has(tip)), branches };
+}
+
+/** A Git command that failed, as the plan of `end` reports it. */
+export function gitFailure(args: string[], { status, stderr, stdout }: RunResult): Record<string, unknown> {
+  return { command: `git ${args.join(' ')}`, status, stderr, stdout };
 }
 
 export function listUnpushedCommits(
   repoPath: string,
   repo: ManifestRepo,
   options: { includeLocalBranches?: boolean } = {}
-): { commits: UnpushedCommit[]; error: Record<string, unknown> | null } {
-  const { tips, exclusions } = unpushedRevisions(repoPath, repo, options);
+): { commits: UnpushedCommit[]; error: Record<string, unknown> | null; revisions: UnpushedRevisions } {
+  const revisions = unpushedRevisions(repoPath, repo, options);
+  const { tips, exclusions } = revisions;
   if (tips.length === 0) {
-    return { commits: [], error: null };
+    return { commits: [], error: null, revisions };
   }
   const args = ['log', '--format=%H%x09%s', ...tips, '--not', ...exclusions];
   const result = git(args, repoPath, true);
   if (result.status !== 0) {
-    return {
-      commits: [],
-      error: { command: `git ${args.join(' ')}`, status: result.status, stderr: result.stderr, stdout: result.stdout }
-    };
+    return { commits: [], error: gitFailure(args, result), revisions };
   }
   const commits = result.stdout
     .split('\n')
@@ -172,7 +201,7 @@ export function listUnpushedCommits(
       const separator = line.indexOf('\t');
       return { sha: line.slice(0, separator), subject: line.slice(separator + 1) };
     });
-  return { commits, error: null };
+  return { commits, error: null, revisions };
 }
 
 // The local branches of a standalone clone, other than the task branch, that hold some of `commits` (its unpushed
@@ -297,11 +326,10 @@ export function submodulePath(statusLine: string): string {
 // What a restore point of a standalone clone has to hold: every commit of the clone that neither the
 // recorded base commit nor the remote's base branch has. Unlike the unpushed check this keeps pushed task
 // branches, which a deleted remote branch would otherwise take away.
-export function cloneBundleRevisions(repoPath: string, repo: ManifestRepo, extraTips: string[]): { tips: string[]; exclusions: string[] } {
-  const resolvable = (rev: string) => git(['rev-parse', '--verify', '--quiet', `${rev}^{commit}`], repoPath, true).status === 0;
-  const { tips } = unpushedRevisions(repoPath, repo, { includeLocalBranches: true });
+export function cloneBundleRevisions(repoPath: string, repo: ManifestRepo, extraTips: string[]): UnpushedRevisions {
+  const revisions = unpushedRevisions(repoPath, repo, { includeLocalBranches: true });
   const exclusions = [repo.base_ref_resolved_sha, `refs/remotes/origin/${repo.base_ref}`].filter(
-    (rev): rev is string => rev !== null && resolvable(rev)
+    (rev): rev is string => rev !== null && namesCommit(repoPath, rev)
   );
-  return { tips: [...tips, ...extraTips], exclusions };
+  return { ...revisions, tips: [...revisions.tips, ...extraTips], exclusions };
 }

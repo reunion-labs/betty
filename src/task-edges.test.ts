@@ -706,6 +706,17 @@ describe('task lifecycle mocked rare branches', () => {
       if (args[0] === 'rev-parse' && args[1] === '--verify') {
         return { stdout: '', stderr: '', status: 1 };
       }
+      // That is because the branch that is checked out is new, and there is no task branch.
+      if (args[0] === 'symbolic-ref') {
+        return { stdout: 'refs/heads/main\n', stderr: '', status: 0 };
+      }
+      if (args[0] === 'for-each-ref') {
+        return { stdout: '', stderr: '', status: 0 };
+      }
+      // Nor is there a log of one of them.
+      if (args[0] === 'rev-parse' && args[1] === '--git-common-dir') {
+        return { stdout: '/mirror/repo-a.git\n', stderr: '', status: 0 };
+      }
       // The fake repo has no submodules.
       if (args[0] === 'submodule' && args[1] === 'status') {
         return { stdout: '', stderr: '', status: 0 };
