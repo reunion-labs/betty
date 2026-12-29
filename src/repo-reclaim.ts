@@ -225,6 +225,12 @@ export interface StashEntry {
   message: string;
 }
 
+/** What `git stash list` gave. */
+export interface StashList {
+  entries: StashEntry[];
+  error: Record<string, unknown> | null;
+}
+
 const STASH_LIST_ARGS = ['stash', 'list', '--format=%H%x09%gs'];
 
 function parseStashEntries(stdout: string): StashEntry[] {
@@ -241,8 +247,9 @@ export function stashEntries(repoPath: string): StashEntry[] {
 }
 
 // The same entries for end's plan, which reports a failure (for example a stash commit that is missing from the object
-// store, which `git status` does not read) as a block instead of failing the dry run.
-export function listStashEntries(repoPath: string): { entries: StashEntry[]; error: Record<string, unknown> | null } {
+// store, which `git status` does not read) as a block instead of failing the dry run. Git can also succeed and leave
+// entries out: whoever deletes a clone by this has to look at `unreadableStash` of the result as well.
+export function listStashEntries(repoPath: string): StashList {
   const result = git(STASH_LIST_ARGS, repoPath, true);
   if (result.status !== 0) {
     return { entries: [], error: { command: `git ${STASH_LIST_ARGS.join(' ')}`, status: result.status, stderr: result.stderr, stdout: result.stdout } };

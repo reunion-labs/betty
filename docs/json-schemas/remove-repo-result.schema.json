@@ -314,7 +314,7 @@
                         "reason": {
                           "type": "string",
                           "minLength": 1,
-                          "description": "Not forceable: not-a-git-checkout, git-status-failed, unmerged-entries, submodules-initialized, ignored-directory-unreadable, git-log-failed, unreadable-branches (detail is the complete list of { branch, cause, commit, lastSeen, command, status, stderr } that end gives; for more than two, hint has one example of each cause, as far as there is room), git-ls-files-failed, git-mid-state. Forceable: tracked-changes, untracked-files, protected-ignored-files, unpushed-commits, stash-entries (standalone clones only)."
+                          "description": "Not forceable: not-a-git-checkout, git-status-failed, unmerged-entries, submodules-initialized, ignored-directory-unreadable, git-log-failed, unreadable-branches (detail is the complete list of { branch, cause, commit, lastSeen, command, status, stderr } that end gives; for more than two, hint has one example of each cause, as far as there is room), unreadable-stash (standalone clones only; detail is { listed, logged, entries } as end gives them), git-ls-files-failed, git-mid-state. Forceable: tracked-changes, untracked-files, protected-ignored-files, unpushed-commits, stash-entries (standalone clones only)."
                         },
                         "forceable": {
                           "type": "boolean"
@@ -802,7 +802,7 @@
                         "reason": {
                           "type": "string",
                           "minLength": 1,
-                          "description": "Not forceable: not-a-git-checkout, git-status-failed, unmerged-entries, submodules-initialized, ignored-directory-unreadable, git-log-failed, unreadable-branches (detail is the complete list of { branch, cause, commit, lastSeen, command, status, stderr } that end gives; for more than two, hint has one example of each cause, as far as there is room), git-ls-files-failed, git-mid-state. Forceable: tracked-changes, untracked-files, protected-ignored-files, unpushed-commits, stash-entries (standalone clones only)."
+                          "description": "Not forceable: not-a-git-checkout, git-status-failed, unmerged-entries, submodules-initialized, ignored-directory-unreadable, git-log-failed, unreadable-branches (detail is the complete list of { branch, cause, commit, lastSeen, command, status, stderr } that end gives; for more than two, hint has one example of each cause, as far as there is room), unreadable-stash (standalone clones only; detail is { listed, logged, entries } as end gives them), git-ls-files-failed, git-mid-state. Forceable: tracked-changes, untracked-files, protected-ignored-files, unpushed-commits, stash-entries (standalone clones only)."
                         },
                         "forceable": {
                           "type": "boolean"

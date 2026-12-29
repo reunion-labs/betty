@@ -11,6 +11,7 @@ import {
   cloneBundleRevisions,
   coveredByArchivedDirectory,
   isReclaimDeleteArtifact,
+  listStashEntries,
   listUnpushedCommits,
   protectedPathsInIgnoredDirectory,
   stashEntries,
@@ -21,6 +22,7 @@ import {
 import { git } from './shell.js';
 import type { ManifestRepo } from './types.js';
 import { unreadableBranches, unreadableBranchesHint } from './unreadable-branches.js';
+import { unreadableStash, unreadableStashHint } from './unreadable-stash.js';
 import { worktreeHead } from './worktree.js';
 
 // remove-repo's inspection of a checkout: the plan entry reported for each repository and what its restore point
@@ -205,10 +207,22 @@ export async function inspectCheckout(taskRoot: string, target: InspectionTarget
   if (isClone(backend)) {
     // The clone is deleted whole, so the point keeps every commit the base does not have, pushed or not,
     // and the stashes and sparse scope that only live in the clone.
-    inspection.stashes = stashEntries(repoPath);
+    const list = listStashEntries(repoPath);
+    const stash = unreadableStash(repoPath, list);
+    if (stash) {
+      plan.blockers.push({
+        reason: 'unreadable-stash',
+        forceable: false,
+        count: stash.report.entries.length,
+        detail: stash.report,
+        hint: unreadableStashHint(target.name, stash, 'The restore point could not hold it, not even with --force.', `the plan of ${target.name}, in detail.entries of the blocker unreadable-stash`)
+      });
+    }
+    // Without a reason that is known here, the failure of Git is reported as it is.
+    inspection.stashes = list.error && !stash ? stashEntries(repoPath) : list.entries;
     const sparseFile = path.resolve(repoPath, git(['rev-parse', '--git-path', 'info/sparse-checkout'], repoPath).stdout.trim());
     inspection.sparseCheckout = (await exists(sparseFile)) ? await fs.readFile(sparseFile, 'utf8') : null;
-    const { tips, exclusions } = cloneBundleRevisions(repoPath, repo, force ? inspection.stashes.map((stash) => stash.sha) : []);
+    const { tips, exclusions } = cloneBundleRevisions(repoPath, repo, force && !stash ? inspection.stashes.map(({ sha }) => sha) : []);
     inspection.bundleCount =
       tips.length === 0 ? 0 : Number(git(['rev-list', '--count', ...tips, '--not', ...exclusions], repoPath).stdout.trim());
     plan.bundle = inspection.bundleCount > 0;

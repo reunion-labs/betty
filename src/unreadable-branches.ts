@@ -5,6 +5,7 @@ import { blockingError } from './errors.js';
 import { commitDigits, commitsIn, lastIn, partsOf, readRefLog, type Last } from './ref-log.js';
 import { ENGLISH, namesCommit, type UnpushedRevisions } from './repo-reclaim.js';
 import { commandFailure, git, run, shellWord } from './shell.js';
+import { access, EACH, gitDirectory, ignoredRefs, isAbsent, isUtf8, unlock, unreadableHint, wordOf } from './unreadable.js';
 
 // Branches whose commit cannot be had, although they are there or something shows that they were. The unpushed check has to
 // leave them out, and `end` and `remove-repo` refuse the checkout for them instead of deleting what they hold without a
@@ -46,18 +47,9 @@ export interface UnreadableBranch {
 const HEADS = 'refs/heads/';
 // What Git adds to the name of a file while it writes a new one. No branch can have such a name.
 const LOCK = '.lock';
-const IGNORED = /^warning: ignoring (?:broken ref|ref with broken name) (refs\/heads\/.+)$/s;
-
-/** The branches that `git for-each-ref`, run in English, says it leaves out: their file or their name is damaged. */
-export function ignoredBranches(stderr: string): string[] {
-  return stderr.split('\n').flatMap((line) => IGNORED.exec(line)?.[1] ?? []);
-}
-
 const join = (directory: string | Buffer, ...names: Array<string | Buffer>) => Buffer.concat([directory, ...names].flatMap((one, index) => (index === 0 ? [Buffer.from(one)] : [Buffer.from('/'), Buffer.from(one)])));
 // Bytes as text that loses none of them, to compare and to look up.
 const keyOf = (bytes: Buffer | string) => Buffer.from(bytes).toString('latin1');
-
-const isAbsent = (error: unknown) => ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code as string);
 
 // The files below a directory, and the directories that may not be read. Git leaves out branches in such a directory as
 // well, and does not say so.
@@ -90,37 +82,6 @@ function checkedOut(repoPath: string): string {
   return head.slice('ref: '.length).trim();
 }
 
-const isUtf8 = (bytes: Buffer) => Buffer.from(bytes.toString()).equals(bytes);
-
-// A word for a shell command that stands for these bytes, also when they are not UTF-8 and cannot be printed: every
-// POSIX shell has a printf that knows octal numbers.
-function wordOf(bytes: Buffer): string {
-  if (isUtf8(bytes)) {
-    return shellWord(bytes.toString());
-  }
-  const octal = [...bytes].map((byte) => (/[\w./-]/.test(String.fromCharCode(byte)) ? String.fromCharCode(byte) : `\\${byte.toString(8).padStart(3, '0')}`));
-  return `"$(printf '${octal.join('')}')"`;
-}
-
-// Whether a file may be read. Where the file of a branch would be, there can be a directory of other branches.
-function access(file: Buffer): 'yes' | 'no' | 'missing' {
-  try {
-    fs.accessSync(file, fs.constants.R_OK);
-    return fs.statSync(file).isDirectory() ? 'missing' : 'yes';
-  } catch (error) {
-    return isAbsent(error) ? 'missing' : 'no';
-  }
-}
-
-function mayEnter(directory: Buffer): boolean {
-  try {
-    fs.accessSync(directory, fs.constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 // The same for two names of one file: a file system that ignores case can list the log of a branch under another
 // spelling than Git lists the branch.
 function identityOf(file: Buffer): string | null {
@@ -129,16 +90,6 @@ function identityOf(file: Buffer): string | null {
   }
   const { dev, ino } = fs.statSync(file);
   return `${dev}:${ino}`;
-}
-
-/**
- * What to do about a file or directory that may not be read. When it is in a directory that may not be entered, only that
- * one can be changed, and of several the topmost.
- */
-export function unlock(file: Buffer): string {
-  const above = [...file.keys()].slice(1).filter((index) => file[index] === 0x2f).map((index) => file.subarray(0, index));
-  const word = wordOf(above.find((directory) => !mayEnter(directory)) ?? file);
-  return `${word} cannot be read. Make it readable, for example with \`chmod -R u+rwX ${word}\`.`;
 }
 
 // The commit that a file of a branch still names although Git ignores it: its name is not allowed, or it was cut and what
@@ -415,8 +366,8 @@ export function unreadableBranches(repoPath: string, { tips, exclusions, without
   const args = branches?.args ?? ['for-each-ref', '--format=%(refname)', ...wanted];
   const { stdout, stderr } = branches?.result ?? (wanted.length === 0 ? { stdout: '', stderr: '' } : git(args, repoPath, false, ENGLISH));
   const listed = [...new Set(stdout.split('\n').filter(Boolean))];
-  const ignored = [...new Set(ignoredBranches(stderr))].filter((ref) => branches || wanted.includes(ref));
-  const common = path.resolve(repoPath, git(['rev-parse', '--git-common-dir'], repoPath).stdout.trim());
+  const ignored = [...new Set(ignoredRefs(stderr))].filter((ref) => branches || wanted.includes(ref));
+  const common = gitDirectory(repoPath);
 
   // The text has lost the bytes that are not UTF-8, and two names can have become one, so Git is asked for the bytes then.
   const odd = [...listed, ...ignored].some((ref) => ref.includes('\uFFFD'));
@@ -430,7 +381,7 @@ export function unreadableBranches(repoPath: string, { tips, exclusions, without
     return raw ? same : [Buffer.from(ref)];
   };
   const there = listed.flatMap((ref) => bytesOf(ref, [...commitOf.keys()]).map((bytes) => ({ ref, bytes })));
-  const skipped = ignored.flatMap((ref) => bytesOf(ref, ignoredBranches(raw?.stderr ?? '')).map((bytes) => {
+  const skipped = ignored.flatMap((ref) => bytesOf(ref, ignoredRefs(raw?.stderr ?? '')).map((bytes) => {
     const file = join(common, bytes);
     return { ref, bytes, file, stored: storedCommit(repoPath, file) };
   }));
@@ -521,58 +472,30 @@ export function unreadableBranches(repoPath: string, { tips, exclusions, without
   ];
 }
 
-// The commands for one branch take about a kilobyte, and a lost pack can damage hundreds of branches at once. Up to this
-// many branches get their own; of more, only the first of each cause does.
-const EACH = 2;
-// These examples are together at most this many characters long, however long the paths are. The first is always there.
-const ROOM = 3700;
-// From this many on it is worth looking for one thing that damaged them all.
-const MANY = 5;
 const CAUSES: Cause[] = ['commit', 'file', 'gone', 'moved', 'permission', 'name'];
+// A branch whose commit is known needs other commands than one whose commit has to be looked for.
+const labelsOf = (cause: Cause) => [cause, `${cause}, commit not known`];
 
 /**
  * What is wrong with the branches of the repo `name` and what to do. `consequence` gets `it holds` or `they hold`, and
  * `list` says where all of them are, because the hint names only examples when there are more than two.
  */
 export function unreadableBranchesHint(name: string, repoPath: string, branches: UnreadableBranch[], consequence: (they: string) => string, list: string): string {
-  const advised = ({ report, advice }: UnreadableBranch) => `${report.branch}: ${advice()}`;
-  const again = 'Then run the command again.';
-  if (branches.length <= EACH) {
-    const one = branches.length === 1;
-    const names = branches.map(({ report }) => report.branch).join(', ');
-    return [`The commits of ${one ? 'branch' : 'branches'} ${names} of ${name} cannot be read.`, consequence(one ? 'it holds' : 'they hold'), ...branches.map(advised), again].join(' ');
-  }
-  // A branch whose commit is known needs other commands than one whose commit has to be looked for.
-  const kinds = CAUSES.flatMap((cause) => [true, false].map((known) => ({
-    label: known || ['permission', 'name'].includes(cause) ? cause : `${cause}, commit not known`,
-    all: branches.filter(({ report }) => report.cause === cause && (report.commit !== null) === known)
-  }))).filter(({ all }) => all.length > 0);
-  const hint = [`The commits of ${branches.length} branches of ${name} cannot be read.`, consequence('they hold')];
-  // A name that is not UTF-8 is no damage. For branches that are gone or moved a backup is no help: its refs can be older
-  // than the logs here, and nothing would show then that later commits are lost.
-  if (branches.filter(({ report }) => !['gone', 'moved', 'name'].includes(report.cause)).length >= MANY) {
-    hint.push('So many at once usually come from one thing, such as a pack that is gone, a copy that is not complete or wrong permissions. Look for that first: bringing back missing objects from a backup or another checkout is less work than mending each branch.');
-  }
-  const later: string[] = [];
-  let length = 0;
-  for (const { label, all } of kinds) {
-    const example = `Cause ${label} (${all.length} of ${branches.length}), for example ${advised(all[0]!)}`;
-    if (length > 0 && length + example.length > ROOM) {
-      later.push(`${label} (${all.length} of ${branches.length})`);
-    } else {
-      length += example.length;
-      hint.push(example);
-    }
-  }
-  if (later.length > 0) {
-    hint.push(`The commands for cause ${later.join(', ')} come when these branches are mended and the command is run again.`);
-  }
-  const known = branches.some(({ report }) => report.commit !== null || report.lastSeen !== null);
-  hint.push(`All ${branches.length} are in ${list}, each with its cause${known ? ' and its commit, or lastSeen when the commit is not known for sure' : ''}: do for every branch what the example with the same cause says${known ? ', with the commit of that branch and not the one of the example' : ''}.`);
-  if (branches.filter(({ report }) => report.cause === 'commit').length > 1) {
-    hint.push(`\`git -C ${shellWord(repoPath)} rev-parse refs/heads/<branch>\` gives the commit that another one is at.`);
-  }
-  return [...hint, again].join(' ');
+  const one = branches.length === 1;
+  const which = branches.length > EACH ? `${branches.length} branches` : `${one ? 'branch' : 'branches'} ${branches.map(({ report }) => report.branch).join(', ')}`;
+  return unreadableHint({
+    opening: [`The commits of ${which} of ${name} cannot be read.`, consequence(one ? 'it holds' : 'they hold')],
+    items: branches.map(({ report, advice }) => ({ name: report.branch, cause: labelsOf(report.cause)[report.commit !== null || ['permission', 'name'].includes(report.cause) ? 0 : 1]!, advice })),
+    causes: CAUSES.flatMap(labelsOf),
+    // A name that is not UTF-8 is no damage. For branches that are gone or moved a backup is no help: its refs can be older
+    // than the logs here, and nothing would show then that later commits are lost.
+    apart: (['gone', 'moved', 'name'] as const).flatMap(labelsOf),
+    what: 'branch',
+    several: 'branches',
+    list,
+    commits: branches.some(({ report }) => report.commit !== null || report.lastSeen !== null) ? ' and its commit, or lastSeen when the commit is not known for sure' : '',
+    more: branches.filter(({ report }) => report.cause === 'commit').length > 1 ? [`\`git -C ${shellWord(repoPath)} rev-parse refs/heads/<branch>\` gives the commit that another one is at.`] : []
+  });
 }
 
 /** `revisions`, for a bundle that has to hold all of them: throws when a branch has become unreadable since the plan. */

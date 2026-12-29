@@ -17,6 +17,9 @@ const HEX = '[0-9a-fA-F]';
 /** What Git takes for the start of a line, for `grep -E` as well. */
 export const linePattern = (digits: number) => `${HEX}{${digits}} ${HEX}{${digits}} [^>]*> [1-9][0-9]* [-+][0-9]{4}`;
 
+/** The same for the lines that it writes: it takes `<` and `>` out of the name and the address of a person. */
+export const writtenPattern = (digits: number) => linePattern(digits).replace('[^>]*>', '[^<>]*<[^<>]*>');
+
 export interface LogLine {
   /** The first column, which is the commit before this one; null when it cannot be read. */
   before: string | null;

@@ -405,14 +405,17 @@ describe('end on a standalone clone', () => {
     const plan = (dry.plan as Record<string, any>).app;
     expect(plan).toEqual({
       ...cleanPlan,
-      block: ['<git-stash-failed>'],
-      errors: [{ command: 'git stash list --format=%H%x09%gs', status: expect.any(Number), stderr: expect.stringContaining('refs/stash'), stdout: '' }]
+      block: ['<git-stash-failed>', '<unreadable-stash>'],
+      errors: [
+        { command: 'git stash list --format=%H%x09%gs', status: expect.any(Number), stderr: expect.stringContaining('refs/stash'), stdout: '' },
+        expect.objectContaining({ reason: 'unreadable-stash', listed: 0, logged: 1, entries: [expect.objectContaining({ entry: 'stash@{0}', cause: 'commit', commit: stashCommit })] })
+      ]
     });
     expect(plan.errors[0].status).not.toBe(0);
     expectSchemaValid('end dry-run with an unreadable clone stash', { ok: true, command: 'end', data: dry });
     const refused = await caught(endTask(root, fixture.taskRoot, true, { reclaim: 'sync' }));
     expect(refused).toMatchObject({ code: 'BLOCKING_STATE', message: 'Task has blocking repository state.' });
-    expect(refused.hint).toBe('Commit, discard, export patches, or repair unreadable repos before end --execute.');
+    expect(refused.hint).toBe(`Commit, discard, export patches, or repair unreadable repos before end --execute. ${plan.errors[1].hint}`);
     expectErrorSchemaValid('end refused for an unreadable clone stash', refused);
 
     // Once the object is back, the stash entry itself blocks.

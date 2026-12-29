@@ -40,6 +40,7 @@ import { git } from './shell.js';
 import { renderTaskFiles } from './templates.js';
 import type { Manifest, ManifestRepo } from './types.js';
 import { requireReadable } from './unreadable-branches.js';
+import { requireStash } from './unreadable-stash.js';
 import { unlockWorktree } from './worktree.js';
 
 // remove-repo: classify and inspect the targets, then for each one write a restore point and delete the checkout.
@@ -203,6 +204,9 @@ async function createPoint(root: string, taskRoot: string, manifest: Manifest, t
       }
       try {
         requireReadable(target.name, repoPath, revisions);
+        if (isClone(target.backend)) {
+          requireStash(target.name, repoPath);
+        }
         git(['bundle', 'create', bundleFile, ...revisions.tips, '--not', ...revisions.exclusions], repoPath);
       } finally {
         stashRefs.forEach((ref) => git(['update-ref', '-d', ref], repoPath, true));

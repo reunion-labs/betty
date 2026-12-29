@@ -24,7 +24,9 @@ import { repoWorkingPath } from './manifest.js';
 import { git, shellWord } from './shell.js';
 import { workspaceFileName } from './templates.js';
 import type { Manifest, ManifestRepo } from './types.js';
-import { ignoredBranches, leavesCommits, unreadableBranches, unreadableBranchesHint } from './unreadable-branches.js';
+import { ignoredRefs } from './unreadable.js';
+import { leavesCommits, unreadableBranches, unreadableBranchesHint } from './unreadable-branches.js';
+import { unreadableStash, unreadableStashHint } from './unreadable-stash.js';
 
 export interface RepoEndPlan {
   block: string[];
@@ -162,7 +164,7 @@ async function checkoutNeverCreated(repoPath: string, repo: ManifestRepo): Promi
   const worktrees = git(['--git-dir', repo.cache, 'worktree', 'list', '--porcelain'], undefined, true);
   // Git leaves out a task branch whose file is damaged, but it was there. So was one that is gone while its log is not and
   // names commits of its own. That of a start that was interrupted only names the commit to start from.
-  if (branch.status !== 0 || branch.stdout.trim() !== '' || ignoredBranches(branch.stderr).length > 0 || worktrees.status !== 0) {
+  if (branch.status !== 0 || branch.stdout.trim() !== '' || ignoredRefs(branch.stderr).length > 0 || worktrees.status !== 0) {
     return false;
   }
   if (leavesCommits(repo.cache, `refs/heads/${repo.task_branch}`)) {
@@ -214,13 +216,23 @@ function listed(names: string[]): string {
 
 // What deleting a provider's clone loses besides its files and unpushed commits, as remove-repo reads it
 // (removal-inspect.ts): stash entries. They block; the error names what would be lost and the commands that keep or
-// clear it. A stash that Git cannot list blocks too, as a failed git status or git log does. Returns whether it blocks.
+// clear it. A stash that Git cannot list blocks too, as a failed git status or git log does, and so do entries that Git
+// leaves out without a word or that are not complete. Returns whether it blocks.
 function planCloneLosses(repoPlan: RepoEndPlan, name: string, repoPath: string): boolean {
   const target = shellWord(repoPath);
   const stash = listStashEntries(repoPath);
   if (stash.error) {
     repoPlan.block.push('<git-stash-failed>');
     repoPlan.errors.push(stash.error);
+  }
+  const unreadable = unreadableStash(repoPath, stash);
+  if (unreadable) {
+    repoPlan.block.push('<unreadable-stash>');
+    repoPlan.errors.push({
+      reason: 'unreadable-stash',
+      ...unreadable.report,
+      hint: unreadableStashHint(name, unreadable, 'end would delete the stash with the clone, and no option keeps it.', `the plan of ${name}, in entries of the error unreadable-stash`)
+    });
   }
   const stashes = stash.entries.length;
   if (stashes > 0) {
@@ -231,7 +243,7 @@ function planCloneLosses(repoPlan: RepoEndPlan, name: string, repoPath: string):
       hint: `end deletes the clone of ${name} with its ${stashes === 1 ? '1 stash entry' : `${stashes} stash entries`}. For each one, newest first, apply it and commit or push the result (\`git -C ${target} stash pop\`), or drop it if nobody needs it (\`git -C ${target} stash drop\`); \`git -C ${target} stash list\` lists them.`
     });
   }
-  return stash.error !== null || stashes > 0;
+  return stash.error !== null || unreadable !== null || stashes > 0;
 }
 
 // The repositories of the checkout's initialized submodules, which teardown deletes with every checkout it removes: a
