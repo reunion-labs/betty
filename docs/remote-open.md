@@ -1,5 +1,11 @@
 # Remote workspace opening
 
+> `betty open` is deprecated in all its forms, this one included. It keeps working as
+> described here, gets no new features and may be removed in a future major release.
+> Instead, run `betty locate <task> --json` on the remote host, and open the directory in
+> `taskRoot`, or the `.code-workspace` file in it, with the remote connection of your own
+> editor or terminal.
+
 This feature adds an explicit remote branch without changing local `open` output.
 It opens an existing Linux active task root, never a repository beneath it, and
 does not start a coding agent, resume a session, create a remote task or sync code.

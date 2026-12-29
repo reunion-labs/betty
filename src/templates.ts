@@ -207,6 +207,13 @@ function buildTaskFileContents(taskRoot: string, manifest: Manifest, seed: Conte
     ? '- Worktree materialized repos use the task mirror as their Git common-dir: do not prune or rebuild that mirror while the task is active, because the checkout cannot work without it.\n'
     : '';
 
+  // The same rules as for the personal prompt. The two sections follow each other, so that User Instructions stays the
+  // last one, and its "task sections above" that it defers to include this one.
+  const instructions = normalizePersonalPrompt(manifest.task.instructions ?? '');
+  const taskInstructionsSection = instructions
+    ? `\n## Task Instructions\n\nFollow these instructions, which the workspace user gave for this task only, in everything you do here. They override your default assumptions and habits, and User Instructions where the two conflict; only defer to an explicit requirement in the task sections above or in a repository's own instructions.\n\n${instructions}\n`
+    : '';
+
   const personalPrompt = normalizePersonalPrompt(manifest.task.personal_prompt ?? '');
   const personalPromptSection = personalPrompt
     ? `\n## User Instructions\n\nFollow these standing instructions from the workspace user in everything you do here. They override your default assumptions and habits; only defer to an explicit requirement in the task sections above or in a repository's own instructions.\n\n${personalPrompt}\n\n_Snapshot of the workspace personal prompt captured from \`${cliName()} prompt\` when this workspace was created; it is never refreshed for this task._\n`
@@ -220,7 +227,8 @@ function buildTaskFileContents(taskRoot: string, manifest: Manifest, seed: Conte
 - This is a child task. Each repository's task branch starts at the parent checkout commit listed as Base Commit under Active Repositories; Base Ref names the parent branch it came from, or repeats that commit when the parent checkout was detached. Later parent changes never reach this task.
 - Materials copied from the parent are under \`context/inherited/\`, and \`context/inherited/files.json\` records what was copied and when. They are snapshots that never sync with the parent; record new conclusions and proposed design changes in this task's \`context/notes/\`.
 - Do not edit the parent task or other child tasks. Inspect the parent read-only with \`${cliName()} status ${parentId} --json\`.
-- Write the delivery summary in \`context/result.md\`: the problem and fix, each repository's base and fix commit or MR with the integration order, the validation and its evidence, and remaining risks. Keep evidence under \`context/\` and link it relative to result.md. Hand selected files back with \`${cliName()} child return ${taskDirName} --path result.md --json\` (paths are relative to \`context/\`); they land in the parent's \`context/child-results/${taskDirName}/\`. Code reaches the parent only through review and an explicit merge or cherry-pick into the parent branch.
+- Write the delivery summary in \`context/result.md\`: the problem and fix, each repository's base and fix commit or MR with the integration order, the validation and its evidence, and remaining risks. Keep the evidence in \`context/evidence/\`, as Record Keeping says, and link it relative to result.md.
+- Hand the summary back together with the files it links to: \`${cliName()} child return ${taskDirName} --path result.md --path evidence --json\`. Paths are relative to \`context/\`. Add a \`--path\` for every other linked file, such as \`--path notes/<topic>.md\`. Leave out \`--path evidence\` when there is no \`context/evidence/\`: one missing path fails the whole command and nothing is copied. Add \`--replace\` when you hand the same files back again. The files land in the parent's \`context/child-results/${taskDirName}/\`. Code reaches the parent only through review and an explicit merge or cherry-pick into the parent branch.
 - End this task before its parent: \`${cliName()} end\` refuses a parent that still has active child tasks.`
     : '';
   const startupProtocol = noRepos
@@ -293,10 +301,9 @@ These rules fix where records go and what shape they take, not how you work.
 - Use \`${cliName()} doctor ${path.basename(taskRoot)} --json\` to verify workspace health. It exits 1 whenever \`ok\` is false, uncommitted changes included, with the result in \`error.details\`; \`operational: true\` there means the workspace is usable, and the error's hint says whether a repair applies.
 - Use \`${cliName()} hooks status --task-id ${manifest.task.id} --json\` to inspect lifecycle Hook runs (dependency readiness is unverified).
 - Use \`${cliName()} end ${path.basename(taskRoot)} --dry-run --json\` before teardown.
-- From the Cursor Remote-SSH integrated terminal on this host, open the full multi-repo workspace in the connected Cursor with \`${cliName()} open ${path.basename(taskRoot)} --ide cursor --json\`; the CLI verifies the session IPC channel and resolves the canonical workspace path, so do not hand-roll pgrep or rely on a PATH \`cursor\`.
 - On a local graphical client with Cursor on PATH, open Cursor with \`cursor --new-window "${workspacePath}"\`.
 - Open Codex App with \`open "${codexAppNewThreadUrl(taskRoot)}"\`. Codex App expects the task root path; do not pass the \`.code-workspace\` file.
-${personalPromptSection}`;
+${taskInstructionsSection}${personalPromptSection}`;
 
   const defaultConstraint = noRepos ? defaultConstraintWithoutRepos() : DEFAULT_CONSTRAINT_WITH_REPOS;
 

@@ -377,7 +377,7 @@ describe('child create', () => {
     expect(agents).toContain(`## Parent Task\n\n- Parent Task ID: ${parent.id}\n`);
     expect(agents).toContain(`  - Base Ref: task/parent/${parent.id}\n  - Base Commit: ${alphaSha}\n  - Task Branch: task/kid-task/${task.id}\n`);
     expect(agents).toContain(`  - Base Ref: ${betaSha}\n  - Base Commit: ${betaSha}\n  - Task Branch: task/kid-task/${task.id}\n`);
-    expect(agents).toContain(`betty child return ${path.basename(childRoot)} --path result.md --json`);
+    expect(agents).toContain(`betty child return ${path.basename(childRoot)} --path result.md --path evidence --json`);
     expect(await fs.readFile(path.join(childRoot, 'context/current-task.md'), 'utf8')).toContain('Child goal');
 
     expect(await snapshot(parent.root)).toEqual(parentBefore);
@@ -1282,6 +1282,29 @@ describe('child return', () => {
     expect(viaCli.error.error.details).toEqual({ problems: [problem('runs', never), problem('missing.md', missing)] });
     expect(await snapshot(parent.root)).toEqual(parentBefore);
     expect(await runIndex(childRoot)).toEqual([]);
+  });
+
+  it('hands back what result.md links to with the command that AGENTS.md of the child gives', async () => {
+    const { parent, childRoot, childName } = await parentWithChild();
+    const context = path.join(childRoot, 'context');
+    const [, line] = /`betty (child return [^`]+) --json`/.exec(await fs.readFile(path.join(childRoot, 'AGENTS.md'), 'utf8'))!;
+    const command = line!.split(' ');
+    const links = ['evidence/20261229-login/request.log', 'evidence/20261229-login/after.png', 'notes/design.md'];
+    await write(path.join(context, 'result.md'), `Fixed.\n\n${links.map((link) => `[${link}](${link})`).join('\n')}\n`);
+    await write(path.join(context, 'notes/design.md'), 'design\n');
+
+    // Without context/evidence/ the command fails as a whole, as AGENTS.md says.
+    const missing = await cli(...command);
+    expect(missing.error.error.details.problems).toEqual([{ kind: 'path', path: 'evidence', reason: 'The path does not exist in the child task context/.' }]);
+    const results = path.join(parent.root, 'context/child-results', childName);
+    await expect(fs.stat(results)).rejects.toMatchObject({ code: 'ENOENT' });
+
+    for (const link of links.slice(0, 2)) await write(path.join(context, link), `${link}\n`);
+    expect((await cli(...command, '--path', 'notes/design.md')).code).toBe(0);
+    const summary = await fs.readFile(path.join(results, 'result.md'), 'utf8');
+    const linked = [...summary.matchAll(/\]\(([^)]+)\)/g)].map((match) => match[1]!);
+    expect(linked).toEqual(links);
+    for (const link of linked) expect(await fs.readFile(path.join(results, link))).toEqual(await fs.readFile(path.join(context, link)));
   });
 
   it('plans with --dry-run, copies into the parent context/child-results/<child>/ and replaces earlier copies only with --replace', async () => {

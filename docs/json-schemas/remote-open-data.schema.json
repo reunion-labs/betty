@@ -25,6 +25,7 @@
     "configPath": { "type": "string" }, "dryRun": { "type": "boolean" },
     "opened": { "type": "boolean", "description": "True only for status verified (first App workspace readback), not proof of native new Terminal or reconnect." },
     "pid": { "type": ["integer", "null"] },
+    "warning": { "type": "string", "minLength": 1, "description": "In success data only: says that open is deprecated, and what to use instead. Not one of the driver's warnings." },
     "discovery": {
       "type": "object", "required": ["command"],
       "properties": { "command": { "type": "array", "items": { "type": "string" } } }, "additionalProperties": false

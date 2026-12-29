@@ -1,6 +1,6 @@
 ---
 name: betty
-description: "Use betty to manage local multi-repo task workspaces: locate tasks, open the full workspace from a connected Cursor Remote-SSH session through its session IPC channel, open remote tasks over SSH on explicit request, initialize the repo registry, create, add repositories to, remove and restore repositories of, list, resume, inspect and end tasks, open Cursor/Codex/Claude, and check lifecycle Hooks plus AGENTS.md, current-task and the manifest."
+description: "Use betty to manage local multi-repo task workspaces: locate tasks, open a local task in Cursor, Codex or Claude or hand over a remote one, initialize the repo registry, create, add repositories to, remove and restore repositories of, list, resume, inspect and end tasks, and check lifecycle Hooks plus AGENTS.md, current-task and the manifest."
 metadata:
   version: "0.3.0"
 ---
@@ -12,7 +12,7 @@ This file is everything to read before the first command: the principles, the JS
 ## Principles
 
 - Use Node 22+. Every command and Hook mode shares that minimum; Node 20 and older are not supported, and the CLI never installs a runtime. On a lower version every command (`--version` and `--help` included) ends at once with exit code 1 and `NODE_UNSUPPORTED`, does nothing and schedules no background update: switch to Node 22+ and rerun the same command, without changing its arguments.
-- `betty` creates isolated multi-repo task workspaces under `~/betty`. Full checkouts default to, and mainly use, mirror-backed Git worktrees. Checkout types beyond `full` and extra `open --terminal` launchers come from plugins (`betty plugins list --json`). `dangerously-cursor-source` is an explicitly enabled, Cursor-only exception that is deprecated: do not choose it for new tasks on your own (what to do when a result carries its `warning` is in [setup-and-config.md](references/setup-and-config.md#root-configuration-and-backends)).
+- `betty` creates isolated multi-repo task workspaces under `~/betty`. Full checkouts default to, and mainly use, mirror-backed Git worktrees. Checkout types beyond `full` come from plugins (`betty plugins list --json`). `dangerously-cursor-source` is an explicitly enabled, Cursor-only exception that is deprecated: do not choose it for new tasks on your own (what to do when a result carries its `warning` is in [setup-and-config.md](references/setup-and-config.md#root-configuration-and-backends)).
 - Prefer JSON: `betty --json <command>`, or `--json` at the end of the command.
 - Use the absolute paths and branch names that results, `AGENTS.md` and the manifest give you; never build them from a task name or a registered repository name.
 - Do not hand-edit an active task's manifest in place of a lifecycle command, and do not rely on a workspace command-forwarding layer, aliases or source paths.
@@ -32,7 +32,7 @@ A global install also installs the bundled Skill, and by default later normal in
 
 Success prints `{"ok": true, "command": "<command>", "data": {...}}` to stdout. Failure prints `{"ok": false, "command": "<command>", "error": {"code": ..., "message": ..., "hint": ..., "details": {...}}}` to stderr; an absent `hint` or `details` is omitted. Read `error.code` first, then act on `error.hint` and `error.details`; do not guess the cause or retry blindly. A command in backticks in a hint carries every argument it needs and can be run as printed; only a placeholder in angle brackets needs a value. Hints do not repeat global options: if you passed `--root`, pass it again.
 
-When you only need the verdict of a doctor report, add the global `--brief` (`betty --json --brief <command>`). The results of `start`, `add-repo`, `child create`, `remove-repo`, `restore-repo` and `doctor`, and their error details, then begin with `brief: true`: each doctor report keeps its `summary` and only the checks that did not pass, the task block gives `personalPromptChars` instead of the personal prompt text, and `doctor --repair` returns its assessment once. Leave the flag out when you need the passing checks or the prompt text; a command that changes the task logs its full result in `context/runs/` either way.
+When you only need the verdict of a doctor report, add the global `--brief` (`betty --json --brief <command>`). The results of `start`, `add-repo`, `child create`, `remove-repo`, `restore-repo` and `doctor`, and their error details, then begin with `brief: true`: each doctor report keeps its `summary` and only the checks that did not pass, the task block gives `personalPromptChars` instead of the personal prompt text (and `instructionsChars` instead of the instructions of the task, when it has any), and `doctor --repair` returns its assessment once. Leave the flag out when you need the passing checks or the prompt text; a command that changes the task logs its full result in `context/runs/` either way.
 
 | Exit | `error.code` | What to do |
 | ---: | --- | --- |
@@ -192,9 +192,9 @@ After `end --execute` was interrupted or failed, rerun `end <task> --dry-run --j
 
 | When | Read |
 | --- | --- |
-| The user asks to open a task in Codex, Cursor, Claude or another graphical client; you must decide whether the task is local or remote for that client or hand off; you are in a Cursor Remote-SSH integrated terminal and use `open --ide cursor` | [references/open-workspace.md](references/open-workspace.md) |
-| Opening a task in a terminal, optionally starting a coding Agent (`open --agent`/`--terminal`/`--mode`, cmux, plugin launchers, `launch.yaml`, `custom_terminals`) | [references/open-terminal.md](references/open-terminal.md) |
-| The Agent runs on the user's local graphical client and opens a remote task over SSH (`open --target --app`), or handles its errors | [references/remote-open.md](references/remote-open.md) |
+| The user asks to open a task in Codex, Cursor, Claude or another graphical client; you must decide whether the task is local or remote for that client or hand off; the user asks for `open --ide cursor` (deprecated) | [references/open-workspace.md](references/open-workspace.md) |
+| The user asks for `betty open` in a terminal, which is deprecated (`open --agent`/`--terminal`/`--mode`, cmux, plugin launchers, `launch.yaml`, `custom_terminals`). For any other request to work in a task, use the `taskRoot` of `betty locate <task> --json` with an ordinary terminal or editor | [references/open-terminal.md](references/open-terminal.md) |
+| The user asks for `open --target --app`, which is deprecated: the Agent runs on the user's local graphical client and opens a remote task over SSH, or handles its errors | [references/remote-open.md](references/remote-open.md) |
 | `init`, the repository registry (`repo add`/`repo scan`/`repo ls`/`repo show`/`repo pull`), root configuration and backends, `checkout-workers`, mirror maintenance (`cache gc`), business configuration, the personal prompt, plugins | [references/setup-and-config.md](references/setup-and-config.md) |
 | Zero-repo task details, the state a failed `start` leaves, commit baselines, `--seed-path`, local refresh, repository paths and the manifest, origin mismatch reports, resume and `add-repo` reruns | [references/task-creation.md](references/task-creation.md) |
 | The pre-warmed worktree pool (`pool` commands, `worktreePool` in results) | [references/worktree-pool.md](references/worktree-pool.md) |

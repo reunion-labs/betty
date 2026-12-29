@@ -1,6 +1,8 @@
 # Opening a remote task over SSH
 
-Read this file when the Agent really runs on the user's local graphical client, the user wants to open a task on a remote dev machine, and a target/App has been explicitly configured; also read it to handle the errors of `open --target --app` (including `REMOTE_NEEDS_USER_ACTION` and `REMOTE_UNSUPPORTED`).
+`betty open` is deprecated in all its forms: it keeps working, gets no new features and may be removed in a future major release, and every result says so in `warning` (nothing to act on). Do not suggest it: hand the task off as [open-workspace.md](open-workspace.md#handing-off-a-remote-task-without-a-client-channel) says.
+
+Read this file when the user asks for this form of `betty open` itself, the Agent really runs on the user's local graphical client, the user wants to open a task on a remote dev machine, and a target/App has been explicitly configured; also read it to handle the errors of `open --target --app` (including `REMOTE_NEEDS_USER_ACTION` and `REMOTE_UNSUPPORTED`).
 
 Do not use this branch otherwise: an Agent on a dev machine cannot start a GUI for the user from a plain SSH session; a technical diagnosis may be an explicit dry-run, but it must not claim it opened anything, and the task is handed off manually as [open-workspace.md](open-workspace.md) says. The only exception is `--ide cursor` when the Agent is already inside a Cursor Remote-SSH integrated terminal: it calls back the connected window through the session's own IPC channel, does not belong to this branch and needs no target/App (also in open-workspace.md). Unconfigured or unsupported clients keep using the manual handoff format of open-workspace.md.
 

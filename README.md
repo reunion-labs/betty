@@ -8,7 +8,7 @@ Betty (/ˈbɛti/) — a place for the work, not a way of working.
 
 *Verba volant, scripta manent.* Spoken words fly away; written ones remain.
 
-Betty is an agent-first, non-interactive CLI for isolated multi-repository task workspaces. For each task it creates Git worktrees from shared mirrors, writes task context files that a coding agent can read, runs lifecycle hooks, launches agents, terminals and IDEs in the workspace, and reports everything through a stable JSON contract with fixed exit codes.
+Betty is an agent-first, non-interactive CLI for isolated multi-repository task workspaces. For each task it creates Git worktrees from shared mirrors, writes task context files that a coding agent can read, runs lifecycle hooks, and reports everything through a stable JSON contract with fixed exit codes.
 
 > Status: pre-1.0. The CLI, JSON shapes and plugin API may change between minor versions. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
@@ -48,10 +48,10 @@ betty start investigate-issue \
   --success-criteria "Root cause has code and runtime evidence" \
   --json
 
-# 4. Inspect, then open a terminal (optionally with a coding agent)
+# 4. Inspect, then work in the task directory with your own terminal, editor or coding agent
 betty status investigate-issue --json
-betty open investigate-issue --agent claude --dry-run --json
-betty open investigate-issue --agent claude --json
+cd "$(betty locate investigate-issue --json | jq -r .data.taskRoot)"   # without jq, copy taskRoot from the output
+claude
 
 # 5. Preview and reclaim the workspace
 betty end investigate-issue --dry-run --json
@@ -98,7 +98,7 @@ Worktree checkouts, and the checkouts of a plugin that supports them, can be rem
 Betty loads plugins through a small versioned API. Extension points:
 
 - checkout providers: extra `checkout.type` values next to the built-in `full` (for example a sparse-checkout strategy);
-- terminal launchers: extra `open --terminal <id>` targets;
+- terminal launchers: extra `open --terminal <id>` targets (deprecated together with `open`);
 - distribution profiles: product identity and update channel, accepted from bundled plugins only.
 
 ```bash

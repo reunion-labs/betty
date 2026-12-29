@@ -2,7 +2,8 @@
 // error carries. One rule, applied on the way out (the command log keeps the full result):
 // - a doctor report keeps its summary and only the checks that did not pass;
 // - a doctor report inside a result loses its copy of the task block, and the task block next to it gives the length
-//   of the personal prompt (`personalPromptChars`) instead of the prompt;
+//   of the personal prompt (`personalPromptChars`) instead of the prompt, and that of the instructions of the task
+//   (`instructionsChars`) instead of the instructions;
 // - the result of `doctor` itself keeps its task block, with the same replacement, and gives its assessment once:
 //   without the `before` and `after` copies of `--repair`.
 // A result or error details that changed this way say so with `brief: true` first; everything else is printed as it is.
@@ -18,11 +19,16 @@ function isDoctorReport(value: unknown): value is JsonRecord {
   return isRecord(value) && typeof value.health === 'string' && isRecord(value.summary) && Array.isArray(value.checks);
 }
 
-// The length in characters (Unicode code points) of the snapshot; null, an empty snapshot, is 0.
+// The texts of a task block, and the key of their length under --brief.
+const TASK_TEXTS = new Map([['personal_prompt', 'personalPromptChars'], ['instructions', 'instructionsChars']]);
+
+// The length in characters (Unicode code points) of each text; null, no text, is 0. The same object when it has none.
 function briefTask(task: unknown): unknown {
-  if (!isRecord(task) || !('personal_prompt' in task)) return task;
-  return Object.fromEntries(Object.entries(task).map(([key, value]) =>
-    key === 'personal_prompt' ? ['personalPromptChars', typeof value === 'string' ? Array.from(value).length : 0] : [key, value]));
+  if (!isRecord(task) || ![...TASK_TEXTS.keys()].some((key) => key in task)) return task;
+  return Object.fromEntries(Object.entries(task).map(([key, value]) => {
+    const lengthKey = TASK_TEXTS.get(key);
+    return lengthKey === undefined ? [key, value] : [lengthKey, typeof value === 'string' ? Array.from(value).length : 0];
+  }));
 }
 
 function failingChecks(report: JsonRecord): unknown[] {

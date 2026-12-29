@@ -6,6 +6,7 @@ import { Ajv2020 } from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
 import { runCli } from './index.js';
 import { writeManifest } from './manifest.js';
+import { openDeprecation } from './open.js';
 import { quotePosix } from './remote-task.js';
 import { externalTimeout } from './testing/external-timeout.js';
 import { makeTempDir } from './testing/index.js';
@@ -157,6 +158,7 @@ describe('remote open CLI with isolated SSH and App executables', () => {
     await expect(fs.stat(f.appTrace)).rejects.toMatchObject({ code: 'ENOENT' });
     const opened = await cli(['open', 'demo', '--target', 'dev', '--app', 'client'], f.env);
     expect(opened.exitCode).toBe(0);
+    for (const { stdout } of [plan, opened]) expect(JSON.parse(stdout).data.warning).toBe(openDeprecation());
     await assertSchema('open-result.schema.json', JSON.parse(opened.stdout));
     expect(JSON.parse(opened.stdout).data).toMatchObject({ status: 'accepted-unverified', opened: false, pid: expect.any(Number), capabilities: { nativeNewTerminal: 'unverified', reconnect: 'unverified' } });
     for (const steps of [[], [{ id: 'inspect', kind: 'read', ran: true, status: 0 }], [{ id: 'open', kind: 'launch', ran: false, status: null }]]) {
@@ -179,7 +181,7 @@ describe('remote open CLI with isolated SSH and App executables', () => {
     const localPlan = await cli(['--root', f.remoteRoot, 'open', 'demo', '--terminal', 'local-client', '--dry-run'], f.env);
     expect(localPlan.exitCode).toBe(0);
     await assertSchema('open-result.schema.json', JSON.parse(localPlan.stdout));
-    expect(JSON.parse(localPlan.stdout).data).toMatchObject({ launchMode: 'terminal-only', taskRoot: f.taskRoot, launched: false });
+    expect(JSON.parse(localPlan.stdout).data).toMatchObject({ launchMode: 'terminal-only', taskRoot: f.taskRoot, launched: false, warning: openDeprecation() });
     expect((await fs.readdir(f.remoteRoot, { recursive: true })).sort()).toEqual(before);
     expect(await fs.readFile(f.configPath, 'utf8')).toBe(configBefore);
   });
@@ -209,6 +211,7 @@ describe('remote open CLI with isolated SSH and App executables', () => {
       await assertSchema('remote-open-data.schema.json', errorEnvelope.error.details.result);
       await assertSchema('remote-open-error.schema.json', errorEnvelope);
       expect(errorEnvelope).toMatchObject({ ok: false, error: { code, details: { result: { status, opened: false } } } });
+      expect(errorEnvelope.error.details.result).not.toHaveProperty('warning');
       const mismatched = structuredClone(errorEnvelope);
       mismatched.error.details.result.status = status === 'needs-user-action' ? 'unsupported' : 'needs-user-action';
       await assertSchema('remote-open-error.schema.json', mismatched, false);

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { ValidateFunction } from 'ajv';
 import { runCli } from './index.js';
 import { writeManifest } from './manifest.js';
+import { openDeprecation } from './open.js';
 import { workspaceFileName } from './templates.js';
 import { makeTempDir } from './testing/index.js';
 
@@ -151,7 +152,8 @@ describe('betty open --ide CLI wiring', () => {
         workspaceFile: await fs.realpath(task.workspaceFile),
         channel: { state: 'unavailable', reason: 'no-ipc-hook', ipcHook: null, matched: null },
         remoteCli: null,
-        invocation: null
+        invocation: null,
+        warning: openDeprecation()
       }
     });
     // invalidInstalls is always emitted: an array of canonical install dir strings.
@@ -188,6 +190,7 @@ describe('betty open --ide CLI wiring', () => {
     });
     // The real-run error envelope carries the same versionProbe evidence alongside the server diagnostics.
     expect(envelope.error.details.versionProbe).toEqual({ ran: false, status: null, outputTail: '' });
+    expect(result.stderr).not.toContain('deprecated');
     await expect(fs.readdir(path.join(task.taskDir, 'context'))).resolves.not.toContain('runs');
   });
 });
@@ -199,6 +202,7 @@ describe('examples/ide-open validate against open-result.schema.json', () => {
       const envelope = JSON.parse(await fs.readFile(path.join(examplesDir, name), 'utf8'));
       await assertSchema(envelope);
       expect(envelope.ok).toBe(true);
+      expect(envelope.data.warning).toBe(openDeprecation());
       // The shipped examples carry the required diagnostics array (empty by default).
       expect(envelope.data.channel.invalidInstalls).toEqual([]);
       expect(envelope.data.channel.versionProbe).toBeTruthy();
@@ -337,11 +341,19 @@ describe('open-result schema three-branch regression', () => {
         evidence: [],
         reason: null,
         warnings: [],
+        warning: openDeprecation(),
         discovery: { command: ['ssh', '-o', 'BatchMode=yes', 'dev-main'] },
         invocation: { executable: '/bin/remote-client', args: ['--root', '/remote/agent/tasks/task-1'], cwd: null }
       }
     };
     await assertSchema(remoteEnvelope);
+
+    // Every branch requires the deprecation notice.
+    for (const { data, ...rest } of [ideEnvelope, localEnvelope, remoteEnvelope]) {
+      expect(data.warning).toBe(openDeprecation());
+      const { warning: _warning, ...without } = data;
+      await assertSchema({ ...rest, data: without }, false);
+    }
   });
 
   it('rejects unknown shapes against every branch', async () => {

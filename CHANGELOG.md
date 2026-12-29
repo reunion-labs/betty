@@ -4,6 +4,22 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## Unreleased
 
+This version changes the generated text of a task. `doctor` reports `AGENTS.md` of every existing task as `repairable`, and a plain `doctor` exits with `VALIDATION_ERROR`, until `betty doctor <task> --repair --execute`, `add-repo` or a resumed `start` regenerates it. `context/current-task.md` stays as it is.
+
+### Added
+
+- `task.instructions` in the manifest is what the user asks for in one task. `AGENTS.md` renders it as `## Task Instructions`, directly before `## User Instructions`, which it overrides where the two conflict. No command sets it yet, and a task without it has no such key, because versions up to 0.3.0 refuse a manifest that has it. A child task does not get it from its parent. Under `--brief`, the task block has `instructionsChars` instead.
+
+### Changed
+
+- `AGENTS.md` of a child task says to hand the summary back together with the files it links to, with `child return <child> --path result.md --path evidence`. With `result.md` alone, as before, the links to the evidence led nowhere in the parent.
+- `AGENTS.md` no longer names `open --ide cursor`.
+
+### Deprecated
+
+- `open`, in a terminal, in the connected IDE and on a remote host. It keeps working, gets no new features and may be removed in a future major release. Every result has the notice in `data.warning`. Instead, run `betty locate <task> --json` and open the directory in `taskRoot`, or the `.code-workspace` file in it, with your own terminal or editor.
+- `terminalLaunchers` of a plugin, which only `open` uses. Existing plugins keep loading and working.
+
 ### Fixed
 
 - `end` and `remove-repo` refuse a repository with a branch whose commit cannot be read, instead of leaving the branch out without a word and deleting the commits that only it holds. In a standalone clone every local branch counts, in a worktree the task branch and the one that is checked out. Causes are a missing or damaged commit, a damaged or unreadable file of the branch, a branch that is gone while its log still names commits that nothing else has or is damaged, a branch whose log says that it was at such a commit before something other than Git changed it, or goes on with something damaged after the commit that the branch is at, and a name that is not UTF-8. Such a call went through before, and `--archive-unpushed` and `--force` do not override the refusal, because they could not save these commits either. The plan has every branch with its cause, the commit to keep if that is known for sure, else the last one that was seen, and what Git said. The hint has the commands to get the commits back, keep them or let them go, as examples for the causes when there are more than two branches; see [Branches that cannot be read](docs/operations.md#branches-that-cannot-be-read).

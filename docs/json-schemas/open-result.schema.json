@@ -13,7 +13,7 @@
         {
           "allOf": [
             { "$ref": "remote-open-data.schema.json" },
-            { "type": "object", "properties": { "status": { "enum": ["planned", "accepted-unverified", "verified"] } } }
+            { "type": "object", "required": ["warning"], "properties": { "status": { "enum": ["planned", "accepted-unverified", "verified"] } } }
           ]
         }
       ]
@@ -43,7 +43,8 @@
         "configPath",
         "dryRun",
         "launched",
-        "pid"
+        "pid",
+        "warning"
       ],
       "properties": {
         "taskRoot": { "type": "string", "minLength": 1 },
@@ -146,7 +147,8 @@
         "configPath": { "type": "string", "minLength": 1 },
         "dryRun": { "type": "boolean" },
         "launched": { "type": "boolean" },
-        "pid": { "type": ["integer", "null"] }
+        "pid": { "type": ["integer", "null"] },
+        "warning": { "type": "string", "minLength": 1, "description": "Says that open is deprecated, and what to use instead." }
       },
       "additionalProperties": {
         "description": "Section of a plugin terminal launcher, stored at that launcher's resultKey: null unless that launcher ran. Every loaded launcher plugin contributes one key; the section shape is defined by the plugin.",
@@ -169,7 +171,8 @@
         "invocation",
         "status",
         "dryRun",
-        "opened"
+        "opened",
+        "warning"
       ],
       "properties": {
         "kind": { "const": "ide" },
@@ -267,7 +270,8 @@
         },
         "status": { "enum": ["planned", "accepted-unverified"] },
         "dryRun": { "type": "boolean" },
-        "opened": { "const": false, "description": "The remote-cli acceptance is never GUI readback; a real desktop window opening is a separate manual verification." }
+        "opened": { "const": false, "description": "The remote-cli acceptance is never GUI readback; a real desktop window opening is a separate manual verification." },
+        "warning": { "type": "string", "minLength": 1, "description": "Says that open is deprecated, and what to use instead." }
       },
       "additionalProperties": false
     },

@@ -40,10 +40,7 @@ Omitted values render as a short HTML comment that says what belongs in the sect
 
 The generated `## Tooling` section names the task's `status`, `doctor`, `hooks status` and `end --dry-run` commands. Its doctor line also says that `doctor` exits 1 whenever `ok` is false, uncommitted changes included, with the result in `error.details`, that `operational: true` there means the workspace is usable, and that the error's hint says whether a repair applies (see [CLI contract](cli-contract.md#list-status-and-doctor)), so an agent does not take normal drift for a broken workspace.
 
-The section distinguishes the two Cursor situations instead of assuming a PATH `cursor` on the workspace host:
-
-- from a Cursor Remote-SSH integrated terminal on the host, it directs agents to `betty open <task-dir> --ide cursor --json`, which verifies the session IPC channel and opens the canonical workspace path itself — a raw `cursor` is typically absent from the dev-machine PATH and `workspacePath` may be a `/home` alias rather than the canonical path;
-- on a local graphical client with Cursor on PATH, it keeps the `cursor --new-window "<workspacePath>"` form.
+On a local graphical client with Cursor on PATH, the workspace opens with `cursor --new-window "<workspacePath>"`. The section does not name `betty open`, which is deprecated (see [CLI contract](cli-contract.md#open-in-a-local-terminal)).
 
 Codex App receives the URL-encoded task root:
 
@@ -73,16 +70,16 @@ The generated Record Keeping section gives every task the same places for record
 | `context/<integration>/` | That integration | Files an external orchestrator keeps for the task, such as a dispatch handoff. |
 | `context/child-results/<child>/` | betty (`child return`) | What a child task handed back, one directory per child task. Read it; betty never merges it elsewhere. See [Child tasks](#child-tasks). |
 | `context/inherited/` | betty (`child create`) | In a child task: materials copied from the parent's `context/` and the `files.json` receipt. Snapshots; never synced. |
-| `context/result.md` | Agents of a child task | The child's delivery summary, which its `AGENTS.md` describes, handed back with `child return`. |
+| `context/result.md` | Agents of a child task | The child's delivery summary, which its `AGENTS.md` describes, handed back with `child return` together with the files it links to. |
 
 ## Child tasks
 
 A child task created by `betty child create` gets the normal surfaces, rendered from its manifest, with two additions to `AGENTS.md`:
 
-- a `## Parent Task` section after Task Identity: the parent task id; that each repo's task branch starts at the parent checkout commit listed as `Base Commit` and that later parent changes never arrive; that `context/inherited/` holds snapshots described by `context/inherited/files.json` and that new conclusions go to the child's own `context/notes/`; not to edit the parent or sibling tasks and to inspect the parent read-only with `betty status <parent-id> --json`; what the delivery summary `context/result.md` covers (the problem and fix, each repo's base and fix commit or MR with the integration order, the validation and its evidence, and remaining risks) and how to hand it back with `betty child return <child> --path result.md --json`, landing in the parent's `context/child-results/<child>/`, while code reaches the parent only through review and an explicit merge or cherry-pick; and that the child must end before its parent;
+- a `## Parent Task` section after Task Identity: the parent task id; that each repo's task branch starts at the parent checkout commit listed as `Base Commit` and that later parent changes never arrive; that `context/inherited/` holds snapshots described by `context/inherited/files.json` and that new conclusions go to the child's own `context/notes/`; not to edit the parent or sibling tasks and to inspect the parent read-only with `betty status <parent-id> --json`; what the delivery summary `context/result.md` covers (the problem and fix, each repo's base and fix commit or MR with the integration order, the validation and its evidence, and remaining risks), that the evidence goes to `context/evidence/`, and how to hand the summary back together with the files it links to, with `betty child return <child> --path result.md --path evidence --json` and a `--path` for every other linked file, landing in the parent's `context/child-results/<child>/`, while code reaches the parent only through review and an explicit merge or cherry-pick; and that the child must end before its parent;
 - a `Base Commit` line under each repo in Active Repositories, from `base_ref_resolved_sha`.
 
-`context/current-task.md` is seeded from the context options exactly as for `start`; betty does not create `context/result.md`. Links inside handed-back files should be relative and stay within `context/`, so they still resolve under the parent's `context/child-results/<child>/`.
+`context/current-task.md` is seeded from the context options exactly as for `start`; betty does not create `context/result.md`. Links inside handed-back files should be relative and stay within `context/`, so they still resolve under the parent's `context/child-results/<child>/`. `child return` does not look at links: a linked file that no `--path` names is missing there.
 
 `context/inherited/files.json` records what `child create` copied, and when, without any file contents:
 
@@ -101,9 +98,15 @@ The parent task itself is unchanged: its manifest records no children, its surfa
 
 Generated task guides use `hooks status --task-id <manifest-task-id>` and keep dependency readiness unverified; `status <task>` lists the newest runs as well. Hook state and JSON context are stored outside the workspace under `<agent-root>/hook-runs`. Script context v1 carries event/run identity, operation, phase, task/workspace/repo, execution snapshot/cwd and the main result including actual archiveRoot; see [Hook contract](lifecycle-hooks.md). No Hook declarations or repository Hook switches are stored in task context.
 
+## Task instructions section
+
+`task.instructions` in the manifest is what the user asks for in this one task. When it has text, the generated `AGENTS.md` has a `## Task Instructions` section after the standard sections and directly before `## User Instructions`. Its first sentence says that the text is for this task only and which one counts in a conflict: the instructions of the task override User Instructions, and give way to an explicit requirement in the sections above or in a repository's own instructions. Multi-line Markdown and non-ASCII text are preserved; CRLF line endings and surrounding whitespace are normalized, as for the personal prompt. Without text there is no section.
+
+No command sets the field yet: add it under `task` in `context/manifest.yaml` by hand and run `betty doctor <task> --repair --execute --json`, which renders the section. Resume, `add-repo`, `remove-repo`, `restore-repo` and `doctor --repair` keep the field and render the section again from it. `child create` does not copy it to the child. See [Manifest Schema](manifest-schema.md) for what earlier versions do with the field.
+
 ## Personal prompt section
 
-When a task is created, the workspace personal prompt (`betty prompt`, stored as `personal-prompt.md` in the agent root's `.betty/` config directory) is read once and snapshotted into the manifest field `task.personal_prompt`. The generated `AGENTS.md` renders it verbatim as its final `## User Instructions` section after the standard sections, headed by an imperative instruction so agents treat the content as standing rules; multi-line Markdown and non-ASCII content are preserved. With no configured prompt the field is `null` and no section is rendered.
+When a task is created, the workspace personal prompt (`betty prompt`, stored as `personal-prompt.md` in the agent root's `.betty/` config directory) is read once and snapshotted into the manifest field `task.personal_prompt`. The generated `AGENTS.md` renders it verbatim as its final `## User Instructions` section, after the standard sections and the instructions of the task, headed by an imperative instruction so agents treat the content as standing rules; multi-line Markdown and non-ASCII content are preserved. With no configured prompt the field is `null` and no section is rendered.
 
 Because the section is a manifest derivative like the other surfaces, resume, `add-repo`, and `doctor --repair` regenerate it from the snapshot without duplication or loss. The snapshot is not refreshed after creation: changing or clearing the workspace prompt affects only later `start` calls and never rewrites an existing workspace. Business repositories' own `AGENTS.md` files are never modified.
 

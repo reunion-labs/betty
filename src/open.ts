@@ -158,6 +158,17 @@ const HANDOFF_STDERR_TAIL = 2_000;
 export const defaultSpawnHandoff: SpawnHandoff = (executable, args, cwd) =>
   spawnHandoff(executable, args, { cwd, waitMs: HANDOFF_WAIT_MS, stderrTailChars: HANDOFF_STDERR_TAIL });
 
+/** What every result of the command `open` says in `warning`, whichever of its three branches ran. */
+export function openDeprecation(): string {
+  return `${cliName()} open is deprecated: it gets no new features and may be removed in a future major release. Run ${cliName()} locate <task> --json on the machine that has the task instead, and open the directory in taskRoot, or the .code-workspace file in it, with your own terminal or editor.`;
+}
+
+// Added by the command and not by the functions behind it, so an error that carries a result does not repeat it. A
+// plugin launcher whose resultKey is `warning` still loads and runs; only its section gives way to the notice.
+export function withOpenDeprecation<T extends object>(result: T): T & { warning: string } {
+  return { ...result, warning: openDeprecation() };
+}
+
 export interface OpenOptions {
   agent?: string;
   terminal?: string;

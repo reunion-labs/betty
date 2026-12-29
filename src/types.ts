@@ -97,6 +97,9 @@ export interface Manifest {
     // created. Null/undefined means no prompt was configured; later edits to
     // the root's .betty/personal-prompt.md never mutate existing tasks.
     personal_prompt?: string | null;
+    // What the user asks for in this one task. Null/undefined means nothing. An earlier CLI does not know the key and
+    // refuses the whole manifest, so nothing writes it, not even as null, unless there is a text.
+    instructions?: string | null;
     // Set only on child tasks created by `child create`: the parent task's id.
     // Children are found by scanning for it; the parent records no child list.
     parent_id?: string;

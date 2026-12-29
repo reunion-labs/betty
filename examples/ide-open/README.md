@@ -1,5 +1,7 @@
 # In-session IDE open examples
 
+`betty open` is deprecated in all its forms; every result has the notice in `warning`.
+
 Source-repository examples for the third `open` branch:
 
 ```bash

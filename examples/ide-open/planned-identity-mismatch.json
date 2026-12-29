@@ -44,6 +44,7 @@
     "invocation": null,
     "status": "planned",
     "dryRun": true,
-    "opened": false
+    "opened": false,
+    "warning": "betty open is deprecated: it gets no new features and may be removed in a future major release. Run betty locate <task> --json on the machine that has the task instead, and open the directory in taskRoot, or the .code-workspace file in it, with your own terminal or editor."
   }
 }

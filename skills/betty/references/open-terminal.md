@@ -1,6 +1,8 @@
 # Opening a task in a terminal (optionally starting a coding Agent)
 
-Read this file when the user asks to open a task in a local terminal, or to start a coding Agent such as Claude Code or Codex in it. It applies only when the CLI and the workspace are on the same machine and you are not in an SSH session; to open a task in a graphical client or to decide local versus remote, read [open-workspace.md](open-workspace.md) first.
+`betty open` is deprecated in all its forms: it keeps working, gets no new features and may be removed in a future major release, and every result says so in `warning` (nothing to act on). Do not suggest it. When the user wants to work in a task, take `taskRoot` from `betty locate <task> --json` and use that directory with an ordinary terminal, or start the coding Agent there.
+
+Read this file when the user asks for `betty open` itself, to open a task in a local terminal or to start a coding Agent such as Claude Code or Codex in it. It applies only when the CLI and the workspace are on the same machine and you are not in an SSH session; to open a task in a graphical client or to decide local versus remote, read [open-workspace.md](open-workspace.md) first.
 
 ```bash
 betty open <task> --json                         # open the terminal only

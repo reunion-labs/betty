@@ -72,6 +72,21 @@ describe('briefResult', () => {
     expect(briefResult({ taskRoot: '/t', doctor: report, incompleteRepos: [] })).toEqual({ brief: true, taskRoot: '/t', doctor: briefReport, incompleteRepos: [] });
   });
 
+  it('gives the length of the instructions of the task the same way, and no length when the task has no such field', () => {
+    const { personal_prompt: _prompt, ...older } = task;
+    const { personalPromptChars: _chars, ...olderBrief } = briefTask;
+    const briefOf = (block: object) => (briefResult({ task: block, doctor: report }) as Record<string, object>).task;
+    expect(briefOf({ ...task, instructions: 'né web 😀' })).toEqual({ ...briefTask, instructionsChars: 8 });
+    expect(briefOf({ ...older, instructions: null })).toEqual({ ...olderBrief, instructionsChars: 0 });
+    expect(briefOf(task)).not.toHaveProperty('instructionsChars');
+    const doctor = { ...report, task: { ...task, instructions: 'né web 😀' } };
+    expect(briefResult(doctor)).toMatchObject({ brief: true, task: { ...briefTask, instructionsChars: 8 } });
+    expectValid('doctor-result', doctor);
+    expectValid('doctor-result', briefResult(doctor));
+    expectInvalid('doctor-result', { ...(briefResult(doctor) as object), task: { ...briefTask, instructions: 'x' } });
+    expectInvalid('doctor-result', { ...doctor, task: { ...task, instructionsChars: 8 } });
+  });
+
   it('shortens a doctor report under a doctor key at any depth, such as the saved result in the details of a failed operation', () => {
     const details = { operationId: 'op', mainOperation: 'succeeded', result: { taskRoot: '/t', task, doctor: report }, failureHooks: { event: 'x' } };
     const brief = briefResult(details) as Record<string, unknown>;

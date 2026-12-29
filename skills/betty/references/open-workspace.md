@@ -1,10 +1,12 @@
 # Opening a task workspace and handing it off
 
-Read this file when the user asks to open a task in Codex, Claude, Cursor or another graphical client, when you must decide whether the task workspace is local or remote for that client, or when the Agent is in a Cursor Remote-SSH integrated terminal and must open the full workspace. Opening a task in a terminal is in [open-terminal.md](open-terminal.md); opening a remote task over SSH from an Agent on the user's local graphical client is in [remote-open.md](remote-open.md).
+Read this file when the user asks to open a task in Codex, Claude, Cursor or another graphical client, when you must decide whether the task workspace is local or remote for that client, or when the user asks for `betty open --ide cursor`.
+
+`betty open` is deprecated in all its forms: it keeps working, gets no new features and may be removed in a future major release, and every result says so in `warning` (nothing to act on). Do not suggest it. Use it only when the user asks for it: `--ide cursor` is in the [last section](#opening-from-a-connected-cursor-remote-ssh-session), a terminal in [open-terminal.md](open-terminal.md), and a remote task over SSH from an Agent on the user's local graphical client in [remote-open.md](remote-open.md).
 
 | Situation | Go to |
 | --- | --- |
-| You know the current terminal is the integrated terminal that the user's Cursor opened after connecting to this Linux dev machine over Remote-SSH, and the user wants the task opened in that Cursor | [Opening from a connected Cursor Remote-SSH session](#opening-from-a-connected-cursor-remote-ssh-session); the local/remote decision below is not needed first |
+| You know the current terminal is the integrated terminal that the user's Cursor opened after connecting to this Linux dev machine over Remote-SSH, and the user wants the task opened in that Cursor | [Hand it off](#handing-off-a-remote-task-without-a-client-channel), or, when the user asks for `betty open --ide cursor`, [Opening from a connected Cursor Remote-SSH session](#opening-from-a-connected-cursor-remote-ssh-session); the local/remote decision below is not needed first |
 | You have confirmed that the task root is on the machine where the graphical client runs | [Opening a local workspace](#opening-a-local-workspace) |
 | Anything else, or you cannot tell | Decide as [Decide whether the workspace is local or remote](#decide-whether-the-workspace-is-local-or-remote) says; for a remote task without a client channel, [hand it off](#handing-off-a-remote-task-without-a-client-channel) |
 
@@ -12,7 +14,7 @@ First get the task's absolute paths from `betty ls --json` or `betty locate <tas
 
 - Codex App uses `root` (the `taskRoot` of `locate`).
 - Cursor uses `workspacePath` (the full multi-repo `.code-workspace`).
-- In a connected Cursor Remote-SSH integrated terminal, do not hand-build a `cursor` command from `workspacePath`: the dev machine's PATH usually has no `cursor`, and `workspacePath` may be a `/home` alias. Use `betty open <task> --ide cursor --json` from the section below instead, so the CLI checks the session channel and resolves the canonical workspace path.
+- In a connected Cursor Remote-SSH integrated terminal, do not hand-build a `cursor` command from `workspacePath`: the dev machine's PATH usually has no `cursor`, and `workspacePath` may be a `/home` alias. Give the user the path to open instead.
 
 ## Decide whether the workspace is local or remote
 
@@ -36,8 +38,8 @@ Do not guess from the hostname, username or a path form such as `/home/...`. Tha
 
 After deciding it is remote, also distinguish two situations:
 
-1. The current terminal is itself the integrated terminal that the user's Cursor opened after connecting to this dev machine through Remote-SSH: the environment has the `VSCODE_IPC_HOOK_CLI` injected by Cursor, and the host has a running cursor-server of the same user. A channel then exists that calls back, through the session socket, the local Cursor window; when the user explicitly asks to open, use [Opening from a connected Cursor Remote-SSH session](#opening-from-a-connected-cursor-remote-ssh-session).
-2. Plain SSH or another Agent backend with no client channel at all: you can only [hand off manually](#handing-off-a-remote-task-without-a-client-channel), or have the user start an explicitly configured `--target/--app` from a local graphical client (see [remote-open.md](remote-open.md)).
+1. The current terminal is itself the integrated terminal that the user's Cursor opened after connecting to this dev machine through Remote-SSH: the environment has the `VSCODE_IPC_HOOK_CLI` injected by Cursor, and the host has a running cursor-server of the same user. The user is already connected, so [the handoff](#handing-off-a-remote-task-without-a-client-channel) only needs the path. A channel also exists that calls back, through the session socket, the local Cursor window: only when the user asks for `betty open --ide cursor`, use [Opening from a connected Cursor Remote-SSH session](#opening-from-a-connected-cursor-remote-ssh-session).
+2. Plain SSH or another Agent backend with no client channel at all: you can only [hand off manually](#handing-off-a-remote-task-without-a-client-channel). A user who has configured `--target/--app` can run that deprecated form on the local graphical client (see [remote-open.md](remote-open.md)).
 
 Do not equate "the Agent is on a dev machine" with "there is no open capability at all", and do not, without a valid session channel, try any `cursor` launch command, pgrep script or a `cursor` on PATH.
 
@@ -59,15 +61,24 @@ cursor --new-window "<workspacePath>"
 
 ## Handing off a remote task without a client channel
 
-When the user explicitly asks to open and you are in a connected Cursor Remote-SSH integrated terminal, do not take the manual handoff; use the next section. Apart from that, when no supported remote App is configured, or the current Agent is on a dev machine rather than the local graphical client, the remote scenario is a terminal branch that only returns handoff information (the explicitly configured local call is in [remote-open.md](remote-open.md)):
+This is the way for every remote task, also when you are in a connected Cursor Remote-SSH integrated terminal: it only returns handoff information. The exception is a user who asks for a form of `betty open` (the next section, or the explicitly configured local call in [remote-open.md](remote-open.md)):
 
 1. When the Agent is on the dev machine, use the read-only `betty locate <exact-task> --json` to read the canonical `taskRoot`; if an old CLI does not support it, you may manually pick the exact entry from `ls --json` for the handoff. When the Agent is on the local machine, do not pass off the root from the local ls as the remote path; use the confirmed remote path, or have the user obtain it after connecting. This manual handoff does not change the protocol that automatic remote open forbids an ls fallback.
-2. Do not try GUI launch commands or a non-dry-run open on the local machine or the dev machine and then treat a manual operation after the failure as a replacement flow. The exceptions are limited to: (1) a read-only technical diagnosis the user explicitly asked for — locate, or a remote open `--dry-run` with a configured target/App; (2) the real `--ide cursor` open described in the next section, which the user explicitly requested and whose dry-run confirmed `available` (it goes only through the current session IPC and does not touch other App state). Neither exception may start, focus, create or rewrite any other App state.
+2. Do not try GUI launch commands or a non-dry-run open on the local machine or the dev machine and then treat a manual operation after the failure as a replacement flow. The exceptions are limited to: (1) a read-only technical diagnosis the user explicitly asked for — locate, or a remote open `--dry-run` with a configured target/App; (2) the real `--ide cursor` open described in the next section, which the user asked for by name and whose dry-run confirmed `available` (it goes only through the current session IPC and does not touch other App state). Neither exception may start, focus, create or rewrite any other App state.
 3. Do not modify client-private configuration; when the channel is unavailable or there is no channel, do not claim it has been opened, and do not mention that you tried to open it.
-4. Tell the user to connect to that dev machine in the target client and then manually add the whole task root as a project or workspace; do not add only a single repository under `repos/`, and do not treat the `.code-workspace` file as a Codex/Claude project.
+4. For a Cursor window that is already connected to that dev machine, give the absolute path of the `.code-workspace` file (`workspaceFile` of `ls`, in `taskRoot`), which the user opens from that window with File > Open Workspace from File. Otherwise tell the user to connect to that dev machine in the target client and then manually add the whole task root as a project or workspace; do not add only a single repository under `repos/`, and do not treat the `.code-workspace` file as a Codex/Claude project.
 5. For an ordinary open request, end after outputting the handoff text below; when the user explicitly asks for a read-only diagnosis you may additionally report the diagnostic result, but make no further GUI open attempt.
 
-Use the delivery format below, replacing the placeholders with real values:
+For a Cursor window that is already connected to that dev machine, use this format, replacing the placeholder with the real path:
+
+```text
+This task is on the dev machine that this Cursor window is connected to. Absolute path of the workspace file:
+<taskRoot>/<workspaceFile>
+
+In this window, choose File > Open Workspace from File and open that path.
+```
+
+Otherwise use the delivery format below, replacing the placeholders with real values:
 
 ```text
 This task is on the dev machine. Absolute path of the remote workspace:
@@ -78,7 +89,9 @@ First connect to <dev machine name> in <Codex/Claude/target client>, then manual
 
 ## Opening from a connected Cursor Remote-SSH session
 
-The applicable situation must satisfy all of: the user explicitly asks to open the task workspace in their own Cursor; the Agent runs on a remote Linux dev machine; the current terminal is the integrated terminal that the Cursor on the user's client (such as a Mac) opened after connecting to this dev machine through Remote-SSH. The difference from plain SSH is exactly whether there is a "client channel that comes with the session": the environment of a Remote-SSH integrated terminal carries the `VSCODE_IPC_HOOK_CLI` that Cursor injects (a unix socket calling back the local window), a plain SSH session does not, and the latter can only hand off manually.
+This form of `betty open` is deprecated like the others: use it only when the user asks for it.
+
+The applicable situation must satisfy all of: the user asks for `betty open --ide cursor`, to open the task workspace in their own Cursor; the Agent runs on a remote Linux dev machine; the current terminal is the integrated terminal that the Cursor on the user's client (such as a Mac) opened after connecting to this dev machine through Remote-SSH. The difference from plain SSH is exactly whether there is a "client channel that comes with the session": the environment of a Remote-SSH integrated terminal carries the `VSCODE_IPC_HOOK_CLI` that Cursor injects (a unix socket calling back the local window), a plain SSH session does not, and the latter can only hand off manually.
 
 ```bash
 betty open <exact-task> --ide cursor --dry-run --json   # first check the channel and the plan

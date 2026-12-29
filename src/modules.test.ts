@@ -692,13 +692,6 @@ describe('task resolver and templates', () => {
     await expect(fs.readFile(path.join(gitTaskRoot, 'AGENTS.md'), 'utf8')).resolves.toContain(
       `cursor --new-window "${path.join(gitTaskRoot, 'Git Template Workspace.code-workspace')}"`
     );
-    // The in-session Remote-SSH Tooling line directs agents to the IPC-verified
-    // `betty open <taskDir> --ide cursor` branch instead of a PATH cursor.
-    const gitAgentsMd = await fs.readFile(path.join(gitTaskRoot, 'AGENTS.md'), 'utf8');
-    expect(gitAgentsMd).toContain(
-      `betty open ${path.basename(gitTaskRoot)} --ide cursor --json`
-    );
-    expect(gitAgentsMd).toMatch(/From the Cursor Remote-SSH integrated terminal/);
     const gitWorkspace = JSON.parse(await fs.readFile(path.join(gitTaskRoot, 'Git Template Workspace.code-workspace'), 'utf8'));
     expect(gitWorkspace.name).toBeUndefined();
     expect(gitWorkspace.folders).toContainEqual({ name: 'repo-a', path: 'repos/repo-a' });

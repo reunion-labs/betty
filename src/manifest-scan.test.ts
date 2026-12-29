@@ -55,9 +55,10 @@ describe('manifest header', () => {
       'keep\u2029defaults: x'
     ];
     for (const personalPrompt of prompts) {
+      const instructed = personalPrompt === undefined ? {} : { instructions: personalPrompt };
       // The key order writeManifest emits: parent_id comes after personal_prompt.
       const { task } = manifest('a1', { workspace_name: 'Espace de travail é' });
-      const value = { ...manifest('a1'), task: { ...task, ...(personalPrompt === undefined ? {} : { personal_prompt: personalPrompt }), parent_id: 'p1' } };
+      const value = { ...manifest('a1'), task: { ...task, ...(personalPrompt === undefined ? {} : { personal_prompt: personalPrompt }), ...instructed, parent_id: 'p1' } };
       const text = YAML.stringify(value, { lineWidth: 0 });
       expect(parseManifestHeader(text)).toEqual(value.task);
       expect(parseManifestHeader(text)).toEqual((YAML.parse(text) as Manifest).task);

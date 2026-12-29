@@ -91,7 +91,6 @@ $R stop   --task-root $T --repo repos/<group>/<repo-a>
 ### Observation
 
 - `repo-session.sh attach` (that is, `tmux attach`): works from a local terminal, SSH and IDE terminals.
-- Attach from a terminal opened by `betty open`.
 
 ## Completion convention and how wait works
 

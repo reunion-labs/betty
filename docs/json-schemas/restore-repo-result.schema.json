@@ -35,7 +35,7 @@
           "properties": {
             "brief": {
               "const": true,
-              "description": "Present, and true, only under the global --brief: task gives personalPromptChars instead of personal_prompt, and doctor has no task block and only the checks that did not pass (its summary still counts every check). Every other field is the same as without --brief. The command log under context/runs keeps the full result."
+              "description": "Present, and true, only under the global --brief: task gives personalPromptChars instead of personal_prompt and instructionsChars instead of instructions, and doctor has no task block and only the checks that did not pass (its summary still counts every check). Every other field is the same as without --brief. The command log under context/runs keeps the full result."
             },
             "taskRoot": {
               "type": "string",
@@ -76,10 +76,22 @@
                   ],
                   "description": "Workspace personal prompt snapshotted at task creation (may be absent for older tasks)."
                 },
+                "instructions": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "What the user asks for in this one task, rendered into AGENTS.md as Task Instructions. Absent on a task without any."
+                },
                 "personalPromptChars": {
                   "type": "integer",
                   "minimum": 0,
                   "description": "Only under --brief, in place of personal_prompt: the length of the snapshot in Unicode code points (0 when the snapshot is null)."
+                },
+                "instructionsChars": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Only under --brief, in place of instructions: their length in Unicode code points. Absent on a task without the field, 0 when it is null."
                 },
                 "parent_id": {
                   "type": "string",
@@ -431,6 +443,13 @@
                   ],
                   "description": "Workspace personal prompt snapshotted at task creation (may be absent for older tasks)."
                 },
+                "instructions": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "What the user asks for in this one task, rendered into AGENTS.md as Task Instructions. Absent on a task without any."
+                },
                 "parent_id": {
                   "type": "string",
                   "minLength": 1,
@@ -592,7 +611,8 @@
         "task": {
           "type": "object",
           "properties": {
-            "personal_prompt": false
+            "personal_prompt": false,
+            "instructions": false
           }
         },
         "doctor": {
@@ -623,7 +643,8 @@
         "task": {
           "type": "object",
           "properties": {
-            "personalPromptChars": false
+            "personalPromptChars": false,
+            "instructionsChars": false
           }
         },
         "doctor": {

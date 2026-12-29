@@ -8,7 +8,7 @@ betty child create <parent> fix-login --repo web --repo api \
   --input context/notes/design.md --repo-local-file web=.env.local \
   --goal "Fix the login redirect" --dry-run --json
 # check the parent task, each repo's baseSha and the new taskBranch, and the copy list in the dry run, then remove --dry-run and execute
-betty child return <child> --path result.md [--path evidence] --json
+betty child return <child> --path result.md --path evidence --json
 ```
 
 The first argument of `child create` is the parent task (like any `<task>` argument) and the second is the new child's slug; it needs at least one `--repo`, and only repositories the parent task has (other names fail with `VALIDATION_ERROR` and `details.unknownRepos`). `--input` paths are relative to the parent task root and must lie in `context/`; the `--path` of `child return` is relative to the child's `context/` (`--path result.md` means `context/result.md`).
@@ -37,7 +37,7 @@ The child task's `AGENTS.md` has a `## Parent Task` section and one extra `Base 
 
 ## Handing the result back
 
-Deliver the result by writing the child task's `context/result.md` (for what to write, see the child task's `AGENTS.md`) and handing it back with `betty child return <child> --path result.md [--path evidence] --json`; the files land in the parent task's `context/child-results/<child task directory>/`; when the target already exists `--replace` is needed, and it cannot be used when a file or symlink is in the middle of the target path.
+Deliver the result by writing the child task's `context/result.md` (for what to write, see the child task's `AGENTS.md`) and handing it back together with the files it links to: `betty child return <child> --path result.md --path evidence --json`. Keep evidence in `context/evidence/` and link it relative to `result.md`; add a `--path` for every other linked file, such as `--path notes/<topic>.md`, because the command does not look at links. Leave out `--path evidence` when there is no `context/evidence/`: one missing path fails the whole command and nothing is copied. The files land in the parent task's `context/child-results/<child task directory>/`; when the target already exists `--replace` is needed, and it cannot be used when a file or symlink is in the middle of the target path.
 
 - The child task must be an active task under the current agent root (judged the same as the parent task of `child create`).
 - When not `--dry-run`, the child task's operation lock is held from the check until the copy completes, and the child task's `end` cannot run at the same time; when the lock is occupied it fails with `BLOCKING_STATE`, deletes nothing and copies nothing, so wait for that operation to finish and rerun.

@@ -175,6 +175,9 @@ export interface TerminalLaunchOutcome {
  * Owns one imperative `open --terminal <id>` launcher next to the static-argv
  * terminals: a multi-step flow against a terminal multiplexer's own CLI. A custom
  * terminal of the same name in launch.yaml wins over the launcher.
+ *
+ * @deprecated Launchers are used by the command `open` only, which is deprecated and gets no new features. Existing
+ * plugins keep loading and working; a future major release may remove both.
  */
 export interface TerminalLauncher {
   /** Value of `--terminal`; unique among the built-in terminals, launchers and plugins. */
@@ -204,7 +207,11 @@ export interface Plugin {
   profile?: DistributionProfile;
   /** Extra checkout types next to the built-in `full`; a type may be provided once across all loaded plugins. */
   checkoutProviders?: CheckoutProvider[];
-  /** Extra `open --terminal` launchers; an id may be provided once across the built-in terminals, the built-in launchers and all loaded plugins. */
+  /**
+   * Extra `open --terminal` launchers; an id may be provided once across the built-in terminals, the built-in launchers and all loaded plugins.
+   *
+   * @deprecated Used by the deprecated command `open` only: see `TerminalLauncher`.
+   */
   terminalLaunchers?: TerminalLauncher[];
 }
 

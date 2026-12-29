@@ -92,6 +92,36 @@ describe('rendered AGENTS.md', () => {
     expect(agents).toBe(taskSurfaceContents(taskRoot, manifest)['AGENTS.md']);
   });
 
+  it('names no deprecated open command, and keeps the lines for Cursor and Codex App', async () => {
+    const { taskRoot, read } = await render('tooling01');
+    const tooling = section(await read('AGENTS.md'), '## Tooling').trimEnd();
+    expect(tooling).not.toMatch(/betty open|--ide/);
+    expect(tooling.split('\n').slice(-2)).toEqual([
+      `- On a local graphical client with Cursor on PATH, open Cursor with \`cursor --new-window "${path.join(taskRoot, 'slug-tooling01.code-workspace')}"\`.`,
+      `- Open Codex App with \`open "codex://threads/new?path=${encodeURIComponent(taskRoot)}"\`. Codex App expects the task root path; do not pass the \`.code-workspace\` file.`
+    ]);
+  });
+
+  it('puts the instructions of the task, normalized like the personal prompt, right before User Instructions', () => {
+    const agentsWith = (texts: Partial<Manifest['task']>) => {
+      const manifest = manifestFor('instr01');
+      Object.assign(manifest.task, texts);
+      return taskSurfaceContents('/agent/tasks/task-instr01', manifest)['AGENTS.md']!;
+    };
+    const plain = agentsWith({});
+    const block = [
+      '## Task Instructions',
+      "Follow these instructions, which the workspace user gave for this task only, in everything you do here. They override your default assumptions and habits, and User Instructions where the two conflict; only defer to an explicit requirement in the task sections above or in a repository's own instructions.",
+      '# Só a interface\n\n1. Сначала `web`\n   - Затем `api`\n'
+    ].join('\n\n');
+    const instructions = '\r\n# Só a interface\r\n\r\n1. Сначала `web`\r\n   - Затем `api`\r\n  ';
+    expect(agentsWith({ instructions })).toBe(`${plain}\n${block}`);
+    const both = agentsWith({ instructions, personal_prompt: 'Reply in English.' });
+    expect(both.startsWith(`${plain}\n${block}\n## User Instructions\n\n`)).toBe(true);
+    expect(both).toBe(`${plain}\n${block}${agentsWith({ personal_prompt: 'Reply in English.' }).slice(plain.length)}`);
+    for (const empty of [null, '', ' \r\n\t']) expect(agentsWith({ instructions: empty })).toBe(plain);
+  });
+
   it('says each Working Rule once, with the reason for each prohibition', async () => {
     const { read } = await render('rules01');
     expect(section(await read('AGENTS.md'), '## Working Rules')).toBe(
@@ -458,7 +488,8 @@ describe('rendered child task surfaces', () => {
         "- This is a child task. Each repository's task branch starts at the parent checkout commit listed as Base Commit under Active Repositories; Base Ref names the parent branch it came from, or repeats that commit when the parent checkout was detached. Later parent changes never reach this task.",
         "- Materials copied from the parent are under `context/inherited/`, and `context/inherited/files.json` records what was copied and when. They are snapshots that never sync with the parent; record new conclusions and proposed design changes in this task's `context/notes/`.",
         '- Do not edit the parent task or other child tasks. Inspect the parent read-only with `betty status parent01 --json`.',
-        "- Write the delivery summary in `context/result.md`: the problem and fix, each repository's base and fix commit or MR with the integration order, the validation and its evidence, and remaining risks. Keep evidence under `context/` and link it relative to result.md. Hand selected files back with `betty child return task-slug-child01-child01 --path result.md --json` (paths are relative to `context/`); they land in the parent's `context/child-results/task-slug-child01-child01/`. Code reaches the parent only through review and an explicit merge or cherry-pick into the parent branch.",
+        "- Write the delivery summary in `context/result.md`: the problem and fix, each repository's base and fix commit or MR with the integration order, the validation and its evidence, and remaining risks. Keep the evidence in `context/evidence/`, as Record Keeping says, and link it relative to result.md.",
+        "- Hand the summary back together with the files it links to: `betty child return task-slug-child01-child01 --path result.md --path evidence --json`. Paths are relative to `context/`. Add a `--path` for every other linked file, such as `--path notes/<topic>.md`. Leave out `--path evidence` when there is no `context/evidence/`: one missing path fails the whole command and nothing is copied. Add `--replace` when you hand the same files back again. The files land in the parent's `context/child-results/task-slug-child01-child01/`. Code reaches the parent only through review and an explicit merge or cherry-pick into the parent branch.",
         '- End this task before its parent: `betty end` refuses a parent that still has active child tasks.'
       ].join('\n')
     );

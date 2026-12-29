@@ -17,6 +17,10 @@
           "type": ["string", "null"],
           "description": "Snapshot of the workspace personal prompt (.betty/personal-prompt.md) captured at task creation; null (or absent on older tasks) renders no AGENTS.md section and later prompt edits never update it."
         },
+        "instructions": {
+          "type": ["string", "null"],
+          "description": "What the user asks for in this one task, rendered into AGENTS.md as Task Instructions. Absent on a task without any."
+        },
         "parent_id": {
           "type": "string",
           "minLength": 1,

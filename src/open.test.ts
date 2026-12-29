@@ -1,7 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { openTask, listLaunchOptions, type OpenResult, type SpawnHandoff } from './open.js';
+import { listLaunchOptions, openDeprecation, openTask, withOpenDeprecation, type OpenResult, type SpawnHandoff } from './open.js';
+import { loadPlugins } from './plugins.js';
 import { startTask } from './task.js';
 import { addRepo } from './registry.js';
 import { git } from './shell.js';
@@ -846,6 +847,16 @@ describe('betty open orchestration', () => {
       const noRunner = await openTask(root, 'demo', { terminal: 'fake', dryRun: true, userConfigEnv: envFor(configDir), probe: probe([]) });
       expect(noRunner.launched).toBe(true);
       expect(calls[1]).toBe(`${taskRoot}|${taskRoot}|null|true|no-runner`);
+    });
+
+    it('still loads a launcher that keeps its section under warning, and shows the notice of the command there', async () => {
+      const { root, configDir } = await makeTaskFixture();
+      const registry = await loadPlugins({ root, bundled: [{ ...fakePlugin([]), terminalLaunchers: [{ ...fakeLauncher([]), resultKey: 'warning' }] }] });
+      expect(registry.records).toMatchObject([{ name: 'fake-plugin', status: 'loaded' }]);
+      setDistribution({ plugins: registry.plugins });
+      const result = await openTask(root, 'demo', { terminal: 'fake', userConfigEnv: envFor(configDir), probe: probe([]) });
+      expect(result.warning).toEqual({ hello: 'world' });
+      expect(withOpenDeprecation(result)).toMatchObject({ launched: true, pid: 4242, warning: openDeprecation() });
     });
 
     it('lets a custom terminal with the launcher id win over it', async () => {

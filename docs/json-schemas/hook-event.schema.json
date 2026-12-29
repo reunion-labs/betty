@@ -86,6 +86,13 @@
               ],
               "description": "Standing instructions snapshotted at task creation; distinct from executable prompt Hooks."
             },
+            "instructions": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "What the user asks for in this one task, rendered into AGENTS.md as Task Instructions. Absent on a task without any."
+            },
             "parent_id": {
               "type": "string",
               "minLength": 1,

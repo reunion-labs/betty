@@ -6,6 +6,7 @@ import { Ajv2020 } from 'ajv/dist/2020.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { listOwnProcs, openTaskInIde, probeIpcSocket, type IdeOpenOptions, type IdeOpenResult, type RawProcess } from './ide-open.js';
 import { writeManifest } from './manifest.js';
+import { withOpenDeprecation } from './open.js';
 import { type RunOptions, type RunResult } from './shell.js';
 import { workspaceFileName } from './templates.js';
 import { makeTempDir } from './testing/index.js';
@@ -325,7 +326,8 @@ async function assertOpenEnvelope(data: unknown, expectedValid = true): Promise<
   }
   const schema = JSON.parse(await fs.readFile(path.join(repoRoot, 'docs', 'json-schemas', 'open-result.schema.json'), 'utf8'));
   const validate = ajv.compile(schema);
-  const envelope = { ok: true, command: 'open', data };
+  // The command adds the deprecation notice to what the function returns.
+  const envelope = { ok: true, command: 'open', data: withOpenDeprecation(data as object) };
   expect(validate(envelope), JSON.stringify(validate.errors, null, 2)).toBe(expectedValid);
 }
 

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "BettyDoctorResult",
-  "description": "Doctor reports workspace/Git health and repairability. Operational health does not assert Hook success or dependency readiness; inspect durable Hook runs with hooks status. Under the global --brief the result says brief: true, keeps only the checks that did not pass (summary still counts every check), gives personalPromptChars in its task block instead of personal_prompt, and has no before and after; the same shape is the error details of a failing doctor under --brief.",
+  "description": "Doctor reports workspace/Git health and repairability. Operational health does not assert Hook success or dependency readiness; inspect durable Hook runs with hooks status. Under the global --brief the result says brief: true, keeps only the checks that did not pass (summary still counts every check), gives personalPromptChars and instructionsChars in its task block instead of personal_prompt and instructions, and has no before and after; the same shape is the error details of a failing doctor under --brief.",
   "$defs": {
     "check": {
       "type": "object",
@@ -54,7 +54,7 @@
         },
         "task": {
           "type": ["object", "null"],
-          "description": "Manifest task identity (id, slug, workspace_name, created_at, and when present the personal_prompt snapshot and a child task's parent_id), or null when the manifest is unreadable. Under --brief, personalPromptChars (the length of the snapshot in Unicode code points, 0 when it is null) takes the place of personal_prompt."
+          "description": "Manifest task identity (id, slug, workspace_name, created_at, and when present the personal_prompt snapshot, the instructions of the task and a child task's parent_id), or null when the manifest is unreadable. Under --brief, personalPromptChars (the length of the snapshot in Unicode code points, 0 when it is null) takes the place of personal_prompt, and instructionsChars that of instructions."
         },
         "checks": {
           "type": "array",
@@ -67,13 +67,16 @@
   "allOf": [{ "$ref": "#/$defs/assessment" }],
   "if": { "properties": { "brief": { "const": true } }, "required": ["brief"] },
   "then": {
-    "description": "Under --brief: the assessment once, without before and after; task gives personalPromptChars instead of personal_prompt; checks holds only the checks that did not pass.",
+    "description": "Under --brief: the assessment once, without before and after; task gives personalPromptChars instead of personal_prompt and instructionsChars instead of instructions; checks holds only the checks that did not pass.",
     "properties": {
       "before": false,
       "after": false,
       "task": {
         "type": ["object", "null"],
-        "properties": { "personal_prompt": false, "personalPromptChars": { "type": "integer", "minimum": 0 } }
+        "properties": {
+          "personal_prompt": false, "personalPromptChars": { "type": "integer", "minimum": 0 },
+          "instructions": false, "instructionsChars": { "type": "integer", "minimum": 0 }
+        }
       },
       "checks": { "type": "array", "items": { "type": "object", "properties": { "state": { "not": { "const": "pass" } } } } }
     }
@@ -85,7 +88,7 @@
       "after": ["repair", "before"]
     },
     "properties": {
-      "task": { "type": ["object", "null"], "properties": { "personalPromptChars": false } }
+      "task": { "type": ["object", "null"], "properties": { "personalPromptChars": false, "instructionsChars": false } }
     }
   },
   "properties": {

@@ -131,6 +131,8 @@ const manifestTaskSchema = z
     created_at: z.string().min(1),
     // Absent on pre-feature manifests; treated as "no snapshot" by readers.
     personal_prompt: z.string().nullable().optional(),
+    // Absent on almost every task: see the type.
+    instructions: z.string().nullable().optional(),
     parent_id: z.string().min(1).optional()
   })
   .strict();

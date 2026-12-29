@@ -66,6 +66,8 @@ The stable fields are:
 
 `task.personal_prompt` is an optional string or `null`. At `start`, the CLI snapshots the workspace personal prompt (the `betty prompt` Markdown file in the root's `.betty/` directory) into this field; `null` means no prompt was configured, and manifests written before this feature may omit the field entirely. The snapshot is rendered into the generated workspace `AGENTS.md` as its final `## User Instructions` section. It is immutable after creation: resume, `add-repo`, and surface repair derive the section from this field, and editing or clearing the workspace prompt never rewrites existing tasks.
 
+`task.instructions` is an optional string or `null`: what the user asks for in this one task. The generated `AGENTS.md` renders it as `## Task Instructions`, directly before `## User Instructions` (see [Context files](context.md#task-instructions-section)). No command sets it yet, and none writes the key into a task that has no instructions, not even as `null`: versions up to 0.3.0 do not know it and refuse the whole manifest with `unknown-key`. Do not add it to a task that such a version still has to read.
+
 `task.parent_id` is present only on a child task created by `betty child create`; it is the `task.id` of the parent task. The parent's manifest does not list its children: they are found by scanning active tasks for this field. A child repo copies the parent repo's `source`, `cache`, `path`, `read_only` and `runtime` (always a worktree checkout) and records:
 
 - `base_ref`: the branch checked out in the parent checkout, or the commit itself when the parent checkout was on a detached `HEAD`;

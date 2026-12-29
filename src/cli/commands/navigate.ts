@@ -1,6 +1,6 @@
 import type { Command } from 'commander';
 import { validationError } from '../../errors.js';
-import { openTask } from '../../open.js';
+import { openTask, withOpenDeprecation } from '../../open.js';
 import { openTaskInIde } from '../../ide-open.js';
 import { locateTask } from '../../locate.js';
 import { openRemoteTask } from '../../remote-open.js';
@@ -13,7 +13,8 @@ function givenFlags(values: Record<string, string | undefined>): string[] {
   return Object.entries(values).filter(([, value]) => value !== undefined).map(([flag]) => flag);
 }
 
-// `locate` and `open`: resolve a task read-only, and open it in a terminal, a remote App or the connected IDE.
+// `locate` and `open`: resolve a task read-only, and open it in a terminal, a remote App or the connected IDE. `open` is
+// deprecated and frozen: it keeps working and gets no new features.
 export function registerNavigate(program: Command, runtime: Required<CliRuntime>): void {
   program.command('locate')
     .description('Read-only exact active task resolution with canonical paths')
@@ -23,7 +24,7 @@ export function registerNavigate(program: Command, runtime: Required<CliRuntime>
 
   program
     .command('open')
-    .description('Open a local task terminal, a remote task in an explicitly selected App, or the task IDE from inside a connected IDE Remote-SSH session')
+    .description('Deprecated: open a task in a local terminal, a remote App or the connected IDE; use locate and your own terminal or editor instead')
     .argument('<task>')
     .option('--target <id>', 'configured SSH target (requires --app)')
     .option('--app <id>', 'configured remote App (requires --target)')
@@ -51,7 +52,7 @@ export function registerNavigate(program: Command, runtime: Required<CliRuntime>
                 'Use one open branch per call: --ide alone (with --dry-run first) opens the connected IDE from its Remote-SSH integrated terminal; --target with --app opens a task on an SSH host from the graphical client; --agent, --terminal and --mode launch a local terminal.',
                 { conflicting });
             }
-            return openTaskInIde(rootFrom(program), task, { ide: opts.ide, dryRun: Boolean(opts.dryRun) });
+            return withOpenDeprecation(await openTaskInIde(rootFrom(program), task, { ide: opts.ide, dryRun: Boolean(opts.dryRun) }));
           }
           if (opts.target !== undefined || opts.app !== undefined) {
             const conflicting = givenFlags({ '--agent': opts.agent, '--terminal': opts.terminal, '--mode': opts.mode });
@@ -61,17 +62,17 @@ export function registerNavigate(program: Command, runtime: Required<CliRuntime>
                 'Pass both --target <id> and --app <id> (keys under remote_targets and remote_apps in launch.yaml) and drop --agent, --terminal and --mode: the remote App opens the task itself.',
                 { missing, conflicting });
             }
-            return openRemoteTask(task, { target: opts.target, app: opts.app, dryRun: Boolean(opts.dryRun) });
+            return withOpenDeprecation(await openRemoteTask(task, { target: opts.target, app: opts.app, dryRun: Boolean(opts.dryRun) }));
           }
           if (opts.mode !== undefined && opts.mode !== 'tab' && opts.mode !== 'window') {
             throw validationError('Invalid --mode value.', 'Use tab or window.', { mode: opts.mode });
           }
-          return openTask(rootFrom(program), task, {
+          return withOpenDeprecation(await openTask(rootFrom(program), task, {
             agent: opts.agent,
             terminal: opts.terminal,
             mode: opts.mode as 'tab' | 'window' | undefined,
             dryRun: Boolean(opts.dryRun)
-          });
+          }));
         },
         { implicitTaskLog: false }
       );
