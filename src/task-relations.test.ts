@@ -63,7 +63,7 @@ describe('task relations', () => {
       ['task-b-parent', parentRoot, 'p1'],
       ['task-c-other', otherRoot, 'o1']
     ]);
-    expect((await activeChildTasks(root, 'p1')).map(taskRef)).toEqual([{ id: 'c1', slug: 'slug-c1', name: 'task-a-child', root: childRoot }]);
+    expect(await activeChildTasks(root, 'p1')).toEqual([{ id: 'c1', slug: 'slug-c1', name: 'task-a-child', root: childRoot }]);
     await expect(activeChildTasks(root, 'c1')).resolves.toEqual([]);
     const parent = await findActiveTaskById(root, 'p1');
     expect(parent && taskRef(parent)).toEqual({ id: 'p1', slug: 'slug-p1', name: 'task-b-parent', root: parentRoot });

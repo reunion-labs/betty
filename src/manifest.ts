@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { lstatSync } from 'node:fs';
 import fs from 'node:fs/promises';
-import YAML from 'yaml';
+import YAML, { isScalar } from 'yaml';
 import { z } from 'zod';
 import { checkoutProviders } from './checkout-providers.js';
 import { configError } from './errors.js';
@@ -275,6 +275,46 @@ export async function readManifestIf(taskRoot: string, accept: (task: Manifest['
   }
   const manifest = await readManifest(taskRoot);
   return accept(manifest.task) ? manifest : null;
+}
+
+// The top-level keys of a manifest, where the `task` block begins or ends.
+const TOP_LEVEL_LINE = /^(?:schema_version|task|defaults|repos):/;
+
+/**
+ * Whether the text of a manifest gives `parentId` as `task.parent_id`, also when readManifest refuses it. As long as it
+ * is YAML, only that value counts. It is compared as it is written, because an id of digits without quotes is a number
+ * to YAML. In a text that is no YAML, what the parser makes of it counts, and also a line `parent_id: <id>` in the
+ * `task` block with the indentation of its first line: the lines of a prompt, which can say the same, are indented more.
+ */
+export function statesParent(text: string, parentId: string): boolean {
+  const document = YAML.parseDocument(text);
+  const value = document.getIn(['task', 'parent_id'], true);
+  if (isScalar(value) && value.source === parentId) {
+    return true;
+  }
+  if (document.errors.length === 0) {
+    return false;
+  }
+  let inTask = false;
+  let indentation: string | null = null;
+  for (const line of text.split(/\r?\n/)) {
+    if (TOP_LEVEL_LINE.test(line)) {
+      inTask = line.startsWith('task:');
+      indentation = null;
+      continue;
+    }
+    const [, indent, rest] = /^([ \t]*)(.*)$/s.exec(line)!;
+    if (!inTask || indent === '' || rest === '' || rest!.startsWith('#')) {
+      continue;
+    }
+    indentation ??= indent!;
+    // A quote that is not closed can be what is wrong with the text.
+    const stated = /^["']?parent_id["']?\s*:\s+["']?([^\s"'#]+)["']?\s*(?:#.*)?$/.exec(rest!);
+    if (indent === indentation && stated?.[1] === parentId) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export async function writeManifest(taskRoot: string, manifest: Manifest): Promise<void> {

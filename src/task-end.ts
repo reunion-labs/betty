@@ -7,12 +7,13 @@ import { acquireHookWorkspaceLock } from './hooks-lock.js';
 import { planHooks, publicHookPlan, type HookEvent, type HookExecutor } from './hooks-config.js';
 import { assertCallerConfirmation, hookOrder, type PlannedHookEvent } from './hooks-order.js';
 import { assertNoLiveRepoHooks } from './hooks-store.js';
+import { SUBCODES } from './error-subcodes.js';
 import { CliError, asCliError, blockingError } from './errors.js';
 import { copyInto, exists, removeTree } from './fsutil.js';
 import { assertRepoPathsUsable, readManifest, repoWorkingPath } from './manifest.js';
 import { rootPaths, rootStorage } from './paths.js';
 import { TERMINATING_INFIX, spawnBackgroundReclaim, type ReclaimMode } from './reclaim.js';
-import { activeChildTasks, taskRef, unreadableManifests, type TaskRef } from './task-relations.js';
+import { activeChildTasks, unreadableManifests, type ChildRef } from './task-relations.js';
 import type { Manifest } from './types.js';
 import { measureContext } from './context-size.js';
 import { cliName, displayName } from './distribution.js';
@@ -31,20 +32,29 @@ interface EndTaskOptions {
   reclaim?: ReclaimMode;
 }
 
-// Children end first, so a child never outlives the parent that its base
-// commits, inherited materials and handed-back results belong to.
-async function activeChildRefs(root: string, manifest: Manifest): Promise<TaskRef[]> {
-  return (await activeChildTasks(root, manifest.task.id)).map(taskRef);
+// What to do about the children whose manifest cannot be read, or nothing when there is none. Moving a child away is
+// the way out that loses its commits when it is done first: the end of the parent prunes the worktrees that are no
+// longer where the mirror knows them, and Git in the moved checkouts then stops working.
+function brokenChildrenHint(children: ChildRef[]): string | undefined {
+  const broken = children.flatMap((child) => ('error' in child ? [child.root] : []));
+  return broken.length === 0 ? undefined : [
+    `The manifest of a child with \`error\` cannot be read, but states this task as its parent: ${broken.join(', ')}.`,
+    `Repair the manifest as its error.hint says (error.details has the file and the place), or, when error.details.subcode is ${SUBCODES.unsupportedFileVersion}, leave it as it is and upgrade with \`${cliName()} update apply --json\`. Then end that child first.`,
+    'If the manifest cannot be repaired, move the child out of the way, but save its commits before that. Its checkouts are under repos/ in its directory, and the end of this task cuts them off from their Git data.',
+    'In each checkout, `git -C <checkout> log --oneline HEAD --not --remotes` lists the commits that no remote has: push them, or save them in the directory of the child with `git -C <checkout> bundle create <child-directory>/<repo>.bundle HEAD --not --remotes`.',
+    'Uncommitted changes are files and move along. Then move the whole directory of the child to a place outside of the agent root, and run this end again.'
+  ].join(' ');
 }
 
-// The check for active children cannot see a child whose manifest cannot be read. The result names every task of the
-// root of which that is so, whatever it is: such a manifest does not prove that it is no child. This is only a notice,
-// so it does not block and never fails the command. A child task has no children.
-async function unreadableManifestNotice(root: string, manifest: Manifest): Promise<Record<string, unknown>> {
+// The check for active children sees a child whose manifest cannot be read only when the manifest still states its
+// parent. The result names every other task of the root whose manifest cannot be read, whatever it is: such a manifest
+// does not prove that it is no child. This is only a notice, so it does not block and never fails the command. A child
+// task has no children.
+async function unreadableManifestNotice(root: string, manifest: Manifest, children: ChildRef[] = []): Promise<Record<string, unknown>> {
   if (manifest.task.parent_id) {
     return {};
   }
-  const unreadable = await unreadableManifests(root).catch(() => []);
+  const unreadable = (await unreadableManifests(root).catch(() => [])).filter(({ name }) => !children.some((child) => child.name === name));
   return unreadable.length === 0 ? {} : {
     unreadableManifests: unreadable,
     unreadableManifestsHint: `end cannot read the manifests of these tasks, so it does not know whether one of them is a child of this task, which has to end first. \`${cliName()} ls --json\` gives the error and the file of each: repair the manifest, or upgrade ${displayName()} when a newer version wrote it.`
@@ -77,8 +87,11 @@ function unpushedBranchHints(parts: EndPlanParts): string[] {
   return Object.values(parts.repoPlans).flatMap((repoPlan) => (repoPlan.unpushedBranchesHint ? [repoPlan.unpushedBranchesHint] : []));
 }
 
-function activeChildrenError(children: TaskRef[], plan: unknown): CliError {
-  return blockingError('Task has active child tasks.', 'End each child task before its parent; details.children lists them.', { children, plan });
+// Children end first, so a child never outlives the parent that its base
+// commits, inherited materials and handed-back results belong to.
+function activeChildrenError(children: ChildRef[], plan: unknown): CliError {
+  const hint = ['End each child task before its parent; details.children lists them.', brokenChildrenHint(children)].filter(Boolean).join(' ');
+  return blockingError('Task has active child tasks.', hint, { children, plan });
 }
 
 export async function endTask(
@@ -90,7 +103,7 @@ export async function endTask(
   const manifest = await readManifest(taskRoot);
   assertRepoPathsUsable(taskRoot, Object.values(manifest.repos).map((repo) => repo.path));
   const planParts = await buildEndPlan(taskRoot, manifest);
-  const children = await activeChildRefs(root, manifest);
+  const children = await activeChildTasks(root, manifest.task.id);
   const plan = toEndPlan(planParts);
   const hasArchive = partsHavePlannedPath(planParts, 'archive');
   const hasUnpushed = partsHavePlannedPath(planParts, 'unpushed');
@@ -103,12 +116,14 @@ export async function endTask(
   if (!execute) {
     const [before, after, failure] = await planAll();
     const blockers = await executeBlockers(root, manifest);
+    const childrenHint = brokenChildrenHint(children);
     return {
       dryRun: true,
       task: manifest.task,
       hasBlock: planParts.hasBlock || children.length > 0 || blockers.length > 0,
       ...(children.length > 0 ? { children } : {}),
-      ...(await unreadableManifestNotice(root, manifest)),
+      ...(childrenHint ? { childrenHint } : {}),
+      ...(await unreadableManifestNotice(root, manifest, children)),
       ...(blockers.length > 0 ? { executeBlockers: blockers } : {}),
       contextSize: measureContext(taskRoot),
       requiresArchiveUntracked: hasArchive,
@@ -181,7 +196,7 @@ async function executePreparedEnd(root: string, operation: HookOperation): Promi
   const plan = toEndPlan(planParts);
   // child create records a child while holding this lock, so this check also
   // sees a child created after the one in endTask.
-  const children = await activeChildRefs(root, manifest);
+  const children = await activeChildTasks(root, manifest.task.id);
   if (children.length > 0) {
     throw activeChildrenError(children, plan);
   }

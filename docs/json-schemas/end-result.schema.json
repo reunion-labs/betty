@@ -44,18 +44,48 @@
             "children": {
               "type": "array",
               "minItems": 1,
-              "description": "Present only when active child tasks name this task as their parent; end --execute refuses the task with BLOCKING_STATE until each child has ended.",
+              "description": "Present only when active child tasks name this task as their parent; end --execute refuses the task with BLOCKING_STATE until each child has ended. The readable ones come first.",
               "items": {
-                "type": "object",
-                "required": ["id", "slug", "name", "root"],
-                "properties": {
-                  "id": { "type": "string", "minLength": 1 },
-                  "slug": { "type": "string", "minLength": 1 },
-                  "name": { "type": "string", "minLength": 1 },
-                  "root": { "type": "string", "minLength": 1 }
-                },
-                "additionalProperties": false
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "required": ["id", "slug", "name", "root"],
+                    "properties": {
+                      "id": { "type": "string", "minLength": 1 },
+                      "slug": { "type": "string", "minLength": 1 },
+                      "name": { "type": "string", "minLength": 1 },
+                      "root": { "type": "string", "minLength": 1 }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "description": "A child whose manifest cannot be read, but still states this task as its parent: the entry that ls gives for it, which has no id and slug. childrenHint says what to do.",
+                    "required": ["name", "root", "error"],
+                    "properties": {
+                      "name": { "type": "string", "minLength": 1 },
+                      "root": { "type": "string", "minLength": 1 },
+                      "error": {
+                        "type": "object",
+                        "required": ["code", "message"],
+                        "properties": {
+                          "code": { "type": "string", "minLength": 1 },
+                          "message": { "type": "string" },
+                          "hint": { "type": "string" },
+                          "details": { "type": "object" }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                ]
               }
+            },
+            "childrenHint": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Present exactly when children has an entry with error: how to repair its manifest, and how to save its work and move it away when that is not possible. end --execute has the same text in its hint."
             },
             "executeBlockers": {
               "type": "array",
@@ -2013,7 +2043,7 @@
     "unreadableManifests": {
       "type": "array",
       "minItems": 1,
-      "description": "The tasks of the agent root whose manifest cannot be read. One of them may be a child of this task, which end cannot tell. Present only when there is one, never for a child task, which has no children. A notice: it does not block.",
+      "description": "The tasks of the agent root whose manifest cannot be read and does not state this task as its parent (one that does is in children). One of them may be a child of this task, which end cannot tell. Present only when there is one, never for a child task, which has no children. A notice: it does not block.",
       "items": {
         "type": "object",
         "required": ["name", "code"],

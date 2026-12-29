@@ -169,16 +169,16 @@ describe('identity scans with manifest headers', () => {
     expect(await resolveTask(root, 'task-bad-2222')).toBe(bad);
   });
 
-  it('relation scans count neither a valid task block with invalid repos nor a header-less non-match', async () => {
+  it('identity scans do not count a valid task block with invalid repos, a scan for children does, and neither counts a header-less non-match', async () => {
     const root = await makeTempDir('betty-header-relations-');
     const tasks = path.join(root, 'tasks');
     const parent = path.join(tasks, 'task-a-parent');
     await writeManifest(parent, manifest('p1'));
-    await rawTask(tasks, 'task-b-bad-child', badRepos('c1', { parent_id: 'p1' }));
+    const bad = await rawTask(tasks, 'task-b-bad-child', badRepos('c1', { parent_id: 'p1' }));
     const moved = await rawTask(tasks, 'task-c-moved-child', reordered('c2', { parent_id: 'p1' }));
     await rawTask(tasks, 'task-d-moved-other', reordered('o1'));
     await rawTask(tasks, 'task-e-bad-id', badRepos('p2'));
-    expect((await activeChildTasks(root, 'p1')).map((task) => task.root)).toEqual([moved]);
+    expect((await activeChildTasks(root, 'p1')).map((task) => [task.root, 'error' in task])).toEqual([[moved, false], [bad, true]]);
     expect((await findActiveTaskById(root, 'p1'))?.root).toBe(parent);
     await expect(findActiveTaskById(root, 'p2')).resolves.toBeNull();
     expect((await activeTasks(root)).map((task) => task.name)).toEqual(['task-a-parent', 'task-c-moved-child', 'task-d-moved-other']);

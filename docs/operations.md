@@ -425,6 +425,21 @@ It does not add up sizes, and does not look at locks (`hooks locks`) or Hook rec
 
 Resume can leave preserved repositories under `<taskRoot>/quarantine/`, each with its branch renamed to `quarantine/<slug>/<repo>/<ms>-<id>` in the shared mirror (a worktree that was on its task branch; any other keeps its branch). The result that moved them lists them in `quarantined`: `{ repo, path, quarantineBranch }` per checkout. A worktree checkout is unlocked before it is moved there, whatever its lock (a `start` killed during its own `git worktree add` leaves Git's `initializing` lock), so a locked checkout no longer fails the resume; a move that a killed resume left half done is finished by the next one, which lists that copy in `quarantined` too. Inspect and export anything needed. Teardown remains blocked until quarantine is empty. Betty never assumes quarantined content is disposable: emptying `quarantine/` does not delete those branches, and `end` lists them in `worktreePrune[].quarantineBranches`; delete a branch with `git --git-dir <mirror> branch -D <branch>` once nothing on it is needed.
 
+### Child with a broken manifest
+
+`end` refuses a parent with `BLOCKING_STATE` when the manifest of a child cannot be read but still states the parent. `children` has the child as `{ name, root, error }`. Repair its manifest as the next section says, or upgrade betty for the subcode `unsupported-file-version`, end the child, then the parent.
+
+When the manifest cannot be repaired, move the child away, but save its commits first, because Git stops working in its checkouts once the parent has ended:
+
+```bash
+git -C <child-directory>/repos/<repo> log --oneline HEAD --not --remotes
+git -C <child-directory>/repos/<repo> bundle create <child-directory>/<repo>.bundle HEAD --not --remotes
+mv <child-directory> <a-place-outside-of-the-agent-root>/
+betty end <parent> --dry-run --json
+```
+
+The first command lists the commits that no remote has; for a checkout without any, there is nothing to bundle. A push does as well. To get the commits back, run `git fetch <repo>.bundle HEAD:refs/heads/<new-branch>` in a clone of the repository.
+
 ### Invalid manifest or config schema
 
 Betty reads config schema v2 and manifest schema v3 only. Do not bypass validation. Follow [Manifest Schema](manifest-schema.md), validate `status` and `doctor`, then resume normal operations.

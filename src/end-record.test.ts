@@ -394,9 +394,10 @@ describe('logDir in the result of end --execute', () => {
 });
 
 describe('tasks whose manifest cannot be read, when a task ends', () => {
-  // The manifest of a child that a newer version wrote, with the id of its parent in plain sight, and one that is no YAML.
+  // The manifest of a child of another task that a newer version wrote, and one that is no YAML. A child of the task that
+  // ends is not only named (see broken-children.test.ts).
   async function unreadable(): Promise<void> {
-    const child = path.join(await task('b2', { parent: 'a1' }), manifestRelativePath);
+    const child = path.join(await task('b2', { parent: 'x9' }), manifestRelativePath);
     await fs.writeFile(child, (await fs.readFile(child, 'utf8')).replace('schema_version: 3', 'schema_version: 99'));
     await files(path.join(rootPaths(root).tasks, 'task-damaged'), { [manifestRelativePath]: 'a: [1\n' });
     await fs.mkdir(path.join(rootPaths(root).tasks, 'no-task'));

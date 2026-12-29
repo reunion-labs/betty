@@ -33,7 +33,7 @@ Material outside Git is copied only by an explicit list, and anything not named 
 
 ## Working in a child task
 
-The child task's `AGENTS.md` has a `## Parent Task` section and one extra `Base Commit` line per repo. Do not modify the parent task or other child tasks; to view the parent task read-only use `betty status <parent-id> --json`; `ls` adds `parentId` to child tasks, and `betty ls --parent <parent> --json` lists the children of an active parent, except one whose manifest cannot be read, which only `ls` without `--parent` shows.
+The child task's `AGENTS.md` has a `## Parent Task` section and one extra `Base Commit` line per repo. Do not modify the parent task or other child tasks; to view the parent task read-only use `betty status <parent-id> --json`; `ls` adds `parentId` to child tasks, and `betty ls --parent <parent> --json` lists the children of an active parent, except one whose manifest cannot be read, which `end <parent> --dry-run` and `ls` without `--parent` show.
 
 ## Handing the result back
 
@@ -59,9 +59,19 @@ A task branch left behind by an interrupted creation makes the dry run report `<
 
 ## Ending
 
-End the child tasks first, then the parent task: when the parent task still has active child tasks, `children` of the `end` dry run lists them (`hasBlock: true`), and `--execute` rejects with `BLOCKING_STATE` and lists them in `details.children`. A child whose manifest cannot be read does not stop the end of its parent; it is only named in `unreadableManifests`, with every other task of which that is so.
+End the child tasks first, then the parent task: when the parent task still has active child tasks, `children` of the `end` dry run lists them (`hasBlock: true`), and `--execute` rejects with `BLOCKING_STATE` and lists them in `details.children`. A child whose manifest cannot be read stops the end of its parent as well, when the file still names the parent.
 
 - A child task's `unpushed` is checked the same as an ordinary task: commits merged only locally into the parent branch still count and need to be pushed or archived with `--archive-unpushed`.
 - A file copied into the child checkout that matches a protected pattern (such as `.env.local`) is likewise protected at `end` and needs `--archive-untracked` or to be deleted first; the other copied ignored files are deleted with the task.
+
+### A child whose manifest cannot be read
+
+It is in `children` as `{ name, root, error }`, without `id` and `slug`. The parent cannot end before the child is dealt with; `childrenHint` (and the hint of the refusal) has the steps with the paths:
+
+1. With `error.details.subcode` `unsupported-file-version`, leave the file as it is and upgrade the CLI. Otherwise repair the file: `error.details` has its path and the place, and nothing else in it is to be changed. Then end the child like any other.
+2. When it cannot be repaired, tell the user. Before anything is moved, look for commits that no remote has in each checkout under `repos/` of the child: `git -C <checkout> log --oneline HEAD --not --remotes`. Push them, or save them with `git -C <checkout> bundle create <child-directory>/<repo>.bundle HEAD --not --remotes`.
+3. Only then, and after the user agrees, move the whole directory of the child to a place outside of the agent root, and run the `end` of the parent again. Git no longer works in the moved checkouts once the parent has ended, so the bundle is what keeps the commits; the files, uncommitted changes included, are still there. Tell the user where the directory is.
+
+A task in `unreadableManifests` does not show its parent. Ask the user whether it is a child of this one.
 
 The other closeout rules are in the "Closeout" section of `../SKILL.md` and in [closeout.md](closeout.md).

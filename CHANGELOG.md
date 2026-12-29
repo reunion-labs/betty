@@ -23,6 +23,7 @@ This version changes the generated text of a task. `doctor` reports `AGENTS.md` 
 - The last line of `## User Instructions` in `AGENTS.md` says that `prompt sync` can update the section.
 - The error for an ended task (`task-archived`) has the `archive show` command in its hint, and finds by slug also the tasks that have no line in `archive/index.jsonl`.
 - `gc` removes what an interrupted `archive prune` leaves; `gc --dry-run` lists it with the new kind `pruned-archive`.
+- `end` refuses a task when the manifest of a child cannot be read but still names the task as its parent. Before, the child was only named in `unreadableManifests`, and the parent could end without it. `children` has such a child as `{ name, root, error }`, and `childrenHint`, or the hint of the refusal, says how to repair it, or how to save its commits and move it away.
 
 ### Deprecated
 

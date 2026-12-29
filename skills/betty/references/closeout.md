@@ -25,7 +25,7 @@ What blocks and what `unpushed` lists are in the "Closeout" section of `../SKILL
 ## Notices that do not block
 
 - `contextSize` is the size of `context/`, which goes into the archive as a whole: `bytes`, `files` and the five `largest` direct children. When it is large, tell the user which child it is (often `context/evidence` or `context/runs`), and let the user decide whether something is to be deleted first. `truncated: true` means that the count stopped early, so the numbers are lower bounds, and `unreadable` names directories that could not be read: `--execute` cannot copy those, so have their permissions fixed first.
-- `unreadableManifests` names the tasks of the agent root whose manifest cannot be read (`code`, `subcode`). One of them may be a child of this task that has not ended, and `end` does not stop for it. Before you run `--execute`, look at each one: `betty ls --json` gives the error and the file. With `subcode` `unsupported-file-version`, upgrade the CLI and dry-run again; otherwise ask the user whether it is a child task of this one.
+- `unreadableManifests` names the tasks of the agent root whose manifest cannot be read (`code`, `subcode`) and does not show this task as the parent. One of them may be a child all the same, for example when the damage is in that very line, and `end` does not stop for it. Before you run `--execute`, look at each one: `betty ls --json` gives the error and the file. With `subcode` `unsupported-file-version`, upgrade the CLI and dry-run again; otherwise ask the user whether it is a child task of this one.
 
 ## Plugin-provided clones
 
@@ -85,7 +85,7 @@ Besides each repo's plan, the dry run may also give a `__task-files__` section: 
 
 ## Child tasks
 
-When the task still has active child tasks, `--execute` refuses with `BLOCKING_STATE` and lists them in `details.children`. A child whose manifest cannot be read is not among them: see `unreadableManifests` in [Notices that do not block](#notices-that-do-not-block). The closeout rules of a child task itself are in [child-tasks.md](child-tasks.md#ending).
+When the task still has active child tasks, `--execute` refuses with `BLOCKING_STATE` and lists them in `details.children`. A child whose manifest cannot be read is among them, with `error` instead of `id` and `slug`, when its file still names the parent ([child-tasks.md](child-tasks.md#a-child-whose-manifest-cannot-be-read)); for the others see `unreadableManifests` in [Notices that do not block](#notices-that-do-not-block). The closeout rules of a child task itself are in [child-tasks.md](child-tasks.md#ending).
 
 ## Unpushed commits
 
