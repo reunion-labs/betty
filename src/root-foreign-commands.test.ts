@@ -37,6 +37,7 @@ const ROOT_COMMANDS: Record<string, string[]> = {
   ls: [],
   status: ['some-task'],
   'child create': ['some-task', 'child-slug'],
+  'child status': ['some-task'],
   'child return': ['some-task'],
   locate: ['some-task'],
   open: ['some-task', '--dry-run'],

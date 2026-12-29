@@ -7,6 +7,7 @@ import { exists } from './fsutil.js';
 import { materializationType } from './materialization.js';
 import { assertRepoPathsUsable, manifestRelativePath, readManifest, repoWorkingPath } from './manifest.js';
 import { rootPaths } from './paths.js';
+import { repoDelivery } from './repo-delivery.js';
 import { TERMINATING_INFIX } from './reclaim.js';
 import { git } from './shell.js';
 import { workspaceFileName } from './templates.js';
@@ -155,7 +156,9 @@ export async function statusTask(taskRoot: string): Promise<{ task: Manifest['ta
     const branch = git(['branch', '--show-current'], repoPath, true).stdout.trim();
     const head = git(['rev-parse', '--short', 'HEAD'], repoPath, true).stdout.trim();
     // The first of the two status columns can be a space, also in the first line.
-    const dirty = git(['status', '--porcelain'], repoPath, true).stdout.trimEnd();
+    const statusArgs = ['status', '--porcelain'];
+    const statusResult = git(statusArgs, repoPath, true);
+    const dirty = statusResult.stdout.trimEnd();
     const dirtyLines = dirty ? dirty.split('\n') : [];
     const originResult = git(['remote', 'get-url', 'origin'], repoPath, true);
     const plan = checkoutRuntime(repo);
@@ -172,15 +175,17 @@ export async function statusTask(taskRoot: string): Promise<{ task: Manifest['ta
       checkout: plan,
       businesses: businessRuntime(repo),
       runtime: repo.runtime,
-      lastFetch: repo.fetch
+      lastFetch: repo.fetch,
+      delivery: repoDelivery(repoPath, repo, statusArgs, statusResult)
     };
     // A provider's block goes between `businesses` and `runtime`, after the keys the core owns (the loader rejects a runtimeKey that is one of them).
-    const { runtime, lastFetch, ...leading } = core;
+    const { runtime, lastFetch, delivery, ...leading } = core;
     repos[name] = {
       ...leading,
       ...Object.fromEntries(checkoutProviders().map((provider) => [provider.runtimeKey, plan.type === provider.type ? plan : null])),
       runtime,
-      lastFetch
+      lastFetch,
+      delivery
     };
   }
   return { task: manifest.task, repos };

@@ -8,6 +8,7 @@ betty child create <parent> fix-login --repo web --repo api \
   --input context/notes/design.md --repo-local-file web=.env.local \
   --goal "Fix the login redirect" --dry-run --json
 # check the parent task, each repo's baseSha and the new taskBranch, and the copy list in the dry run, then remove --dry-run and execute
+betty child status <child> --json
 betty child return <child> --path result.md --path evidence --json
 ```
 
@@ -42,6 +43,16 @@ Deliver the result by writing the child task's `context/result.md` (for what to 
 - The child task must be an active task under the current agent root (judged the same as the parent task of `child create`).
 - When not `--dry-run`, the child task's operation lock is held from the check until the copy completes, and the child task's `end` cannot run at the same time; when the lock is occupied it fails with `BLOCKING_STATE`, deletes nothing and copies nothing, so wait for that operation to finish and rerun.
 - Apart from the command log in `context/runs/`, no other file of the parent task and no repository is modified; the parent task's Agent then writes the conclusions into `current-task.md` or notes, and code goes into the parent branch only by an explicit merge or cherry-pick after Review.
+
+## Before the parent takes over the code
+
+Run `betty child status <child> --json` first, and tell the user what it says. It compares each repo of the child with what the parent has checked out now, not with the branch the child came from, reads only, and recommends nothing.
+
+- `ahead` is what the child has and the parent does not, `behind` the reverse. With `canFastForward: true` the parent has nothing of its own since the child began. With `behind` above 0 and `ahead` above 0, both sides have moved on. With `ahead: 0`, look at `head` of `child`: when it still is `baseSha`, the child has committed nothing, and otherwise the parent already has its commits.
+- `hasUncommittedChanges` of `child`: that work is in no commit, so a merge does not bring it. Of `parent`: commit it first, because `canFastForward` looks at commits only and Git can still refuse.
+- `branch: null` on either side is a detached `HEAD`: look at what is checked out before you merge the task branch, which can be another commit.
+- `unpushed` is the number of commits of the child that would be lost with it: push them, or end the child with `--archive-unpushed`. `null` with `branches` in `error` means that these cannot be read. `end` refuses the repo for them, and its dry run has the commands to mend them: do that before you merge or end the child.
+- When `ahead`, `behind` and `canFastForward` are `null`, `reason` says why: `not-in-parent` (the parent has removed the repo), `child-head-unknown` or `parent-head-unknown` (nothing is checked out there; run `doctor` on that task), `separate-repositories` (the parent got the repo anew as another kind of checkout: push the branch of the child and fetch it in the checkout of the parent, then ask again), `shallow-repository` (the history there is cut off: `git fetch --unshallow` in that checkout, then ask again), `git-failed` (`error` has the command). `null` never means 0.
 
 ## When creation fails
 

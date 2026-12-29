@@ -7,7 +7,7 @@ import { Option } from 'commander';
 /** Keys of a repository object in `status` and `status --json`; a provider's `runtimeKey` is added next to them. */
 export const STATUS_REPO_KEYS = [
   'path', 'logicalPath', 'branch', 'head', 'dirty', 'origin', 'source', 'materialization', 'sourceBranch', 'checkout',
-  'businesses', 'runtime', 'lastFetch'
+  'businesses', 'runtime', 'lastFetch', 'delivery'
 ] as const;
 export type StatusRepoKey = (typeof STATUS_REPO_KEYS)[number];
 

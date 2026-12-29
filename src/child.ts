@@ -20,7 +20,7 @@ import { rootPaths, rootStorage, slugify } from './paths.js';
 import { readPersonalPrompt } from './personal-prompt.js';
 import { git } from './shell.js';
 import { doctorAllowsLifecycle, findTaskRootsBySlug, globalHookEvents, taskId } from './task.js';
-import { activeTaskAt, findActiveTaskById, taskRef } from './task-relations.js';
+import { activeTaskAt, findActiveTaskById, taskRef, type ActiveTask } from './task-relations.js';
 import { resolveTask } from './task-resolver.js';
 import { recordStartFailure, renderTaskFiles, workspaceFileName } from './templates.js';
 import { addWorktreeAtCommit, worktreeCommonDirMatches } from './worktree.js';
@@ -577,38 +577,59 @@ export interface ChildReturnOptions {
   dryRun?: boolean;
 }
 
-export async function returnChildResults(root: string, childInput: string, paths: string[], options: ChildReturnOptions = {}): Promise<Record<string, unknown>> {
+/** The task that a command of `child` was given, which has to be a child task. */
+export interface GivenChild {
+  /** The task directory as the task argument resolved; it can be one outside of tasks/. */
+  given: string;
+  child: Manifest;
+  parentId: string;
+}
+
+export async function readGivenChild(root: string, childInput: string, command: string): Promise<GivenChild> {
   const given = await resolveTask(root, childInput);
   const child = await readManifest(given);
   const parentId = child.task.parent_id;
   if (!parentId) {
-    throw validationError('child return only works for child tasks.', `Pass a task created with ${cliName()} child create.`, { childRoot: given });
+    throw validationError(`${command} only works for child tasks.`, `Pass a task created with ${cliName()} child create.`, { childRoot: given });
   }
+  return { given, child, parentId };
+}
+
+// As for the parent in child create, the entry under tasks/ names the child,
+// and a task directory elsewhere or one being ended is refused.
+export async function activeChildAndParent(root: string, { given, child, parentId }: GivenChild, why: { child: string; parent: string }): Promise<{ child: ActiveTask; parent: ActiveTask }> {
+  const listed = await activeTaskAt(root, given, child.task.id);
+  if (!listed) {
+    throw validationError('The child must be an active task of this agent root.', `Pass a child task under this agent root by its directory name, id or slug; ${why.child}`, {
+      childRoot: given,
+      tasksDir: rootPaths(root).tasks
+    });
+  }
+  const parent = await findActiveTaskById(root, parentId);
+  if (!parent) {
+    throw validationError('The parent task is not active.', why.parent, { childRoot: listed.root, parentId });
+  }
+  return { child: listed, parent };
+}
+
+export async function returnChildResults(root: string, childInput: string, paths: string[], options: ChildReturnOptions = {}): Promise<Record<string, unknown>> {
+  const child = await readGivenChild(root, childInput, 'child return');
   // The child's end runs under this lock, so while it is held the sources stay
   // in place, even after --replace has removed an earlier copy.
-  const release = options.dryRun ? null : await acquireHookWorkspaceLock(root, `operation:${child.task.slug}`, given);
+  const release = options.dryRun ? null : await acquireHookWorkspaceLock(root, `operation:${child.child.task.slug}`, child.given);
   try {
-    return await handBack(root, given, child, parentId, paths, options);
+    return await handBack(root, child, paths, options);
   } finally {
     await release?.();
   }
 }
 
-async function handBack(root: string, given: string, child: Manifest, parentId: string, paths: string[], options: ChildReturnOptions): Promise<Record<string, unknown>> {
-  // As for the parent in child create, the entry under tasks/ names the child,
-  // and a task directory elsewhere or one being ended is refused.
-  const listed = await activeTaskAt(root, given, child.task.id);
-  if (!listed) {
-    throw validationError('The child must be an active task of this agent root.', 'Pass a child task under this agent root by its directory name, id or slug; a task that is ending cannot hand back results.', {
-      childRoot: given,
-      tasksDir: rootPaths(root).tasks
-    });
-  }
+async function handBack(root: string, given: GivenChild, paths: string[], options: ChildReturnOptions): Promise<Record<string, unknown>> {
+  const { child: listed, parent } = await activeChildAndParent(root, given, {
+    child: 'a task that is ending cannot hand back results.',
+    parent: 'Results can only be handed back to an active parent task.'
+  });
   const childRoot = listed.root;
-  const parent = await findActiveTaskById(root, parentId);
-  if (!parent) {
-    throw validationError('The parent task is not active.', 'Results can only be handed back to an active parent task.', { childRoot, parentId });
-  }
   if (paths.length === 0) {
     throw validationError('Select at least one --path to hand back.', 'Paths are relative to the child task context/ directory, for example --path result.md --path artifacts.');
   }

@@ -95,6 +95,7 @@ beforeAll(async () => {
   await show('child create --dry-run', 'child', 'create', 'demo', 'kid', '--repo', 'web', '--dry-run');
   const kid = (await show('child create', 'child', 'create', 'demo', 'kid', '--repo', 'web')).taskRoot;
   await fs.writeFile(path.join(kid, 'context', 'result.md'), 'done\n');
+  await show('child status', 'child', 'status', 'kid');
   await show('child return', 'child', 'return', 'kid', '--path', 'result.md');
   await show('locate', 'locate', 'demo');
   await show('hooks plan', 'hooks', 'plan', 'demo', '--event', 'workspace.create.after');
@@ -201,6 +202,10 @@ it('describes the nested shapes that a guess gets wrong', () => {
   const listed = printed.get('hooks status --task')!;
   expect(start.repos).toEqual(['web']);
   expect(Object.keys(status.repos)).toEqual(['web', 'api']);
+  expect(status.repos.web.delivery).toEqual({ commits: 0, unpushed: 0 });
+  const compared = printed.get('child status')![0].repos.web;
+  expect(Object.keys(compared)).toEqual(['baseSha', 'child', 'parent', 'ahead', 'behind', 'canFastForward', 'unpushed']);
+  for (const side of ['child', 'parent']) expect(Object.keys(compared[side])).toEqual(['branch', 'head', 'hasUncommittedChanges']);
   expect(printed.get('child create')![0].repos[0]).toEqual({ repo: 'web', path: 'repos/web', parentBranch: expect.any(String), baseSha: expect.any(String), taskBranch: expect.any(String) });
   expect(start.hooks.map((entry: any) => entry.event)).toContain('workspace.create.after');
   expect(Object.keys(start.hooks.at(-1).runs[0])).toEqual(['id', 'hookId', 'repo', 'status', 'mode', 'error', 'exitCode', 'stdoutPath', 'stderrPath', 'retryOf']);

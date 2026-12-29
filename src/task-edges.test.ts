@@ -724,8 +724,9 @@ describe('task lifecycle mocked rare branches', () => {
       throw new Error(`unexpected git call: ${args.join(' ')}`);
     });
     // The submodule check lists the index's gitlinks with `git ls-files --stage`, of which the fake repo has none.
+    // `git cat-file --batch-check`, which is asked first whether the revisions resolve, says nothing.
     const runMock = vi.fn((command: string, args: string[]) => {
-      if (command === 'git' && args[0] === 'ls-files') {
+      if (command === 'git' && ['ls-files', 'cat-file'].includes(args[0]!)) {
         return { stdout: '', stderr: '', status: 0 };
       }
       throw new Error(`unexpected run call: ${command} ${args.join(' ')}`);

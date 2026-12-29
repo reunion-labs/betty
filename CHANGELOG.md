@@ -15,6 +15,8 @@ This version changes the generated text of a task. `doctor` reports `AGENTS.md` 
 - `archive prune <task>...` deletes archives. It previews until `--execute` is added, takes no slug and has no option for all of them, and refuses to delete what may be the only copy of work without `--delete-protected`.
 - Each new line of `archive/index.jsonl` has `taskRoot`, the path that the task had, so an old path finds the archive after the root was moved.
 - `doctor` without a task lists what is left over or damaged in the agent root: `*.terminating-*` leftovers, directories in `tasks/` without a manifest, which no command showed before, and tasks whose manifest cannot be used. It only reads, exits 0 whatever it finds, and gives the command for the next step with each entry.
+- Each repo in `status` has `delivery`: the number of commits since the task began (`commits`) and of those that are not pushed (`unpushed`, by the rule of `end --dry-run`), as of the last fetch, `null` when it is not known. With a branch for which `end` refuses the repo because it cannot be read, `unpushed` is not known, and `error` names the branch.
+- `child status <child>` compares each repo of a child task with what the parent has checked out now: `ahead`, `behind` and `canFastForward`, the commits that are not pushed, and whether either side has uncommitted changes. It only reads.
 
 ### Changed
 
@@ -24,6 +26,7 @@ This version changes the generated text of a task. `doctor` reports `AGENTS.md` 
 - The error for an ended task (`task-archived`) has the `archive show` command in its hint, and finds by slug also the tasks that have no line in `archive/index.jsonl`.
 - `gc` removes what an interrupted `archive prune` leaves; `gc --dry-run` lists it with the new kind `pruned-archive`.
 - `end` refuses a task when the manifest of a child cannot be read but still names the task as its parent. Before, the child was only named in `unreadableManifests`, and the parent could end without it. `children` has such a child as `{ name, root, error }`, and `childrenHint`, or the hint of the refusal, says how to repair it, or how to save its commits and move it away.
+- `delivery` is now a reserved `runtimeKey`: a plugin whose checkout provider uses it does not load.
 
 ### Deprecated
 

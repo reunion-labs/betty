@@ -37,7 +37,9 @@ vi.mock('./shell.js', async (importOriginal) => {
         throw gitError(`git ${args.join(' ')} failed`, 'injected failure', { args, cwd });
       }
       return actual.git(args, cwd, allowFailure);
-    }
+    },
+    run: (command: string, args: string[], options: import('./shell.js').RunOptions = {}) =>
+      command === 'git' && inject.fail?.(args, options.cwd) ? { stdout: '', stderr: 'injected failure', status: 1 } : actual.run(command, args, options)
   };
 });
 
@@ -325,7 +327,7 @@ describe('removing and restoring a standalone clone', () => {
 
   it('plans no bundle for a clone in which no revision can be resolved', async () => {
     const fixture = await startClone('clone-no-revisions');
-    inject.fail = (args) => args[0] === 'rev-parse' && args.includes('--quiet');
+    inject.fail = (args) => args[0] === 'cat-file' || (args[0] === 'rev-parse' && args.includes('--quiet'));
     const dry = await removeReposFromTask(root, fixture.taskRoot, ['gateway_app'], { dryRun: true });
     expect((dry.plan as any).gateway_app).toMatchObject({ bundle: false, bundleCommits: 0, unpushed: [] });
   }, externalTimeout(60_000));

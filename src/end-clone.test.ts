@@ -142,6 +142,36 @@ function runAsPrinted(command: string): void {
 const cleanPlan = { block: [], archive: [], delete: [], unpushed: [], errors: [] };
 
 describe('end on a standalone clone', () => {
+  it('lists the commits of the branches before and behind a branch whose commit is damaged, and refuses the clone for that one', async () => {
+    const fixture = await startClone('end-clone-damaged');
+    const shas: Record<string, string> = {};
+    for (const name of ['a-first', 'm-damaged', 'z-last']) {
+      git(['checkout', '-q', '-b', name, 'origin/main'], fixture.clone);
+      shas[name] = commitFile(fixture.clone, `${name}.txt`, name);
+    }
+    git(['checkout', '-q', fixture.taskBranch], fixture.clone);
+    const object = path.join(fixture.clone, '.git/objects', shas['m-damaged']!.slice(0, 2), shas['m-damaged']!.slice(2));
+    await fs.chmod(object, 0o644);
+    await fs.writeFile(object, 'garbage!');
+    const run = async (...args: string[]) => {
+      const result = await runCli(['--json', ...args], { root });
+      return JSON.parse(result.stdout || result.stderr);
+    };
+    const rescued = [{ sha: shas['a-first'], subject: 'a-first' }, { sha: shas['z-last'], subject: 'z-last' }];
+    const dry = (await run('end', fixture.task, '--dry-run')).data;
+    expect(dry.plan.app).toMatchObject({ unpushed: expect.arrayContaining(rescued), unpushedBranches: ['a-first', 'z-last'], block: ['<unreadable-branches>'] });
+    expect(dry.plan.app.unpushed).toHaveLength(2);
+    // `status` says the same of the damaged branch, and does not take the number for known.
+    const { branches } = dry.plan.app.errors[0];
+    expect(branches).toEqual([expect.objectContaining({ branch: 'm-damaged', cause: 'commit', stderr: expect.stringContaining(shas['m-damaged']!) })]);
+    expect((await run('status', fixture.task)).data.repos.app.delivery).toEqual({ commits: 0, unpushed: null, error: { reason: 'unreadable-branches', branches } });
+    const removal = (await run('remove-repo', fixture.task, '--repo', 'app', '--dry-run')).data.plan.app;
+    expect(removal.unpushed).toEqual(expect.arrayContaining(rescued));
+    expect(removal.blockers).toContainEqual(expect.objectContaining({ reason: 'unreadable-branches', detail: branches }));
+    expect((await run('end', fixture.task, '--execute')).error).toMatchObject({ code: 'BLOCKING_STATE', message: 'Task has blocking repository state.' });
+    expect(git(['rev-parse', 'z-last'], fixture.clone).stdout.trim()).toBe(shas['z-last']);
+  });
+
   it('lists the commits of every local branch of the clone, names the branches, and bundles them with --archive-unpushed', async () => {
     const fixture = await startClone('end-clone-branches');
     const onTask = commitFile(fixture.clone, 'task.txt', 'task work');

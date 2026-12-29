@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { commandFailure, git, type RunResult } from './shell.js';
+import { commandFailure, git, run, type RunResult } from './shell.js';
 import type { ManifestRepo } from './types.js';
 import { holdsRepository, listPopulatedGitlinks } from './worktree.js';
 
@@ -129,13 +129,28 @@ export const ENGLISH: NodeJS.ProcessEnv = { LC_ALL: 'C' };
 
 // Whether the revision names a commit that the repository has. A Git that could not be started or was killed has not
 // said no, so that throws.
-export function namesCommit(repoPath: string, revision: string): boolean {
+export function namesCommit(repoPath: string, revision: string, env?: NodeJS.ProcessEnv): boolean {
   const args = ['rev-parse', '--verify', '--quiet', `${revision}^{commit}`];
-  const result = git(args, repoPath, true);
+  const result = git(args, repoPath, true, env);
   if (result.unanswered) {
     throw commandFailure('git', args, repoPath, result);
   }
   return result.status === 0;
+}
+
+// Those of the revisions that name a commit which the repository has. What is left out here is not listed as unpushed,
+// and is lost when `end` or `remove-repo` deletes the clone, so nothing may be left out only because Git gave no answer.
+//
+// A clone can have hundreds of local branches, and one process for each takes seconds, so a single one is asked about all
+// of them first. Only its yes is taken. It ends at the first damaged object and then says nothing about the revisions
+// behind it, so everything that it did not say yes to is asked alone. A yes has the number of its question, because the
+// place of a line proves nothing once a line is missing or is none of Git's; the last line has to be whole for the same
+// reason. Git ends the name at white space, which no branch name has, but a value in an edited manifest can.
+function resolvableCommits(repoPath: string, revisions: string[], env?: NodeJS.ProcessEnv): string[] {
+  const input = revisions.map((revision, index) => (/\s/.test(revision) ? '' : `${revision}^{commit} ${index}\n`)).join('');
+  const { stdout } = run('git', ['cat-file', '--batch-check=%(objecttype) %(rest)'], { cwd: repoPath, allowFailure: true, input, env });
+  const confirmed = new Set(stdout.split('\n').slice(0, -1).map((line) => /^commit (\d+)$/.exec(line)?.[1]));
+  return revisions.filter((revision, index) => confirmed.has(String(index)) || namesCommit(repoPath, revision, env));
 }
 
 export interface UnpushedRevisions {
@@ -153,28 +168,32 @@ export interface UnpushedRevisions {
 // a standalone clone's tags are deleted with the task.
 //
 // `includeLocalBranches` adds every local branch as a tip: removing a standalone clone
-// deletes all of its local branches, not only the task branch.
+// deletes all of its local branches, not only the task branch. `env` is for `status`, which must
+// not contact a remote; `end` and `remove-repo` leave Git as it is.
 //
-// Whoever deletes something by this has to look at `unreadableBranches` of the result as well: the commits of a branch
-// in `without` are not among those that the tips reach.
+// Whoever deletes something by this, or says that nothing is unpushed, has to look at `unreadableBranches` of the result
+// as well: the commits of a branch in `without` are not among those that the tips reach.
 export function unpushedRevisions(
   repoPath: string,
   repo: ManifestRepo,
-  options: { includeLocalBranches?: boolean } = {}
+  options: { includeLocalBranches?: boolean; env?: NodeJS.ProcessEnv } = {}
 ): UnpushedRevisions {
+  const { env } = options;
   const args = ['for-each-ref', '--format=%(refname)', 'refs/heads'];
-  const branches = options.includeLocalBranches ? { args, result: git(args, repoPath, false, ENGLISH) } : null;
+  const branches = options.includeLocalBranches ? { args, result: git(args, repoPath, false, { ...ENGLISH, ...env }) } : null;
   const localBranches = branches ? branches.result.stdout.split('\n').filter(Boolean) : [];
   const tips = [...new Set(['HEAD', `refs/heads/${repo.task_branch}`, ...localBranches])];
-  const known = new Set(tips.filter((tip) => namesCommit(repoPath, tip)));
-  const exclusions = ['--remotes'];
-  if (repo.base_ref_resolved_sha && namesCommit(repoPath, repo.base_ref_resolved_sha)) {
-    exclusions.push(repo.base_ref_resolved_sha);
-  }
-  return { tips: tips.filter((tip) => known.has(tip)), exclusions, without: tips.filter((tip) => !known.has(tip)), branches };
+  const base = repo.base_ref_resolved_sha ? [repo.base_ref_resolved_sha] : [];
+  const known = new Set(resolvableCommits(repoPath, [...tips, ...base], env));
+  return {
+    tips: tips.filter((tip) => known.has(tip)),
+    exclusions: ['--remotes', ...base.filter((sha) => known.has(sha))],
+    without: tips.filter((tip) => !known.has(tip)),
+    branches
+  };
 }
 
-/** A Git command that failed, as the plan of `end` reports it. */
+/** A Git command that failed, as the plan of `end` and `delivery` in `status` report it. */
 export function gitFailure(args: string[], { status, stderr, stdout }: RunResult): Record<string, unknown> {
   return { command: `git ${args.join(' ')}`, status, stderr, stdout };
 }
@@ -202,6 +221,25 @@ export function listUnpushedCommits(
       return { sha: line.slice(0, separator), subject: line.slice(separator + 1) };
     });
   return { commits, error: null, revisions };
+}
+
+/** A number of commits; null when it is not known, with the Git command that failed when that is why. */
+export interface CommitCount {
+  count: number | null;
+  error: Record<string, unknown> | null;
+}
+
+/**
+ * How many commits the tips reach that the exclusions do not. With the revisions of `unpushedRevisions` it is the number
+ * of commits that `listUnpushedCommits` lists. Only counting them does not read each commit message, which for a
+ * checkout without a base commit and remote-tracking branches would be the whole history.
+ */
+export function countCommits(repoPath: string, { tips, exclusions }: Pick<UnpushedRevisions, 'tips' | 'exclusions'>, env?: NodeJS.ProcessEnv): CommitCount {
+  const args = ['rev-list', '--count', ...tips, '--not', ...exclusions];
+  const result = run('git', args, { cwd: repoPath, allowFailure: true, env });
+  // Without output Number() would say 0.
+  const count = result.status === 0 ? /^(\d+)\n$/.exec(result.stdout) : null;
+  return count ? { count: Number(count[1]), error: null } : { count: null, error: gitFailure(args, result) };
 }
 
 // The local branches of a standalone clone, other than the task branch, that hold some of `commits` (its unpushed

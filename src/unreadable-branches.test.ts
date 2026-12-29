@@ -1147,9 +1147,11 @@ describe('a Git that gives no answer', () => {
     ['is killed when it is asked what is lost with a log', '-c core.commitGraph=false rev-list --ignore-missing --not --remotes --not --stdin', 'kill -9 $$'],
     ['is killed when it is asked for the commits in a log', '-c core.commitGraph=false rev-list --ignore-missing --no-walk --stdin', 'kill -9 $$']
   ])('makes both commands fail when it %s', async (_name, match, instead) => {
-    work(clone, 'side');
+    const { tip } = work(clone, 'side');
     work(clone, 'gone');
     rmSync(refFile(clone, 'gone'));
+    // One process is asked about all branches. Only one that it does not say yes to is asked about alone.
+    if (match.includes('refs/heads/side')) renameSync(objectFile(clone, tip), path.join(base, 'object'));
     await standIn(match, instead);
     for (const call of [() => endTask(root, taskRoot, false), () => endTask(root, taskRoot, true, { archiveUnpushed: true }), () => removeReposFromTask(root, taskRoot, ['app'], { force: true })]) {
       const { code, details } = await caught(call());

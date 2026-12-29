@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BettyChildStatusCommandResult",
+  "description": "child status compares the commits of each repo of a child task with what its parent has checked out now. It says what is there and gives no verdict, reads only, and contacts no remote.",
+  "type": "object",
+  "required": ["ok", "command", "data"],
+  "properties": {
+    "ok": { "const": true },
+    "command": { "const": "child status" },
+    "data": {
+      "type": "object",
+      "required": ["child", "parent", "repos"],
+      "properties": {
+        "child": { "$ref": "#/$defs/task" },
+        "parent": { "$ref": "#/$defs/task" },
+        "repos": {
+          "type": "object",
+          "description": "Every repo of the child by its name, as in status.",
+          "additionalProperties": { "$ref": "#/$defs/repo" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "loggedAt": { "type": "string" },
+    "logDir": { "type": "string" },
+    "startedAt": { "type": "string" },
+    "durationMs": { "type": "integer", "minimum": 0 },
+    "version": { "type": "string" }
+  },
+  "$defs": {
+    "task": {
+      "type": "object",
+      "required": ["id", "slug", "name", "root"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "slug": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1, "description": "Task directory name." },
+        "root": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    },
+    "count": { "type": ["integer", "null"], "minimum": 0 },
+    "sha": { "type": ["string", "null"], "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$" },
+    "checkout": {
+      "type": "object",
+      "required": ["branch", "head", "hasUncommittedChanges"],
+      "properties": {
+        "branch": { "type": ["string", "null"], "minLength": 1, "description": "The branch that is checked out now; null for a detached HEAD, and when Git cannot read the checkout." },
+        "head": { "$ref": "#/$defs/sha", "description": "The full id of the commit that is checked out now; null without one, and when Git cannot read the checkout." },
+        "hasUncommittedChanges": { "type": ["boolean", "null"], "description": "Whether git status lists anything, untracked files that Git does not ignore included; null when Git cannot read the checkout." }
+      },
+      "additionalProperties": false
+    },
+    "repo": {
+      "type": "object",
+      "required": ["baseSha", "child", "parent", "ahead", "behind", "canFastForward", "unpushed"],
+      "properties": {
+        "baseSha": { "type": ["string", "null"], "minLength": 1, "description": "The commit of the parent checkout that the child was created at." },
+        "child": { "$ref": "#/$defs/checkout" },
+        "parent": {
+          "description": "The checkout of the parent; null when the parent does not have this repo any more.",
+          "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/checkout" }]
+        },
+        "ahead": { "$ref": "#/$defs/count", "description": "Commits that the HEAD of the child has and the HEAD of the parent does not." },
+        "behind": { "$ref": "#/$defs/count", "description": "Commits that the HEAD of the parent has and the HEAD of the child does not." },
+        "canFastForward": { "type": ["boolean", "null"], "description": "Whether the HEAD of the parent is the HEAD of the child or an ancestor of it. It looks at commits only: uncommitted changes in the parent checkout can still stop a merge." },
+        "unpushed": { "$ref": "#/$defs/count", "description": "As delivery.unpushed in status: the number of commits of the child that end --dry-run lists in unpushed, or null when it is not known, also where that list is not complete." },
+        "reason": {
+          "enum": ["not-in-parent", "child-head-unknown", "parent-head-unknown", "separate-repositories", "shallow-repository", "git-failed"],
+          "description": "Why ahead, behind and canFastForward are null; present exactly then. separate-repositories: no repository has both commits, because the parent got this repo anew in another way (the clone of a checkout provider, the user's own checkout, another source). shallow-repository: the only repository with both commits does not have the whole history, so its numbers can be wrong."
+        },
+        "error": {
+          "description": "Present only when a Git command failed or branches of the child cannot be read, as in delivery of status.",
+          "oneOf": [
+            {
+              "type": "object",
+              "required": ["command", "status", "stderr", "stdout"],
+              "properties": {
+                "command": { "type": "string", "minLength": 1 },
+                "status": { "type": "integer" },
+                "stderr": { "type": "string" },
+                "stdout": { "type": "string" }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": ["reason", "branches"],
+              "properties": {
+                "reason": { "const": "unreadable-branches" },
+                "branches": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "required": ["branch", "cause", "commit", "lastSeen", "command", "status", "stderr"],
+                    "properties": {
+                      "branch": { "type": "string", "minLength": 1 },
+                      "cause": { "enum": ["commit", "file", "gone", "moved", "permission", "name"] },
+                      "commit": { "type": ["string", "null"] },
+                      "lastSeen": { "type": ["string", "null"] },
+                      "command": { "type": "string", "minLength": 1 },
+                      "status": { "type": "integer" },
+                      "stderr": { "type": "string" }
+                    },
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "if": { "required": ["reason"], "properties": { "reason": true } },
+      "then": { "properties": { "ahead": { "const": null }, "behind": { "const": null }, "canFastForward": { "const": null } } },
+      "else": { "properties": { "parent": { "type": "object" }, "ahead": { "type": "integer" }, "behind": { "type": "integer" }, "canFastForward": { "type": "boolean" } } }
+    }
+  }
+}

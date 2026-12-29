@@ -103,9 +103,9 @@ function isLink(file: Buffer): boolean {
   }
 }
 
-function storedCommit(repoPath: string, file: Buffer): string | null {
+function storedCommit(repoPath: string, file: Buffer, env?: NodeJS.ProcessEnv): string | null {
   const hex = access(file) === 'yes' && !isLink(file) ? /^\s*([0-9a-f]{7,64})/.exec(fs.readFileSync(file, 'latin1'))?.[1] : undefined;
-  const answer = hex ? git(['rev-parse', '--verify', '--quiet', `${hex}^{commit}`], repoPath, true) : null;
+  const answer = hex ? git(['rev-parse', '--verify', '--quiet', `${hex}^{commit}`], repoPath, true, env) : null;
   return answer?.status === 0 ? answer.stdout.trim() : null;
 }
 
@@ -153,37 +153,37 @@ export function leavesCommits(mirror: string, ref: string): boolean {
 }
 
 // Whether Git can read a commit. For many it is asked once, unless it stops at one that is damaged.
-function readable(repoPath: string, shas: string[]): (sha: string) => boolean {
+function readable(repoPath: string, shas: string[], env?: NodeJS.ProcessEnv): (sha: string) => boolean {
   const args = [...REV_LIST, '--no-walk', '--stdin'];
-  const result = shas.length === 0 ? null : run('git', args, { cwd: repoPath, allowFailure: true, input: shas.map((sha) => `${sha}\n`).join('') });
+  const result = shas.length === 0 ? null : run('git', args, { cwd: repoPath, allowFailure: true, env, input: shas.map((sha) => `${sha}\n`).join('') });
   if (result?.unanswered) {
     throw commandFailure('git', args, repoPath, result);
   }
   const known = new Map((result?.status === 0 ? result.stdout.split('\n') : []).map((sha) => [sha, true]));
   return (sha) => {
-    const answer = known.get(sha) ?? (result?.status !== 0 && namesCommit(repoPath, sha));
+    const answer = known.get(sha) ?? (result?.status !== 0 && namesCommit(repoPath, sha, env));
     known.set(sha, answer);
     return answer;
   };
 }
 
 // Whether `sha` is certainly no commit that leads to `last`: Git can tell, and says no.
-const isBeside = (repoPath: string, sha: string, last: string) => git(['-c', 'core.commitGraph=false', 'merge-base', '--is-ancestor', sha, last], repoPath, true).status === 1;
+const isBeside = (repoPath: string, sha: string, last: string, env?: NodeJS.ProcessEnv) => git(['-c', 'core.commitGraph=false', 'merge-base', '--is-ancestor', sha, last], repoPath, true, env).status === 1;
 
 // For each of these lists of commits the first that Git can read and that is lost with its log: neither `refs`, options of
 // `git rev-list` that stand for refs, nor `kept` reach it.
-function lostCommits(repoPath: string, named: string[][], refs: string[], kept: string[]): Array<string | undefined> {
+function lostCommits(repoPath: string, named: string[][], refs: string[], kept: string[], env?: NodeJS.ProcessEnv): Array<string | undefined> {
   const args = [...REV_LIST, '--not', ...refs, '--not', '--stdin'];
   // Null when Git stops, because one of them is damaged or a commit below is missing. It has not said then what is kept.
   const lostOf = (shas: string[]): Set<string> | null => {
-    const result = run('git', args, { cwd: repoPath, allowFailure: true, input: [...shas, ...kept.map((one) => `^${one}`)].map((line) => `${line}\n`).join('') });
+    const result = run('git', args, { cwd: repoPath, allowFailure: true, env, input: [...shas, ...kept.map((one) => `^${one}`)].map((line) => `${line}\n`).join('') });
     if (result.unanswered) {
       throw commandFailure('git', args, repoPath, result);
     }
     return result.status === 0 ? new Set(result.stdout.split('\n')) : null;
   };
   const lost = lostOf(named.flat());
-  return named.map((shas) => shas.find((sha) => (lost ? lost.has(sha) : namesCommit(repoPath, sha) && lostOf([sha])?.has(sha) !== false)));
+  return named.map((shas) => shas.find((sha) => (lost ? lost.has(sha) : namesCommit(repoPath, sha, env) && lostOf([sha])?.has(sha) !== false)));
 }
 
 /** The last commit of a damaged branch, to say what to do about it. */
@@ -314,11 +314,11 @@ interface Moved {
 
 // The branches among `refs`, which can be read, whose log says that they were elsewhere before they were lost or changed
 // without Git: the last line of a log is where the branch is.
-function movedBranches(repoPath: string, common: string, refs: string[], all: boolean): Moved[] {
+function movedBranches(repoPath: string, common: string, refs: string[], all: boolean, env?: NodeJS.ProcessEnv): Moved[] {
   if (refs.length === 0) {
     return [];
   }
-  const { stdout } = git(['for-each-ref', '--format=%(objectname) %(refname) %(symref)', ...(all ? ['refs/heads'] : refs)], repoPath, false, ENGLISH);
+  const { stdout } = git(['for-each-ref', '--format=%(objectname) %(refname) %(symref)', ...(all ? ['refs/heads'] : refs)], repoPath, false, { ...ENGLISH, ...env });
   const logOf = (ref: string, digits: number) => (access(join(common, 'logs', ref)) === 'yes' ? readRefLog(join(common, 'logs', ref), digits) : null);
   const doubted = stdout.split('\n').flatMap((line) => {
     const [at, ref, target] = line.split(' ') as [string, string, string];
@@ -326,7 +326,7 @@ function movedBranches(repoPath: string, common: string, refs: string[], all: bo
     const parts = log && log.lines.length > 0 ? partsOf(log).reverse() : [];
     return parts.length === 0 || (parts.length === 1 && log!.whole && log!.lines.at(-1)!.pairs.at(-1)![1] === at) ? [] : [{ at, ref, target, log: log!, parts }];
   });
-  const isThere = readable(repoPath, doubted.flatMap(({ log }) => commitsIn(log)));
+  const isThere = readable(repoPath, doubted.flatMap(({ log }) => commitsIn(log)), env);
   // What is committed through a symbolic ref is in the log of its branch as well, and that one can go on without it, get
   // another name or be followed by a new one.
   const others = doubted.some(({ target }) => target) ? filesBelow(join(common, 'logs', HEADS)).files.map((file) => ({ file, identity: identityOf(file) })) : [];
@@ -342,7 +342,7 @@ function movedBranches(repoPath: string, common: string, refs: string[], all: bo
     // commit that its log does not have is newer than what is left of that, which can have been replaced since, unless it
     // comes before that in the history.
     const { commit: last, sure } = ends[0]!;
-    const newer = last !== null && !sure && !leads && !commitsIn(log).includes(at) && isBeside(repoPath, at, last);
+    const newer = last !== null && !sure && !leads && !commitsIn(log).includes(at) && isBeside(repoPath, at, last, env);
     const before = ends.slice(newer ? 1 : 0).filter(({ commit }) => commit !== null && commit !== at && !named.includes(commit));
     return { ref, at, before, more: log.last?.sha === at && log.last.more, leads, newest: last };
   }).filter(({ before, more, leads }) => before.length > 0 || more || leads);
@@ -355,23 +355,25 @@ function movedBranches(repoPath: string, common: string, refs: string[], all: bo
  * commits that nothing else has or is damaged. A branch that can be read counts when its log says that it was at such a
  * commit, and Git did not take it away from there. A branch that does not exist and has no such log, such as a task branch
  * that was deleted, a new branch without a commit or a symbolic ref to a branch that is gone, holds nothing and is not among
- * them. In a worktree only the task branch and the checked-out one count.
+ * them. In a worktree only the task branch and the checked-out one count. It changes nothing in the repository, and with the
+ * `env` of `status` it contacts no remote either; that of `revisions` has to be the same.
  */
-export function unreadableBranches(repoPath: string, { tips, exclusions, without, branches }: UnpushedRevisions): UnreadableBranch[] {
+export function unreadableBranches(repoPath: string, { tips, exclusions, without, branches }: UnpushedRevisions, env?: NodeJS.ProcessEnv): UnreadableBranch[] {
+  const english = { ...ENGLISH, ...env };
   const wanted = [...new Set(without.map((revision) => (revision === 'HEAD' ? checkedOut(repoPath) : revision)))];
   const healthy = tips.filter((tip) => tip.startsWith(HEADS));
   if (!branches && wanted.length === 0 && healthy.length === 0) {
     return [];
   }
   const args = branches?.args ?? ['for-each-ref', '--format=%(refname)', ...wanted];
-  const { stdout, stderr } = branches?.result ?? (wanted.length === 0 ? { stdout: '', stderr: '' } : git(args, repoPath, false, ENGLISH));
+  const { stdout, stderr } = branches?.result ?? (wanted.length === 0 ? { stdout: '', stderr: '' } : git(args, repoPath, false, english));
   const listed = [...new Set(stdout.split('\n').filter(Boolean))];
   const ignored = [...new Set(ignoredRefs(stderr))].filter((ref) => branches || wanted.includes(ref));
   const common = gitDirectory(repoPath);
 
   // The text has lost the bytes that are not UTF-8, and two names can have become one, so Git is asked for the bytes then.
   const odd = [...listed, ...ignored].some((ref) => ref.includes('\uFFFD'));
-  const raw = odd ? run('git', ['for-each-ref', '--format=%(objectname) %(refname)', ...args.slice(2)], { cwd: repoPath, env: ENGLISH, encoding: 'latin1' }) : null;
+  const raw = odd ? run('git', ['for-each-ref', '--format=%(objectname) %(refname)', ...args.slice(2)], { cwd: repoPath, env: english, encoding: 'latin1' }) : null;
   const commitOf = new Map(raw?.stdout.split('\n').map((line) => [line.slice(line.indexOf(' ') + 1), line.slice(0, line.indexOf(' '))]));
   const bytesOf = (ref: string, from: string[]): Buffer[] => {
     const same = from.map((one) => Buffer.from(one, 'latin1')).filter((one) => one.toString() === ref);
@@ -383,7 +385,7 @@ export function unreadableBranches(repoPath: string, { tips, exclusions, without
   const there = listed.flatMap((ref) => bytesOf(ref, [...commitOf.keys()]).map((bytes) => ({ ref, bytes })));
   const skipped = ignored.flatMap((ref) => bytesOf(ref, ignoredRefs(raw?.stderr ?? '')).map((bytes) => {
     const file = join(common, bytes);
-    return { ref, bytes, file, stored: storedCommit(repoPath, file) };
+    return { ref, bytes, file, stored: storedCommit(repoPath, file, env) };
   }));
   const directories = branches ? filesBelow(join(common, 'refs', 'heads')).locked : [];
   const hidden = branches ? [] : wanted.filter((ref) => !listed.includes(ref) && !ignored.includes(ref) && access(join(common, ref)) === 'no');
@@ -401,9 +403,9 @@ export function unreadableBranches(repoPath: string, { tips, exclusions, without
   const files = [...[...unnamed, ...skipped].map(({ bytes }) => logOf(bytes)).filter((log) => access(log) === 'yes'), ...orphans.files];
   const digits = files.length === 0 ? 0 : commitDigits(repoPath);
   const logs = new Map(files.map((log) => [keyOf(log), readRefLog(log, digits)]));
-  const values = unnamed.length === 0 ? '' : git(['for-each-ref', '--format=%(refname) %(objectname)', ...unnamed.map(({ ref }) => ref)], repoPath, false, ENGLISH).stdout;
+  const values = unnamed.length === 0 ? '' : git(['for-each-ref', '--format=%(refname) %(objectname)', ...unnamed.map(({ ref }) => ref)], repoPath, false, english).stdout;
   const valueOf = new Map(values.split('\n').map((line) => line.split(' ') as [string, string]));
-  const isThere = readable(repoPath, [...valueOf.values(), ...[...logs.values()].flatMap(commitsIn)].filter(Boolean));
+  const isThere = readable(repoPath, [...valueOf.values(), ...[...logs.values()].flatMap(commitsIn)].filter(Boolean), env);
   const foundIn = (log: Buffer, tip: string | null = null): Found => {
     const listed = tip !== null && isThere(tip);
     const content = logs.get(keyOf(log));
@@ -416,7 +418,7 @@ export function unreadableBranches(repoPath: string, { tips, exclusions, without
   const found = [
     ...there.filter(({ ref, bytes }) => !isUtf8(bytes) || wanted.includes(ref)).map(({ ref, bytes }) => {
       const verify = ['rev-parse', '--verify', `${ref}^{commit}`];
-      const answer = git(verify, repoPath, true);
+      const answer = git(verify, repoPath, true, env);
       const cause = isUtf8(bytes) ? 'commit' : 'name';
       const at = valueOf.get(ref)!;
       const last = cause === 'name' ? { commit: null } : { ...foundIn(logOf(bytes), at), at };
@@ -434,16 +436,16 @@ export function unreadableBranches(repoPath: string, { tips, exclusions, without
 
   // The other branches of a worktree's mirror stay, and a clone has them all in `tips`.
   const refs = branches ? ['--remotes'] : ['--remotes', '--branches'];
-  const moved = movedBranches(repoPath, common, healthy, branches !== null);
+  const moved = movedBranches(repoPath, common, healthy, branches !== null, env);
   const named = [...orphans.files.map((log) => commitsIn(logs.get(keyOf(log))!)), ...moved.map(({ before }) => before.map(({ commit }) => commit!))];
   // Nor is a commit lost that a branch above still names.
   const kept = named.length === 0 ? [] : [
     ...tips,
     ...exclusions.filter((revision) => revision !== '--remotes'),
-    ...there.filter(({ bytes }) => !isUtf8(bytes)).map(({ bytes }) => commitOf.get(keyOf(bytes))!).filter((sha) => namesCommit(repoPath, sha)),
+    ...there.filter(({ bytes }) => !isUtf8(bytes)).map(({ bytes }) => commitOf.get(keyOf(bytes))!).filter((sha) => namesCommit(repoPath, sha, env)),
     ...skipped.flatMap(({ stored }) => stored ?? [])
   ];
-  const lost = named.length === 0 ? [] : lostCommits(repoPath, named, refs, kept);
+  const lost = named.length === 0 ? [] : lostCommits(repoPath, named, refs, kept, env);
   const others = [
     ...found,
     ...orphans.locked.map(({ ref, file }) => locked(ref, file)),

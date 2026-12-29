@@ -1026,6 +1026,9 @@
       "Commands:",
       "  create [options] <parent> <slug>  Create a child task whose repos start at",
       "                                    the exact commits of the parent checkouts",
+      "  status <child>                    Compare the commits of each repo of a child",
+      "                                    task with what the parent task has checked",
+      "                                    out now, read-only",
       "  return [options] <child>          Copy selected files from a child task's",
       "                                    context/ into its parent's",
       "                                    context/child-results/<child>/",
@@ -1183,6 +1186,20 @@
         "mandatory": false
       }
     ]
+  },
+  {
+    "command": "child status",
+    "help": [
+      "Usage: betty child status [options] <child>",
+      "",
+      "Compare the commits of each repo of a child task with what the parent task has",
+      "checked out now, read-only",
+      "",
+      "Options:",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": []
   },
   {
     "command": "child return",

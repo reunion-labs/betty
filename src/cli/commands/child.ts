@@ -1,4 +1,5 @@
 import type { Command } from 'commander';
+import { childStatus } from '../../child-status.js';
 import { createChildTask, returnChildResults } from '../../child.js';
 import { action } from '../action.js';
 import { inferTaskRoot } from '../command-log.js';
@@ -6,7 +7,7 @@ import { CONTEXT_OPTION_TEXT, collect, parseHookExecutor, readContextOptions } f
 import { rootFrom } from '../root.js';
 import type { CliRuntime } from '../runtime.js';
 
-// `child`: create one-level child tasks from a parent task and hand their results back.
+// `child`: create one-level child tasks from a parent task, compare them with it and hand their results back.
 export function registerChild(program: Command, runtime: Required<CliRuntime>): void {
   const child = program.command('child').description('Create one-level child tasks from a parent task and hand their results back');
   child
@@ -47,6 +48,11 @@ export function registerChild(program: Command, runtime: Required<CliRuntime>): 
         return result;
       }, { implicitTaskLog: !opts.dryRun });
     });
+  child
+    .command('status')
+    .description('Compare the commits of each repo of a child task with what the parent task has checked out now, read-only')
+    .argument('<child>')
+    .action((childTask: string) => action(program, runtime, 'child status', () => childStatus(rootFrom(program), childTask), { implicitTaskLog: false }));
   child
     .command('return')
     .description("Copy selected files from a child task's context/ into its parent's context/child-results/<child>/")
