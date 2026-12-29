@@ -315,13 +315,16 @@ describe('what the hint says', () => {
   }, externalTimeout(60_000));
 
   it('lets go of what nobody needs', async () => {
-    const [missing, damaged] = [work(clone, 'missing'), work(clone, 'damaged')];
+    const damaged = work(clone, 'damaged');
     work(clone, 'odd');
+    for (const file of [refFile, logFile]) renameSync(file(clone, 'odd'), bytes(file(clone, 'odd'), 0xff));
+    // Without a file of its own a branch is in the file that holds many. Newer versions of Git do not write that when a commit
+    // is damaged, so the damage comes after it, and the branch that keeps its own file as well.
+    git(['pack-refs', '--all'], clone);
+    const missing = work(clone, 'missing');
     renameSync(objectFile(clone, missing.tip), path.join(base, 'object'));
     replaced(objectFile(clone, damaged.tip), 'garbage');
-    for (const file of [refFile, logFile]) renameSync(file(clone, 'odd'), bytes(file(clone, 'odd'), 0xff));
-    // Without a file of its own a branch is in the file that holds many. Git leaves this one out for its name.
-    git(['pack-refs', '--all'], clone);
+    // Git leaves this one out for its name.
     const packed = path.join(gitDirectory(clone), 'packed-refs');
     writeFileSync(packed, readFileSync(packed, 'latin1').replace(/(?=^\w+ refs\/remotes)/m, `${missing.below} refs/heads/z z\n`), 'latin1');
     const { branches, hint } = unreadableOf(await plan('app'));
