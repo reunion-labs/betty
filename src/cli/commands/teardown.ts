@@ -4,6 +4,7 @@ import { cliName } from '../../distribution.js';
 import { validationError } from '../../errors.js';
 import { doctorTask, endTask } from '../../task.js';
 import { previewTerminating, reapTerminating } from '../../reclaim.js';
+import { doctorRoot } from '../../root-doctor.js';
 import { resolveTask } from '../../task-resolver.js';
 import { action } from '../action.js';
 import { parseHookExecutor } from '../options.js';
@@ -40,12 +41,12 @@ function doctorFailureHint(taskRoot: string, repairMode: string | undefined, res
 export function registerTeardown(program: Command, runtime: Required<CliRuntime>): void {
   program
     .command('doctor')
-    .description('Check a task workspace and report its health; --repair previews or applies the safe repairs')
-    .argument('<task>')
+    .description('Check a task workspace and report its health (--repair previews or applies the safe repairs); without a task, list what is left over or damaged in the agent root')
+    .argument('[task]', 'the task to check; leave it out to check the agent root')
     .option('--repair', 'plan or execute repairs for repairable checks')
     .option('--dry-run', 'show the repair plan without changing files')
     .option('--execute', 'apply the repair plan and run doctor again')
-    .action((task: string, opts: { repair?: boolean; dryRun?: boolean; execute?: boolean }) => {
+    .action((task: string | undefined, opts: { repair?: boolean; dryRun?: boolean; execute?: boolean }) => {
       const repairMode = opts.dryRun ? 'dry-run' : opts.execute ? 'execute' : undefined;
       const validRepairFlags = opts.repair ? Boolean(repairMode) && !(opts.dryRun && opts.execute) : !opts.dryRun && !opts.execute;
       return action(
@@ -53,6 +54,12 @@ export function registerTeardown(program: Command, runtime: Required<CliRuntime>
         runtime,
         'doctor',
         async (ctx) => {
+          if (task === undefined) {
+            if (opts.repair || repairMode) {
+              throw validationError('Doctor without a task repairs nothing.', 'Pass the task to repair, or leave out --repair, --dry-run and --execute to list what is left over or damaged in the agent root. That only reads, and gives the command for the next step with each entry.');
+            }
+            return doctorRoot(rootFrom(program));
+          }
           if (!validRepairFlags) {
             throw validationError('Doctor repair requires --repair with exactly one of --dry-run or --execute.');
           }

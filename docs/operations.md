@@ -9,7 +9,10 @@ betty status <task> --json
 betty doctor <task> --json
 betty hooks status --task-id <manifest-task-id> --json
 betty hooks status --task <task> --json
+betty doctor --json
 ```
+
+`doctor` without a task lists what is left over or damaged in the agent root; see [Leftovers in the agent root](#leftovers-in-the-agent-root).
 
 `hooks status --task-id` matches the exact manifest task id, so it also finds the runs of an ended task. `hooks status --task <task>` takes the usual task selector (directory name, root, slug or id) of an active task. A slug or directory name given to `--task-id` matches no run: the result keeps `runs: []` and, when the value names exactly one active task, adds `resolvedTaskId`, that task's manifest id, and a `warning` that names both `--task-id <resolvedTaskId>` and `--task`.
 
@@ -402,6 +405,21 @@ Three losses are not noticed:
 - The oldest lines are gone from the log as a whole, which then looks like one from which entries expired. When there are NULs instead of the first line that is left, exactly as many as it had bytes, its entry is known from the next one, but nothing tells of those before it.
 
 The reftable format is not one of these three. Such a repository has neither file, so there is nothing to compare with: what Git lists is taken for complete, an entry that Git leaves out is not noticed, and only the content of those that it lists is checked.
+
+### Leftovers in the agent root
+
+```bash
+betty doctor --json
+```
+
+Without a task, `doctor` reads the agent root and lists the `*.terminating-*` leftovers in `tasks/` and `archive/`, the directories in `tasks/` without a manifest, which `ls` and every other command leave out, and the tasks whose manifest cannot be used. It changes nothing and exits 0 whatever it finds. Each item has `nextCommand`, to be copied as it is:
+
+- `betty gc --json` for a leftover that `gc` deletes. Look at `since` first: right after an `end`, the leftover is still being deleted in the background and needs nothing.
+- A command that looks, for a leftover that `gc` leaves. Then go on as in [End](#end).
+- `rmdir` for an empty directory without a manifest. For one that is not empty, a command that lists its files, and never one that deletes: a `start` that was killed usually leaves only empty directories, but anybody can have put work there. Once you know what it is, move it out of `tasks/` or delete it.
+- `betty doctor <task> --json` for a manifest; [Invalid manifest or config schema](#invalid-manifest-or-config-schema) says how to repair it.
+
+It does not add up sizes, and does not look at locks (`hooks locks`) or Hook records (`hooks prune`).
 
 ### Quarantine accumulation
 

@@ -1,6 +1,6 @@
 ---
 name: betty
-description: "Use betty to manage local multi-repo task workspaces: locate tasks, open a local task in Cursor, Codex or Claude or hand over a remote one, initialize the repo registry, create, add repositories to, remove and restore repositories of, list, resume, inspect and end tasks, and check lifecycle Hooks plus AGENTS.md, current-task and the manifest."
+description: "Use betty to manage local multi-repo task workspaces: locate tasks, open a local task in Cursor, Codex or Claude or hand over a remote one, initialize the repo registry, create, add repositories to, remove and restore repositories of, list, resume, inspect and end tasks, find what is left on the disk or damaged in the agent root, and check lifecycle Hooks plus AGENTS.md, current-task and the manifest."
 metadata:
   version: "0.3.0"
 ---
@@ -157,6 +157,7 @@ betty doctor <task> --json
 betty doctor <task> --repair --dry-run --json
 betty doctor <task> --repair --execute --json
 betty hooks status --task-id <manifest-task-id> --json
+betty doctor --json
 ```
 
 `status` outputs physical/logical paths, branch, HEAD, uncommitted state, origin, source, `materialization`, checkout type, business, runtime information (including the value a checkout provider reports) and the latest fetch. Its `hooks` counts the Hook runs of the task by status and lists the newest 20 (`repo`, `hookId`, `status`, `error`, `exitCode`, log paths, `retryOf`), so a failed install shows there; the exit code stays 0. A failed run stays in the list after a retry: when another run has its id in `retryOf`, go by the last attempt. An `error` in `hooks` means that the runs are not known, not that no Hook ran: a record could not be read, the task is in another agent root and the command needs its `--root`, or the task has ended and the `hooks status --task-id` command in the text lists them.
@@ -172,6 +173,12 @@ A failing check without a `repairAction` carries a `hint` with what to do, writt
 When resuming a task and an unhealthy worktree is found, it is first moved into the task quarantine (`quarantine/`) and then rebuilt from the mirror and origin. The quarantine is never deleted automatically and blocks `end`; inspect and export what needs to be kept first. The result's `quarantined` (or `details.quarantined` of a failed run) names each moved checkout, see [task-creation.md](references/task-creation.md#resume-and-rebuild).
 
 `hooks status --task-id` takes the task id from the manifest (the generated `AGENTS.md` prints the exact command); `hooks status --task <task>` takes any task selector of an active task. `--status failed` and `--limit 5` narrow a list. Planning, waiting for, retrying and unlocking Hooks are covered in [hooks.md](references/hooks.md).
+
+### The agent root as a whole
+
+When the user asks whether something is left on the disk, or whether the agent root is in order, run `betty doctor --json` without a task. It only reads, and exits 0 whatever it finds: read `count` of `leftovers` (what ended tasks and an interrupted `archive prune` left), `withoutManifest` (directories in `tasks/` that no other command shows) and `brokenManifests`. `count: null` with an `error` means that it could not look, not that there is nothing.
+
+Show the user the items before you clean up anything, and run only what they agree to. `nextCommand` of an item is ready to run; it deletes only what `gc` deletes anyway and empty directories, and otherwise only looks. A leftover whose `since` is a few minutes ago is most likely still being deleted, so leave it. A directory without a manifest that is not empty may be somebody's work: list its files, tell the user what they are, and let the user decide. More in [closeout.md](references/closeout.md#what-is-left-on-the-disk).
 
 ## Closeout
 
@@ -206,7 +213,7 @@ After `end --execute` was interrupted or failed, rerun `end <task> --dry-run --j
 | Configuring or debugging lifecycle Hooks, the `hooks` commands, a failed Hook run or a retry, exit code 6 and `--hook-executor caller`; a command that reports a held lock (operation, workspace or mirror lock) or an interrupted operation | [references/hooks.md](references/hooks.md); the full contract is [references/lifecycle-hooks.md](references/lifecycle-hooks.md) |
 | Judging whether the Hooks of a repository may run: who can change them, which environment and files they reach, how to look at them first and turn them off | [references/hook-security.md](references/hook-security.md) |
 | Writing a dependency install, event recording, session recycle or Agent prompt Hook for a repository: ready-to-adapt examples and common pitfalls | [references/hook-examples/README.md](references/hook-examples/README.md) |
-| Finding an ended task or a file of it, deleting archives, closeout classification and block details, `neverCreated`, `__task-files__`, archives and bundles, recovery after a failed or interrupted `end`, `--reclaim-sync` | [references/closeout.md](references/closeout.md) |
+| Finding an ended task or a file of it, deleting archives, closeout classification and block details, `neverCreated`, `__task-files__`, archives and bundles, recovery after a failed or interrupted `end`, `--reclaim-sync`, what is left on the disk | [references/closeout.md](references/closeout.md) |
 | Installing, refreshing or troubleshooting the CLI and the Skill, the `update` commands, confirming the actual version, rolling back to an older version | [references/installation-and-updates.md](references/installation-and-updates.md) |
 | Multi-repo development: the task root cannot discover repository Skills and repository `AGENTS.md`, so start one tmux-hosted native session per repository | [references/repo-session-examples/README.md](references/repo-session-examples/README.md) |
 | Parsing `--json` output with `jq` or a script: array or object, field names, where the schemas are, ready filters | [references/json-shapes.md](references/json-shapes.md) |

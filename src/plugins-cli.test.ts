@@ -180,6 +180,7 @@ describe('failing closed', () => {
     expect(text.stderr).toContain('CONFIG_ERROR: ');
     const doctor = await runCli(['--root', root, '--json', 'doctor', 'no-such-task']);
     expect(JSON.parse(doctor.stderr).error.details?.reason).toBeUndefined();
+    expect(JSON.parse((await runCli(['--root', root, '--json', 'doctor'])).stdout)).toMatchObject({ ok: true, data: { root, brokenManifests: { count: 0 } } });
     expect((await runCli(['--root', root, '--json', 'plugins', 'list'])).exitCode).toBe(0);
   });
 

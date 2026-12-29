@@ -65,6 +65,9 @@ async function terminatingEntries(root: string): Promise<Array<{ target: string;
   return found;
 }
 
+/** The directories of an archive staging directory for the files that `end --execute` moves out of the task. */
+export const PROTECTED_STAGING = ['protected-untracked', 'task-files'] as const;
+
 // Whether an archive staging directory holds files that an `end --execute` moved out
 // of the task: protected-untracked/<repo>/ for files moved out of the repos,
 // task-files/ for drafts moved from the task root. Either may be their only copy.
@@ -73,7 +76,12 @@ async function terminatingEntries(root: string): Promise<Array<{ target: string;
 // It fails closed: only a missing entry (ENOENT, or ENOTDIR when the staging is not a directory) counts as absent, so a
 // directory that cannot be searched (EACCES) counts as holding protected files and only --delete-protected removes it.
 export async function holdsProtectedFiles(staging: string): Promise<boolean> {
-  return (await mayExist(path.join(staging, 'protected-untracked'))) || mayExist(path.join(staging, 'task-files'));
+  for (const directory of PROTECTED_STAGING) {
+    if (await mayExist(path.join(staging, directory))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 async function mayExist(entry: string): Promise<boolean> {
@@ -152,18 +160,19 @@ export async function previewTerminating(root: string, options: GcOptions = {}):
   return { dryRun: true, sentinels: await classifyTerminating(root, options) };
 }
 
-// What to do about the staging directories gc left: first those that hold protected files, then those of a locked task.
-function skippedHint(skipped: GcSkipped[]): string {
+// What to do about the staging directories gc left, or `leaves`: first those that hold protected files, then those of a
+// locked task. `options` goes at the end of each command.
+export function skippedHint(skipped: Array<Pick<GcSkipped, 'reason'>>, verb: 'left' | 'leaves' = 'left', options = ''): string {
   const name = cliName();
   const advice: string[] = [];
   if (skipped.some((entry) => entry.reason === 'holds-protected-files')) {
     advice.push(
-      `gc left the staging directories that hold protected files: they may be the only copy of files that an interrupted end --execute moved out of its task. \`${name} gc --dry-run --json\` lists them with holdsProtectedFiles true. For each, copy anything under protected-untracked/<repo>/ that is missing from that task's repos back to its path and anything under task-files/ that is missing from the task root back beside it, or confirm that it is not needed, then run \`${name} gc --delete-protected --json\`.`
+      `gc ${verb} the staging directories that hold protected files: they may be the only copy of files that an interrupted end --execute moved out of its task. \`${name} gc --dry-run --json${options}\` lists them with holdsProtectedFiles true. For each, copy anything under protected-untracked/<repo>/ that is missing from that task's repos back to its path and anything under task-files/ that is missing from the task root back beside it, or confirm that it is not needed, then run \`${name} gc --delete-protected --json${options}\`.`
     );
   }
   if (skipped.some((entry) => entry.reason === 'task-locked')) {
     advice.push(
-      `A directory skipped as task-locked belongs to a task whose workspace lock a live process holds, such as an end --execute that is still running: it is left until that process has finished, and \`${name} gc --dry-run --json\` then shows what is left.`
+      `A directory skipped as task-locked belongs to a task whose workspace lock a live process holds, such as an end --execute that is still running: it is left until that process has finished, and \`${name} gc --dry-run --json${options}\` then shows what is left.`
     );
   }
   return advice.join(' ');

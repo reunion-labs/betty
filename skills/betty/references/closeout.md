@@ -1,6 +1,6 @@
 # Closeout details
 
-Read this file when the `end` dry run shows blocks, when you need to read the `block`/`archive`/`delete`/`unpushed` classification, when protected files or unpushed commits must be archived, when `end --execute` failed or was interrupted, when you must confirm the disk was freed, or when you look for an ended task or are asked to delete archives. The basic flow (dry-run first, what `archive` means, which actions need the user's confirmation) is in the "Closeout" section of `../SKILL.md`.
+Read this file when the `end` dry run shows blocks, when you need to read the `block`/`archive`/`delete`/`unpushed` classification, when protected files or unpushed commits must be archived, when `end --execute` failed or was interrupted, when you must confirm the disk was freed, when you look for an ended task or are asked to delete archives, or when the user asks what is left on the disk. The basic flow (dry-run first, what `archive` means, which actions need the user's confirmation) is in the "Closeout" section of `../SKILL.md`.
 
 ```bash
 betty end <task> --dry-run --json
@@ -115,6 +115,15 @@ If `end --execute` is interrupted before completing or fails with an unexpected 
 ### Locks an interruption leaves
 
 A killed `end` can leave an operation lock, a workspace lock and an unfinished operation record. Rerunning `end --execute` recovers a dead-PID `operation:<slug>` lock, and takes over a workspace lock whose owner has exited when no Hook run of the task is unfinished (a never-dispatched `prepared` run of an operation that already succeeded, failed or was abandoned does not count); a dry run only observes and recovers nothing. When the rerun still reports a lock, or `A lifecycle operation still owns this workspace.`, identify the lock as [hooks.md](hooks.md#which-lock-is-it) says and handle it there.
+
+## What is left on the disk
+
+`betty doctor --json` without a task lists it for the whole agent root, read-only. Show the user the items before you run anything that deletes.
+
+- `leftovers`: the entries of `gc --dry-run`, with `since`, the time in the name. Those with `skipReason: null` go with one `betty gc --json`. A recent one with `kind: "task"` is still being deleted in the background after an `end`: look again later instead of running `gc`. One with `kind: "pruned-archive"` is what an interrupted `archive prune` left of an archive that the user wanted deleted. For `holds-protected-files` and `task-locked`, go on as in [Staging directories an interruption leaves](#staging-directories-an-interruption-leaves).
+- `withoutManifest`: directories in `tasks/` that `ls` does not show. An empty one goes with the `rmdir` in `nextCommand`. For any other, `nextCommand` lists up to 50 of its files, and prints nothing when it has only directories, as a killed `start` usually leaves it. Tell the user what is in it; the user decides whether to move it out of `tasks/` or delete it. betty has no command for that.
+- `brokenManifests`: tasks with a manifest that cannot be used. They are no leftovers: their checkouts can hold work. `betty ls --json` has the file, the place in it and the repair in the `error` of each. With the subcode `unsupported-file-version`, upgrade the CLI and do not edit the file.
+- `notChecked` names what it does not look at: locks (`hooks locks`) and old Hook records (`hooks prune`). It gives no sizes either.
 
 ## After the commit point
 

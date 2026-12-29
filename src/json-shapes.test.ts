@@ -117,8 +117,9 @@ beforeAll(async () => {
   await show('remove-repo', 'remove-repo', 'demo', '--repo', 'api');
   await show('restore-repo --dry-run', 'restore-repo', 'demo', '--repo', 'api', '--dry-run');
   await show('restore-repo', 'restore-repo', 'demo', '--repo', 'api');
-  await show('doctor', 'doctor', 'demo');
-  await show('doctor', 'doctor', 'demo', '--repair', '--dry-run');
+  await show('doctor', 'doctor');
+  await show('doctor <task>', 'doctor', 'demo');
+  await show('doctor <task>', 'doctor', 'demo', '--repair', '--dry-run');
   await show('status', 'status', 'demo');
   await show('prompt sync', 'prompt', 'sync');
   await runCli(['prompt', 'set', '--text', 'Reply in English.'], { root });
@@ -174,7 +175,7 @@ describe('the tables', () => {
   it.each([...arrays, ...objects].filter((row) => row.schema !== '').map((row) => [row.command, row] as const))('name the fields that the schema of %s has', async (_command, row) => {
     const { required, all } = await schemaFields(row);
     // doctor-result puts its report together from a definition; what it prints is compared below.
-    if (row.command === 'doctor') return expect([...row.sometimes].sort()).toEqual([...all].sort());
+    if (row.command === 'doctor <task>') return expect([...row.sometimes].sort()).toEqual([...all].sort());
     expect([...row.always, ...row.sometimes].sort()).toEqual([...all].sort());
     // A field can be optional in a schema only for the results of earlier versions.
     expect(row.always).toEqual(expect.arrayContaining(required));
@@ -219,7 +220,7 @@ it('describes the nested shapes that a guess gets wrong', () => {
   const [none, both] = printed.get('hooks inspect')!;
   expect(none).toEqual({ configPath: null, hooks: [], configs: [] });
   expect(both.configs.map((config: any) => config.subdirectory)).toEqual([undefined, 'sub']);
-  const checks = printed.get('doctor')![0].checks;
+  const checks = printed.get('doctor <task>')![0].checks;
   for (const field of ['check', 'ok', 'state', 'category']) expect(checks.every((check: object) => field in check)).toBe(true);
 });
 

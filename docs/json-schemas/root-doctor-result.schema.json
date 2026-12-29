@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Betty root doctor result data",
+  "description": "`doctor` without a task: what is left over or damaged in the agent root. It is a list and no verdict, so no field says whether the root is well; `ok` of the envelope only says that the command ran. The result of `doctor <task>` is doctor-result.schema.json, and the two have no field in common.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["root", "leftovers", "withoutManifest", "brokenManifests", "notChecked"],
+  "properties": {
+    "root": { "type": "string", "minLength": 1, "description": "The agent root that was looked at." },
+    "leftovers": {
+      "description": "The `*.terminating-*` entries under `tasks/` and `archive/`, in the order of `gc --dry-run` and with its fields.",
+      "allOf": [{ "$ref": "#/$defs/findings" }],
+      "properties": { "items": { "items": { "oneOf": [{ "$ref": "#/$defs/taskLeftover" }, { "$ref": "#/$defs/archiveLeftover" }] } } }
+    },
+    "withoutManifest": {
+      "description": "The directories in `tasks/` without a manifest, by name. One that a running `start` or `child create` is making is not among them, and neither is a plain file or a symbolic link, which `ls` leaves out as well.",
+      "allOf": [{ "$ref": "#/$defs/findings" }],
+      "properties": { "items": { "items": { "$ref": "#/$defs/directory" } } }
+    },
+    "brokenManifests": {
+      "description": "The tasks for which `ls` gives an `error`, because their manifest cannot be read, parsed or validated.",
+      "allOf": [{ "$ref": "#/$defs/findings" }],
+      "properties": { "items": { "items": { "$ref": "#/$defs/brokenManifest" } } }
+    },
+    "notChecked": {
+      "type": "array",
+      "minItems": 1,
+      "description": "What the command does not look at, with the command that does.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["what", "nextCommand"],
+        "properties": { "what": { "type": "string", "minLength": 1 }, "nextCommand": { "$ref": "#/$defs/nextCommand" } }
+      }
+    }
+  },
+  "$defs": {
+    "findings": {
+      "type": "object",
+      "required": ["count", "items"],
+      "properties": {
+        "count": { "type": ["integer", "null"], "minimum": 0, "description": "The number of items; null when they could not be looked for, which `error` explains." },
+        "items": { "type": "array" },
+        "hint": { "type": "string", "minLength": 1, "description": "What the items are and what to do about them. Present exactly when there is one." },
+        "error": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code", "message"],
+          "properties": { "code": { "type": "string", "minLength": 1 }, "message": { "type": "string" } }
+        }
+      },
+      "propertyNames": { "enum": ["count", "items", "hint", "error"] },
+      "if": { "properties": { "count": { "const": null } } },
+      "then": { "required": ["error"], "properties": { "items": { "maxItems": 0 }, "hint": false } },
+      "else": {
+        "properties": { "error": false },
+        "if": { "properties": { "count": { "const": 0 } } },
+        "then": { "properties": { "items": { "maxItems": 0 }, "hint": false } },
+        "else": { "required": ["hint"], "properties": { "items": { "minItems": 1 } } }
+      }
+    },
+    "nextCommand": { "type": "string", "minLength": 1, "description": "A complete shell command for the next step, with its paths quoted and, for a command of this CLI, with `--root`." },
+    "since": { "type": ["string", "null"], "description": "When the directory got its name, as an ISO 8601 time, from the time in the name; null when the name has none." },
+    "taskLeftover": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "kind", "holdsProtectedFiles", "skipReason", "since", "nextCommand"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "kind": { "enum": ["task", "pruned-archive"], "description": "`task`: a task root that `end --execute` renamed; it is normally deleted in the background right after. `pruned-archive`: `archive/<task-id>.terminating-prune-*`, what an interrupted `archive prune --execute` left of an archive whose deletion had been asked for, protected content included." },
+        "holdsProtectedFiles": { "const": false },
+        "skipReason": { "const": null, "description": "`gc` always removes both kinds." },
+        "since": { "$ref": "#/$defs/since" },
+        "nextCommand": { "$ref": "#/$defs/nextCommand" }
+      }
+    },
+    "archiveLeftover": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "kind", "holdsProtectedFiles", "taskId", "taskLocked", "skipReason", "since", "nextCommand"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "kind": { "const": "archive-staging", "description": "The staging directory of an `end --execute` that has not finished." },
+        "holdsProtectedFiles": { "type": "boolean", "description": "As in `gc --dry-run`: it holds, or may hold, the only copy of files moved out of the task." },
+        "taskId": { "type": "string" },
+        "taskLocked": { "type": "boolean", "description": "As in `gc --dry-run`: the workspace lock of the task is held by a live process." },
+        "skipReason": { "enum": ["task-locked", "holds-protected-files", null], "description": "Why `gc` leaves it, or null when it removes it." },
+        "since": { "$ref": "#/$defs/since" },
+        "nextCommand": { "$ref": "#/$defs/nextCommand", "description": "The `gc` command, or, for a directory that `gc` leaves, the command to look first: at the files it holds, or at who has the lock." }
+      }
+    },
+    "directory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "empty", "modifiedAt", "entryCount", "entries", "nextCommand"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "empty": { "type": ["boolean", "null"], "description": "Null when the directory cannot be looked into, which `error` explains." },
+        "modifiedAt": { "type": ["string", "null"], "description": "The newest modification time of the directory and of what is directly in it, as an ISO 8601 time." },
+        "entryCount": { "type": ["integer", "null"], "minimum": 0, "description": "How many entries it has at its top level." },
+        "entries": { "type": "array", "maxItems": 10, "items": { "type": "string" }, "description": "The first ten of their names." },
+        "error": { "type": "string", "minLength": 1 },
+        "nextCommand": { "$ref": "#/$defs/nextCommand", "description": "`rmdir` for an empty directory. For any other a command that looks at it and never one that deletes." }
+      },
+      "if": { "properties": { "empty": { "const": null } } },
+      "then": { "required": ["error"] },
+      "else": { "properties": { "error": false } }
+    },
+    "brokenManifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "path", "error", "nextCommand"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "The directory under `tasks/`." },
+        "path": { "type": "string", "minLength": 1 },
+        "error": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code", "message"],
+          "properties": {
+            "code": { "type": "string", "minLength": 1 },
+            "subcode": { "type": "string", "minLength": 1, "description": "`details.subcode` of the error that `ls` gives, when it has one." },
+            "message": { "type": "string", "minLength": 1 }
+          }
+        },
+        "nextCommand": { "$ref": "#/$defs/nextCommand" }
+      }
+    }
+  }
+}

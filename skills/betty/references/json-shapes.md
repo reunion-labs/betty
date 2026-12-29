@@ -15,7 +15,7 @@ The npm package has a JSON Schema for each file named in the tables below, in it
 ## Where a guess goes wrong
 
 - **Arrays.** `data` of `ls`, `repo ls`, `business ls` and `cache inspect` is the array itself, without a key such as `tasks` or `repos` around it. All other commands in this file give an object.
-- **Failures.** A command that fails prints nothing on stdout; its JSON is on stderr, so `2>/dev/null` throws the reason away. `doctor` fails (exit 1) when a check does not pass: the report is then in `error.details` and not in `data`.
+- **Failures.** A command that fails prints nothing on stdout; its JSON is on stderr, so `2>/dev/null` throws the reason away. `doctor <task>` fails (exit 1) when a check does not pass: the report is then in `error.details` and not in `data`.
 - **The directory of a task** is `root` in `ls`, in `parent` and `child` of `child create` and `child return`, and in `children` of `end --dry-run`. It is `taskRoot` in `locate`, `start`, `add-repo`, `child create`, `remove-repo` and `restore-repo`. `status`, `doctor` and `end --dry-run` do not give it: use `locate`. After `end --execute` it is gone, and `archiveRoot` is what is left.
 - **`repos`** is an object with the repository names as keys in `status` and `business show`. It is an array of names in `start`, `add-repo`, `remove-repo`, `restore-repo` and the items of `business ls`, and an array of objects in `child create`, `repo pull` and the `pool` commands (the name is in `repo`) and in `ls --fields repos` (the name is in `name`).
 - **`hooks`** is an array with one entry per event in `start`, `add-repo`, `child create` and `end --execute`, and the runs are in `hooks[].runs[]`. In the dry runs of the first three it is an array of planned Hooks, without runs. In `end --dry-run` it is `{ before, after, failure }`, each an array of planned Hooks. In `status` it is `{ counts, runs, truncated, readiness }`, with `error` when the runs are not known. In `repo ls` and `repo show` it is the switch of the repository, a boolean.
@@ -52,7 +52,8 @@ With the global `--brief`, a result with a doctor report also has `brief: true`.
 | --- | --- | --- | --- |
 | `locate` | `locate-result` | `schemaVersion`, `selector`, `platform`, `agentRoot`, `tasksRoot`, `taskRoot`, `taskName`, `task` | |
 | `status` | `status-result` | `task`, `repos`, `hooks` | |
-| `doctor` | `doctor-result` | `ok`, `health`, `operational`, `summary`, `task`, `checks` | `before`, `repair`, `after` |
+| `doctor` | `root-doctor-result` | `root`, `leftovers`, `withoutManifest`, `brokenManifests`, `notChecked` | |
+| `doctor <task>` | `doctor-result` | `ok`, `health`, `operational`, `summary`, `task`, `checks` | `before`, `repair`, `after` |
 | `end --dry-run` | `end-result` | `dryRun`, `task`, `hasBlock`, `contextSize`, `requiresArchiveUntracked`, `requiresArchiveUnpushed`, `plan`, `hooks`, `hookOrder` | `children`, `unreadableManifests`, `unreadableManifestsHint`, `executeBlockers` |
 | `repo show` | `repo-show-result` | `repo`, `git_url`, `local_path`, `source_preference`, `base_ref`, `read_only`, `hooks`, `mirror`, `pool`, `mirror_path`, `pool_config` | |
 | `business show` | `business-show-result` | `business`, `repos` | |
@@ -71,7 +72,8 @@ With the global `--brief`, a result with a doctor report also has `brief: true`.
 | `gc --dry-run` | `gc-result` | `dryRun`, `sentinels` | |
 
 - `status`: each repository has `path`, `logicalPath`, `branch`, `head`, `dirty`, `origin`, `source`, `materialization`, `sourceBranch`, `checkout`, `businesses`, `runtime` and `lastFetch`. `hooks.counts` has a number for each run status that occurs, over all runs; `hooks.runs` has the newest 20.
-- `doctor`: a check has `check`, `ok`, `state` and `category`, with `repo` for a check of a repository, and `hint` or `repairAction` when there is something to do. `state` is `pass`, `drift`, `repairable` or `error`. `before`, `repair` and `after` come with `--repair`.
+- `doctor` without a task: `leftovers`, `withoutManifest` and `brokenManifests` are each `{ count, items, hint }`, without `hint` when `count` is 0. When they could not be looked for, `count` is `null` and `error` says why, so do not take a missing number for 0. Every item has `path` and `nextCommand`.
+- `doctor <task>`: a check has `check`, `ok`, `state` and `category`, with `repo` for a check of a repository, and `hint` or `repairAction` when there is something to do. `state` is `pass`, `drift`, `repairable` or `error`. `before`, `repair` and `after` come with `--repair`.
 - `end --dry-run`: every key of `plan` has `block`, `archive`, `delete`, `unpushed` and `errors`, as arrays. `contextSize` is `{ bytes, files, largest, unreadable, truncated }`. An entry of `unreadableManifests` is `{ name, code }`, with `subcode` when the error has one.
 - `hooks status`, `hooks wait` and `hooks plan` have no schema for the whole result: `hook-run` describes one run and `hook-plan` the array in `plan`.
 - `hooks inspect`: without a configuration in the root of the checkout, `configPath` is `null`, `hooks` is `[]`, and `digest` and `resources` are missing. `configs` has every configuration, the one of the root included; `subdirectory` is missing in that one.

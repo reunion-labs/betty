@@ -375,6 +375,7 @@ betty status <task> --json
 betty doctor <task> --json
 betty doctor <task> --repair --dry-run --json
 betty doctor <task> --repair --execute --json
+betty doctor --json
 ```
 
 `ls` returns an array (`data` is the array itself) with one entry per active task: `name`, `id`, `slug`, `workspaceName`, `workspaceFile`, `workspacePath`, `root`, `createdAt`, and `repoCount`, plus `parentId` for a child task. A repository-free task reports `repoCount: 0`; `status` then returns `repos: {}` and `doctor` runs only the task-structure and generated-surface checks, which must all pass.
@@ -410,6 +411,22 @@ Repair is whitelist-only. Generated `AGENTS.md`, `CLAUDE.md`, Cursor rule, and w
 Doctor appends one check per plugin (category `plugins`, check `plugin:<name>`) for every configured plugin and every bundled plugin that failed to load; a failed plugin is an `error` check. A bundled plugin that loaded adds nothing (it is part of the distribution), so a distribution whose bundled plugins all load reports no `plugins` check. A repo whose checkout type no loaded plugin provides adds one `checkout-provider` error check (category `plugins`).
 
 Result schemas: `docs/json-schemas/status-result.schema.json` and `docs/json-schemas/doctor-result.schema.json`.
+
+### Doctor without a task
+
+`betty doctor --json` lists what is left over or damaged in the agent root. It only reads and takes no lock. It is a list and no verdict: it exits 0 whatever it finds, and no field says whether the root is well (`ok` of the envelope says that the command ran). It fails only when the root itself cannot be read (`CONFIG_ERROR`), and with `VALIDATION_ERROR` when `--repair`, `--dry-run` or `--execute` is given, because it repairs nothing. It also runs when a plugin failed to load, and `--brief` does not change it.
+
+The result has `root` and three kinds of findings, each `{ count, items, hint }`. `hint` says what the items are and what to do; it is absent when there is none. A kind that cannot be looked for, for example because of permissions, has `count: null`, no items and an `error` with `code` and `message`; the others are still there.
+
+- `leftovers`: the `*.terminating-*` entries under `tasks/` and `archive/`, exactly as `gc --dry-run` lists them (see [End and reclaim](#end-and-reclaim)), each with `since`, the time in its name (`null` when the name has none). They are what is left of ended tasks and, with `kind: "pruned-archive"`, of archives that an interrupted `archive prune` was deleting. A task that has just ended is still being deleted in the background, so a recent entry with `kind: "task"` is normal.
+- `withoutManifest`: the directories in `tasks/` without `context/manifest.yaml`, which no other command sees. An interrupted `start` leaves one, and anybody can have put files there. Each has `path`, `empty`, `modifiedAt` (the newest modification time of the directory and of what is directly in it), `entryCount` and `entries`, the first ten names in it. One that cannot be looked into has `empty: null` and `error`. A directory that a running `start` or `child create` is making is left out: those hold the operation lock of the slug until the manifest is there. A plain file or a symbolic link in `tasks/` is left out as well, as in `ls`: it is no task, and no command puts one there.
+- `brokenManifests`: the tasks for which `ls` gives an `error`, with `name`, `path` and the `code`, `subcode` and `message` of the error.
+
+Each item has `nextCommand`, a complete shell command with its paths quoted and, for a command of betty, with `--root`, so that it can be copied anywhere. The command deletes only what is certain to be no work: `gc` for a leftover that it removes, and `rmdir` for an empty directory, which fails when something is in it by then. Otherwise it looks. For a leftover that `gc` leaves, it lists the files that the directory holds (`holds-protected-files`) or shows who holds the lock (`task-locked`). For a directory that is not empty it lists up to 50 of the files in it, and nothing when it has only directories; whether to move it out of `tasks/` or delete it is for you to say. For a broken manifest it is `doctor <task>`.
+
+Sizes, locks and Hook records are not looked at. `notChecked` has the commands for the last two, `hooks locks` and `hooks prune` (a preview).
+
+Result schema: `docs/json-schemas/root-doctor-result.schema.json`.
 
 ## Locate an active task
 
@@ -787,7 +804,7 @@ A slug that several ended tasks had is a `CONFIG_ERROR` with the subcode `task-a
 - An archive that holds something is only deleted with `--delete-protected`: bundles in `unpushed/`, `protected-untracked/`, `task-files/`, or restore points in `context/restore-points/`. Empty directories do not count; what cannot be looked into does. The preview has them in `protected`, each with `kind`, `path`, `files` (`null` when they cannot all be counted) and, for bundles and restore points, `items`, and `requires` lists the option that `--execute` needs.
 - No option deletes: a symbolic link, or anything else that is not a directory in `archive/` itself (`archive/` may be a link to another disk); a directory without a manifest, whose manifest cannot be read, or has another id; an archive while a task with its id is in `tasks/`, which an interrupted `end` leaves; an archive while a running process holds the operation lock or the workspace lock of the task, or is the `end` that has just ended it and still writes its log; an archive while Hook runs of the task have not finished.
 - Everything is checked before anything is deleted. One problem fails the whole command, `--execute` and the preview alike, and `details.problems` lists all of them, each with `reason`, `message` and `input` or `id`. The reasons are `not-found`, `slug`, `inside-path`, `path-elsewhere`, `not-in-archive`, `no-manifest`, `manifest-unreadable`, `id-mismatch`, `task-active`, `lock-held`, `hook-running` and `requires-delete-protected`, which a preview does not have. When only the last four occur, the error is `BLOCKING_STATE`, otherwise `VALIDATION_ERROR`. `subcode` and `retryable` are in a problem that has them. `details` has those of the first problem when all share the subcode, or when all are retryable, so that running the command again later may succeed.
-- Then each archive is checked again under the operation lock and the workspace lock of its task, renamed to `archive/<id>.terminating-prune-*`, and deleted after the locks are released. Links in it are deleted and not followed. No command lists it from the rename on; what a killed deletion leaves is removed by `gc`.
+- Then each archive is checked again under the operation lock and the workspace lock of its task, renamed to `archive/<id>.terminating-prune-*`, and deleted after the locks are released. Links in it are deleted and not followed. No command lists it as an archive from the rename on; what a killed deletion leaves is shown by `doctor` without a task and `gc --dry-run`, and removed by `gc`.
 - When one cannot be deleted, the others still are, and the command then fails with the code of the first failure. `details` has the whole result and `failed`, each with `id`, `archiveRoot`, `error` and `leftover`: the renamed directory when the deletion had begun, or `null` when the archive is as it was. An archive that is gone in the end counts as removed, also when another process, such as a `gc`, removed the last of it.
 
 The result has `dryRun`, `archives` (the fields of an `archive ls` item, `size`, `protected` in detail and `requires`) and, with `--execute`, `removed`, the ids. The lines of the archives stay in `archive/index.jsonl`, and the records of their Hook runs in `hook-runs/`, which `hooks prune` looks after.

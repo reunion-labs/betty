@@ -14,6 +14,7 @@ This version changes the generated text of a task. `doctor` reports `AGENTS.md` 
 - `archive show <task>` finds an ended task by id, slug, directory name or former path, and says what it ended with. For an old link to a file in the task, it gives the place where the file is now.
 - `archive prune <task>...` deletes archives. It previews until `--execute` is added, takes no slug and has no option for all of them, and refuses to delete what may be the only copy of work without `--delete-protected`.
 - Each new line of `archive/index.jsonl` has `taskRoot`, the path that the task had, so an old path finds the archive after the root was moved.
+- `doctor` without a task lists what is left over or damaged in the agent root: `*.terminating-*` leftovers, directories in `tasks/` without a manifest, which no command showed before, and tasks whose manifest cannot be used. It only reads, exits 0 whatever it finds, and gives the command for the next step with each entry.
 
 ### Changed
 
