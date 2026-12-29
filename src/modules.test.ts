@@ -215,7 +215,8 @@ describe('filesystem, path, and shell utilities', () => {
     }) as never);
     try {
       await expect(removeTree(tree)).rejects.toBe(refused);
-      expect(await fs.readdir(root)).toEqual(['tree']);
+      // Not with fs.readdir: that would use up the mock, and `a` would be gone before the next removal looks at it.
+      expect((await readdir(tree)).sort()).toEqual(['a', 'b']);
       await removeTree(tree);
       expect(await fs.readdir(root)).toEqual([]);
     } finally {
