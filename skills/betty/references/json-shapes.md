@@ -62,6 +62,8 @@ With the global `--brief`, a result with a doctor report also has `brief: true`.
 | `hooks plan` | none | `dryRun`, `event`, `plan` | |
 | `hooks inspect` | `hook-inspect` | `configPath`, `hooks`, `configs` | `digest`, `resources` |
 | `hooks locks` | `hook-locks-result` | `locks` | |
+| `archive ls` | `archive-list-result` | `total`, `archives`, `ignored` | `truncated` |
+| `archive show` | `archive-show-result` | `id`, `slug`, `workspaceName`, `createdAt`, `endedAt`, `archiveRoot`, `taskRoot`, `taskName`, `protected`, `parentId`, `repos`, `paths`, `bundles`, `size`, `file` | `error` |
 | `config show` | `config-result` | `configPath`, `config` | `warning` |
 | `prompt show` | `prompt-result` | `configPath`, `configured`, `prompt` | |
 | `plugins list` | `plugins-list-result` | `apiVersion`, `core`, `distribution`, `plugins` | |
@@ -73,6 +75,7 @@ With the global `--brief`, a result with a doctor report also has `brief: true`.
 - `end --dry-run`: every key of `plan` has `block`, `archive`, `delete`, `unpushed` and `errors`, as arrays. `contextSize` is `{ bytes, files, largest, unreadable, truncated }`. An entry of `unreadableManifests` is `{ name, code }`, with `subcode` when the error has one.
 - `hooks status`, `hooks wait` and `hooks plan` have no schema for the whole result: `hook-run` describes one run and `hook-plan` the array in `plan`.
 - `hooks inspect`: without a configuration in the root of the checkout, `configPath` is `null`, `hooks` is `[]`, and `digest` and `resources` are missing. `configs` has every configuration, the one of the root included; `subdirectory` is missing in that one.
+- `archive ls`: an item of `archives` has the first eight fields of `archive show`, `repos` as an array of names and `protected` as an array of kinds, with `size` when sizes were asked for and `error` when the manifest cannot be read. In `archive show`, `repos` is an array of objects; it is `null` in both when the repositories are not known.
 - `update status` is a flat object with `update-result` as its schema. It has `activeVersion`, `executionRoot`, `state` and `locked` only when `supported` is `true`.
 
 ### Commands that change something
@@ -100,6 +103,7 @@ With the global `--brief`, a result with a doctor report also has `brief: true`.
 | `pool set` | `pool-set-result` | `repo`, `configPath`, `pool`, `fillDispatched` | |
 | `pool fill` | `pool-fill-result` | `repos` | |
 | `pool prune` | `pool-prune-result` | `dryRun`, `all`, `repos`, `totals` | |
+| `archive prune` | `archive-prune-result` | `dryRun`, `archives` | `removed` |
 | `cache gc` | `cache-gc-result` | `destructivePrune`, `dryRun`, `mirrors`, `maintenance`, `message`, `hint` | |
 | `hooks prune` | `hooks-prune-result` | `dryRun`, `olderThanDays`, `cutoff`, `pruned`, `skipped`, `totals` | |
 | `gc` | `gc-result` | `reaped`, `skipped` | `hint` |
@@ -107,6 +111,7 @@ With the global `--brief`, a result with a doctor report also has `brief: true`.
 - `start` and the other lifecycle commands: an entry of `hooks` has `event` and `runs`, or `event` and `error` when the Hooks of the event could not be planned or started. A run has `id`, `hookId`, `repo`, `status`, `mode`, `error`, `exitCode`, `stdoutPath`, `stderrPath` and `retryOf`.
 - `child create`: an entry of `repos` has `repo`, `path`, `parentBranch`, `baseSha` and `taskBranch`.
 - `prompt sync`: `ok` is `true` although tasks failed, so read `failed` (`name`, `taskRoot` and `error`, as in a failure envelope). `changed` has `name`, `id`, `taskRoot`, `change`, `previousChars`, `chars` and `agentsDrifted` of each task; `unchanged` has directory names only. `notice` is there when `changed` is not empty.
+- `archive prune`: an item of `archives` is one of `archive ls` with `size`, `requires` and `protected` as an array of `{ kind, path, files, items }`. `removed` is there with `--execute`. When something is refused or fails, read `error.details.problems`, or `removed` and `failed`.
 - `end --execute`: `archiveIndex`, `endRecord` and `logDir` are paths, or `null` when that file could not be written; the task has ended all the same. `reclaim` and `worktreePrune` are missing when the cleanup failed: `maintenanceError` then says why.
 
 The results of `open` are in [open-terminal.md](open-terminal.md), [open-workspace.md](open-workspace.md) and [remote-open.md](remote-open.md).

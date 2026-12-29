@@ -13,6 +13,10 @@ import { rootPaths } from './paths.js';
 // disk is decoupled from that rename.
 export const TERMINATING_INFIX = '.terminating-';
 
+// `archive prune --execute` renames an archive to `<task-id>.terminating-prune-*` before it deletes it. The rest of the
+// name tells what an interrupted one leaves from the staging directory of an `end`.
+export const PRUNED_ARCHIVE_INFIX = `${TERMINATING_INFIX}prune-`;
+
 export type ReclaimMode = 'background' | 'sync';
 
 export function isTerminatingName(name: string): boolean {
@@ -42,18 +46,19 @@ export function spawnBackgroundReclaim(target: string): number | null {
 }
 
 // The sentinels under tasks/ and archive/, in the order gc removes them: a task root
-// renamed at the commit point of `end --execute`, and the archive staging directory
-// `<task-id>.terminating-*` that a run left before it could rename it into place.
-async function terminatingEntries(root: string): Promise<Array<{ target: string; entry: string; kind: 'task' | 'archive-staging' }>> {
+// renamed at the commit point of `end --execute`, the archive staging directory
+// `<task-id>.terminating-*` that a run left before it could rename it into place, and
+// what an `archive prune --execute` left of an archive that it was deleting.
+async function terminatingEntries(root: string): Promise<Array<{ target: string; entry: string; kind: TerminatingSentinel['kind'] }>> {
   const { tasks, archive } = rootPaths(root);
-  const found: Array<{ target: string; entry: string; kind: 'task' | 'archive-staging' }> = [];
+  const found: Array<{ target: string; entry: string; kind: TerminatingSentinel['kind'] }> = [];
   for (const [dir, kind] of [[tasks, 'task'], [archive, 'archive-staging']] as const) {
     if (!(await exists(dir))) {
       continue;
     }
     for (const entry of await fs.readdir(dir)) {
       if (isTerminatingName(entry)) {
-        found.push({ target: path.join(dir, entry), entry, kind });
+        found.push({ target: path.join(dir, entry), entry, kind: kind === 'archive-staging' && entry.includes(PRUNED_ARCHIVE_INFIX) ? 'pruned-archive' : kind });
       }
     }
   }
@@ -91,8 +96,11 @@ export interface GcOptions {
 
 export interface TerminatingSentinel {
   path: string;
-  kind: 'task' | 'archive-staging';
-  /** Always false for a task root: teardown moved its protected files into the archive before renaming it. */
+  kind: 'task' | 'archive-staging' | 'pruned-archive';
+  /**
+   * Always false for a task root: teardown moved its protected files into the archive before renaming it. Always false
+   * for a pruned archive as well: it was only renamed once the deletion of everything in it had been asked for.
+   */
   holdsProtectedFiles: boolean;
   /** Archive staging only: the id of the task whose `end --execute` staged it. */
   taskId?: string;
@@ -125,7 +133,7 @@ async function classifyTerminating(root: string, options: GcOptions): Promise<Te
   const locked = new Set((await listHookLocks(root)).filter((owner) => owner.runId === null && processAlive(owner.pid)).map((owner) => owner.taskId));
   const sentinels: TerminatingSentinel[] = [];
   for (const { target, entry, kind } of entries) {
-    if (kind === 'task') {
+    if (kind !== 'archive-staging') {
       sentinels.push({ path: target, kind, holdsProtectedFiles: false, skipReason: null });
       continue;
     }

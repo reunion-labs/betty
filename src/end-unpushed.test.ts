@@ -361,6 +361,7 @@ describe('end --execute with unpushed commits', () => {
       workspaceName: null,
       createdAt: archivedManifest.task.created_at,
       archiveRoot,
+      taskRoot: fixture.taskRoot,
       repos: ['repo-a']
     });
     expect(new Date(entry.endedAt as string).toISOString()).toBe(entry.endedAt);

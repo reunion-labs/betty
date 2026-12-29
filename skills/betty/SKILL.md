@@ -16,8 +16,8 @@ This file is everything to read before the first command: the principles, the JS
 - Prefer JSON: `betty --json <command>`, or `--json` at the end of the command.
 - Use the absolute paths and branch names that results, `AGENTS.md` and the manifest give you; never build them from a task name or a registered repository name.
 - Do not hand-edit an active task's manifest in place of a lifecycle command, and do not rely on a workspace command-forwarding layer, aliases or source paths.
-- Preview before changing state: pass `--dry-run` to `start`, `add-repo`, `remove-repo`, `restore-repo`, `child create`, `open` and `gc`; `end`, `prompt sync`, `pool prune`, `hooks prune` and `cache gc` only preview until you add `--execute`.
-- Ask the user before `remove-repo --force`, `end --archive-untracked`, `end --archive-unpushed`, `gc`, `cache gc --execute`, `pool set`, `pool prune`, a foreground `pool fill`, `prompt sync --execute`, or a change to the root configuration (backend, `checkout-workers`).
+- Preview before changing state: pass `--dry-run` to `start`, `add-repo`, `remove-repo`, `restore-repo`, `child create`, `open` and `gc`; `end`, `prompt sync`, `archive prune`, `pool prune`, `hooks prune` and `cache gc` only preview until you add `--execute`.
+- Ask the user before `remove-repo --force`, `end --archive-untracked`, `end --archive-unpushed`, `archive prune --execute` (and once more, on its own, before `--delete-protected`), `gc`, `cache gc --execute`, `pool set`, `pool prune`, a foreground `pool fill`, `prompt sync --execute`, or a change to the root configuration (backend, `checkout-workers`).
 
 If the CLI is not installed:
 
@@ -55,7 +55,7 @@ When you only need the verdict of a doctor report, add the global `--brief` (`be
 | `details.subcode` | What to do |
 | --- | --- |
 | `task-not-found` | No active or ended task has this name; look it up with `ls --match <text>` |
-| `task-archived` | The task has ended. Read its files in `details.archived[].archiveRoot` (newest first); do not recreate it only to read them |
+| `task-archived` | The task has ended. Read its files in `details.archived[].archiveRoot` (newest first), or run `archive show` as the hint says; do not recreate it only to read them |
 | `task-ambiguous` | Pass one of the directory names in `details.matches` |
 | `lock-held` | `retryable: true`: wait and rerun the same command instead of unlocking; the holder ends, or the rerun recovers its lock. If the lock is still refused after a long wait, check whether the PID in `details.owner` still belongs to a betty process; if it does not, follow [hooks.md](references/hooks.md#a-pid-that-no-longer-belongs-to-betty). `false`: a rerun cannot get the lock; do what the hint says first ([hooks.md](references/hooks.md#which-lock-is-it)) |
 | `hook-running` | `retryable: true`: wait for the runs (`hooks wait --task <task>`), then rerun. `false`: at least one run has to be inspected and resolved first ([hooks.md](references/hooks.md)) |
@@ -82,6 +82,8 @@ Narrow the list instead of reading all of it when there are many tasks. The opti
 Each `ls` item contains `name`, `id`, `slug`, `workspaceName`, `workspaceFile`, `workspacePath`, `root`, `createdAt`, `repoCount`, and child tasks additionally carry `parentId`. A task whose manifest cannot be read is listed as `{ name, root, error }` instead (`error.code` `CONFIG_ERROR`, `error.details.filePath` the file to fix), and `ls` still succeeds, so check every item for `error` rather than relying on the exit code; `--fields` never shortens such an item. A zero-repo task has `repoCount` 0, its `status` returns `repos: {}`, and `doctor` runs only the task structure and entry-file checks. `locate` resolves one active task to its canonical paths, read-only.
 
 The `<task>` argument of a command can be the task directory name, the absolute task root, or the manifest's `slug` or `id`; exact matches win, a substring of the directory name is tried last, and more than one match is a `CONFIG_ERROR`. `locate` and `ls --parent` accept only an exact directory name, `id` or `slug`, and no path.
+
+For a task that has ended, or an old link into `tasks/` that no longer opens, use `betty archive show <id, slug, old directory name or old path> --json`: `archiveRoot` is where the task is now, and `file.archivedPath` where the file of the link is. `betty archive ls --match <text> --json` searches the ended tasks ([closeout.md](references/closeout.md#ended-tasks)).
 
 After entering the task root, read in order `AGENTS.md`, `context/current-task.md`, `context/manifest.yaml`. When the user asks to open the workspace (Codex, Cursor, Claude or a terminal), first read the opening reference that the table at the end names and decide local versus remote by its rules; do not try a GUI launch command directly.
 
@@ -204,7 +206,7 @@ After `end --execute` was interrupted or failed, rerun `end <task> --dry-run --j
 | Configuring or debugging lifecycle Hooks, the `hooks` commands, a failed Hook run or a retry, exit code 6 and `--hook-executor caller`; a command that reports a held lock (operation, workspace or mirror lock) or an interrupted operation | [references/hooks.md](references/hooks.md); the full contract is [references/lifecycle-hooks.md](references/lifecycle-hooks.md) |
 | Judging whether the Hooks of a repository may run: who can change them, which environment and files they reach, how to look at them first and turn them off | [references/hook-security.md](references/hook-security.md) |
 | Writing a dependency install, event recording, session recycle or Agent prompt Hook for a repository: ready-to-adapt examples and common pitfalls | [references/hook-examples/README.md](references/hook-examples/README.md) |
-| Closeout classification and block details, `neverCreated`, `__task-files__`, archives and bundles, recovery after a failed or interrupted `end`, `--reclaim-sync` | [references/closeout.md](references/closeout.md) |
+| Finding an ended task or a file of it, deleting archives, closeout classification and block details, `neverCreated`, `__task-files__`, archives and bundles, recovery after a failed or interrupted `end`, `--reclaim-sync` | [references/closeout.md](references/closeout.md) |
 | Installing, refreshing or troubleshooting the CLI and the Skill, the `update` commands, confirming the actual version, rolling back to an older version | [references/installation-and-updates.md](references/installation-and-updates.md) |
 | Multi-repo development: the task root cannot discover repository Skills and repository `AGENTS.md`, so start one tmux-hosted native session per repository | [references/repo-session-examples/README.md](references/repo-session-examples/README.md) |
 | Parsing `--json` output with `jq` or a script: array or object, field names, where the schemas are, ready filters | [references/json-shapes.md](references/json-shapes.md) |

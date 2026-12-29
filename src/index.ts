@@ -7,6 +7,7 @@ import { unsupportedNodeError } from './node-version.js';
 import { cliName, getDistribution } from './distribution.js';
 import { firstPluginFailure, getPluginRegistry, loadPluginRegistry, setPluginRegistry } from './plugins.js';
 import { registerAcceptance } from './cli/commands/acceptance.js';
+import { registerArchive } from './cli/commands/archive.js';
 import { registerCacheAndPool } from './cli/commands/cache.js';
 import { registerChild } from './cli/commands/child.js';
 import { registerDeps } from './cli/commands/deps.js';
@@ -61,6 +62,7 @@ export function createProgram(runtimeInput: CliRuntime = {}): Command {
   registerChild(program, runtime);
   registerNavigate(program, runtime);
   registerTeardown(program, runtime);
+  registerArchive(program, runtime);
   registerCacheAndPool(program, runtime);
   registerDeps(program, runtime);
   registerHooks(program, runtime);

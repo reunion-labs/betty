@@ -15,6 +15,11 @@
       "minLength": 1,
       "description": "Absolute path of <root>/archive/<id>, the same value as archiveRoot in the end result."
     },
+    "taskRoot": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Absolute path that the task directory had until the task ended. Lines of versions up to 0.3.0 do not have it."
+    },
     "repos": {
       "type": "array",
       "description": "Manifest repo names of the ended task.",

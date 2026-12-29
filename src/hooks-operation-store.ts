@@ -38,6 +38,11 @@ export async function readHookOperation(root: string, id: string): Promise<HookO
   if (operation.status === 'running' && !processAlive(operation.pid)) return { ...operation, status: 'unknown' };
   return operation;
 }
+/** The latest lifecycle operation of a task with this slug, ended or not. Null when its record is gone or cannot be read. */
+export async function latestHookOperation(root: string, slug: string): Promise<HookOperation | null> {
+  const active = await readJson<{ id: string } | null>(activePath(root, slug), null).catch(() => null);
+  return active && readHookOperation(root, active.id).catch(() => null);
+}
 export async function publishHookOperation(root: string, operation: HookOperation): Promise<void> {
   await saveHookOperation(root, operation);
   await writeJson(activePath(root, operation.manifest.task.slug), { id: operation.id });

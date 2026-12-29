@@ -1,6 +1,6 @@
 # Closeout details
 
-Read this file when the `end` dry run shows blocks, when you need to read the `block`/`archive`/`delete`/`unpushed` classification, when protected files or unpushed commits must be archived, when `end --execute` failed or was interrupted, or when you must confirm the disk was freed. The basic flow (dry-run first, what `archive` means, which actions need the user's confirmation) is in the "Closeout" section of `../SKILL.md`.
+Read this file when the `end` dry run shows blocks, when you need to read the `block`/`archive`/`delete`/`unpushed` classification, when protected files or unpushed commits must be archived, when `end --execute` failed or was interrupted, when you must confirm the disk was freed, or when you look for an ended task or are asked to delete archives. The basic flow (dry-run first, what `archive` means, which actions need the user's confirmation) is in the "Closeout" section of `../SKILL.md`.
 
 ```bash
 betty end <task> --dry-run --json
@@ -120,8 +120,26 @@ A killed `end` can leave an operation lock, a workspace lock and an unfinished o
 
 Renaming the task root to `*.terminating-*` is the commit point of closeout. After that the task is logically gone:
 
-- A line is appended to `archive/index.jsonl` (id, slug, workspace name, creation and end times, archive directory, repos); read it first when looking for an archive by slug or name. A command that is given the id, slug, directory name or former path of an ended task also names the archive, in `error.details.archived` (`details.subcode` `task-archived`). The result's `archiveIndex` is the path of that file, and it is `null` when the append failed, which does not affect the end.
+- A line is appended to `archive/index.jsonl` (id, slug, workspace name, creation and end times, archive directory, former task directory, repos). To find an ended task, use `archive show` or `archive ls` instead of reading this file ([Ended tasks](#ended-tasks)). A command that is given the id, slug, directory name or former path of an ended task also names the archive, in `error.details.archived` (`details.subcode` `task-archived`). The result's `archiveIndex` is the path of that file, and it is `null` when the append failed, which does not affect the end.
 - `archive/<task-id>/end-record.json` is written (the result's `endRecord`, `null` when that failed, which does not affect the end either). To say later what a task ended with, read it instead of the manifest: `ended_at` and for each repo `task_branch`, `branch`, `head`, `base_ref_resolved_sha` and `has_unpushed_commits` (as of the last fetch before the end; `null` for a source-backed repo). The result's `logDir` is the directory of the record of the run itself.
 - The worktree metadata and the task branch are cleaned from the mirror (a lock on a checkout of the task, such as one a killed `git worktree add` left, is removed first). `worktreePrune[].taskBranches[].result` says what became of each task branch: `deleted`, `absent`, or `failed` with Git's `stderr` (the branch stays; the end still succeeds). `worktreePrune[].quarantineBranches` lists the `quarantine/<slug>/<repo>/...` branches of quarantined checkouts, which are never deleted automatically; delete one with `git --git-dir <mirror> branch -D <branch>` once nothing on it is needed. The recursive disk deletion runs by default in the background, read-only directories included; when something still cannot be deleted, a `*.terminating-*` marker is left and `gc` cleans it later.
 - When you need the disk to be freed by the time the command returns, use `--reclaim-sync` and judge the disk freed by the returned `reclaim.reclaimed === true`.
 - When the later Hook lock release fails, the result may also carry `maintenanceError`; keep the real reclaim result and check that lock-maintenance warning separately.
+
+## Ended tasks
+
+```bash
+betty archive show <id, slug, old directory name or old path> --json
+betty archive ls --match <text> --limit 10 --json
+betty archive prune <id>... --json                                  # preview, changes nothing
+betty archive prune <id>... --execute --json                        # only after the user has seen the preview
+betty archive prune <id>... --execute --delete-protected --json     # only after asking the user a second time
+```
+
+- To open an old link such as `.../tasks/task-fix-login-a1b2c3d4/context/notes/plan.md`, pass it to `archive show` as it is: `file.archivedPath` is where the file is now, `null` when it was not archived (a file that Git tracked is in the repository). This also works when the agent root was moved since.
+- `archive show` gives what the task ended with: `repos` with branch, `head` and `hasUnpushedCommits`, `paths` to the usual files, and `bundles`. How to get commits back from a bundle is in [Unpushed commits](#unpushed-commits).
+- When a slug is `task-ambiguous`, show the user `details.archived` (newest first) and pass the id.
+- `archive ls` has `protected` for each archive, the kinds of content that may be the only copy of work. Sizes are only measured with `--size` or `--sort size`, which can take a minute; `truncated: true` means that the numbers are lower bounds.
+- `archive prune` deletes for good. Run it only when the user names the tasks to delete; never pick archives by age or size on your own. Pass ids: a slug is refused, and so is a path or a name that leads to something else (`path-elsewhere`), such as a path in another agent root that this one was copied from. Show the user the preview first: `size` and, above all, `protected`. When `requires` has `--delete-protected`, say what would be lost (`kind`, `files`, `items`) and ask again for that alone.
+- One problem fails the whole command and nothing is deleted: `details.problems` lists the reasons. For `lock-held` or `hook-running` with `retryable: true`, run it again later. For `task-active`, an `end` was interrupted: finish that first (see [What happens when execution fails](#what-happens-when-execution-fails)). Do not delete a directory by hand to get around a refusal without asking the user.
+- When the command fails halfway, `details.removed` has what is gone and `details.failed` the rest; a `leftover` is removed by `betty gc --json`.

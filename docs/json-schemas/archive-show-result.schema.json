@@ -1,0 +1,366 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BettyArchiveShowCommandResult",
+  "description": "`archive show`: one ended task, and where a file of it is now.",
+  "type": "object",
+  "required": [
+    "ok",
+    "command",
+    "data"
+  ],
+  "properties": {
+    "ok": {
+      "const": true
+    },
+    "command": {
+      "const": "archive show"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "id",
+        "slug",
+        "workspaceName",
+        "createdAt",
+        "endedAt",
+        "archiveRoot",
+        "taskRoot",
+        "taskName",
+        "protected",
+        "parentId",
+        "repos",
+        "paths",
+        "bundles",
+        "size",
+        "file"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The name of the directory in archive/, which is the task id."
+        },
+        "slug": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "workspaceName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "createdAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "endedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "From archive/index.jsonl or end-record.json; null for a task that an early version ended."
+        },
+        "archiveRoot": {
+          "type": "string",
+          "minLength": 1
+        },
+        "taskRoot": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where the task was until it ended; null for a task that version 0.3.0 or an earlier one ended."
+        },
+        "taskName": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "task-<slug>-<id>, the name of the task directory; null when the slug is not known."
+        },
+        "protected": {
+          "type": "array",
+          "description": "The kinds of content that may be the only copy of work: bundles of unpushed commits, protected untracked files of repos, files of the task root, restore points of removed repos. Empty directories do not count; what cannot be read does.",
+          "items": {
+            "enum": [
+              "unpushed",
+              "protected-untracked",
+              "task-files",
+              "restore-points"
+            ]
+          }
+        },
+        "parentId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The id of the parent task, for a child task."
+        },
+        "repos": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "Null when they are not known.",
+          "items": {
+            "$ref": "#/$defs/repo"
+          }
+        },
+        "paths": {
+          "type": "object",
+          "description": "Absolute paths; null for what is not there.",
+          "required": [
+            "context",
+            "currentTask",
+            "manifest",
+            "agents",
+            "endRecord"
+          ],
+          "properties": {
+            "context": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "currentTask": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "manifest": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "agents": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "endRecord": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "bundles": {
+          "type": "array",
+          "description": "Absolute paths of what is in unpushed/. The bundles are not verified.",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "size": {
+          "$ref": "#/$defs/size"
+        },
+        "file": {
+          "description": "Null unless the input was a path inside of the former task or of the archive.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "path",
+                "archivedPath"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Relative to the former task root, or to the archive for a path in it."
+                },
+                "archivedPath": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Where it is now; null when the archive does not have it, as for a file that Git tracked."
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "error": {
+          "$ref": "#/$defs/error"
+        }
+      },
+      "additionalProperties": false
+    },
+    "loggedAt": {
+      "type": "string"
+    },
+    "logDir": {
+      "type": "string"
+    },
+    "startedAt": {
+      "type": "string"
+    },
+    "durationMs": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "version": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "repo": {
+      "type": "object",
+      "description": "From end-record.json, else from the manifest; null for what neither says.",
+      "required": [
+        "name",
+        "path",
+        "taskBranch",
+        "branch",
+        "head",
+        "baseSha",
+        "hasUnpushedCommits"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Relative to the task root."
+        },
+        "taskBranch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "branch": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The branch that was checked out at the end; null for a detached HEAD as well."
+        },
+        "head": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The commit that was checked out at the end."
+        },
+        "baseSha": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The commit that the task branch started from."
+        },
+        "hasUnpushedCommits": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "As of the last fetch before the end."
+        }
+      },
+      "additionalProperties": false
+    },
+    "size": {
+      "type": "object",
+      "description": "The apparent sizes of the files together. Symbolic links are not followed.",
+      "required": [
+        "bytes",
+        "files",
+        "largest",
+        "unreadable",
+        "truncated"
+      ],
+      "properties": {
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "files": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "largest": {
+          "type": "array",
+          "description": "The five largest direct children, the largest first.",
+          "items": {
+            "type": "object",
+            "required": [
+              "path",
+              "bytes"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "unreadable": {
+          "type": "array",
+          "description": "Directories in the archive that could not be read.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "A limit stopped the count, so the numbers are lower bounds."
+        }
+      },
+      "additionalProperties": false
+    },
+    "error": {
+      "type": "object",
+      "description": "The members of error in a failure envelope: why the manifest cannot be read. What it would say is then taken from the index or end-record.json, or null.",
+      "required": [
+        "code",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "message": {
+          "type": "string"
+        },
+        "hint": {
+          "type": "string"
+        },
+        "details": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

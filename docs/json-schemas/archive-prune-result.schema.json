@@ -1,0 +1,251 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BettyArchivePruneCommandResult",
+  "description": "`archive prune`: what the named archives are and hold, and with --execute which of them were deleted.",
+  "type": "object",
+  "required": [
+    "ok",
+    "command",
+    "data"
+  ],
+  "properties": {
+    "ok": {
+      "const": true
+    },
+    "command": {
+      "const": "archive prune"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "dryRun",
+        "archives"
+      ],
+      "properties": {
+        "dryRun": {
+          "type": "boolean",
+          "description": "true without --execute: nothing was deleted."
+        },
+        "archives": {
+          "type": "array",
+          "description": "The named archives as they were before the deletion, each once.",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/archive"
+          }
+        },
+        "removed": {
+          "type": "array",
+          "description": "Only with --execute: the ids of the archives that were deleted. When one could not be deleted, the command fails and error.details has this result with failed.",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "dryRun": {
+            "const": false
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "removed"
+        ]
+      },
+      "else": {
+        "properties": {
+          "removed": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "loggedAt": {
+      "type": "string"
+    },
+    "logDir": {
+      "type": "string"
+    },
+    "startedAt": {
+      "type": "string"
+    },
+    "durationMs": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "version": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "archive": {
+      "type": "object",
+      "required": [
+        "id",
+        "slug",
+        "workspaceName",
+        "createdAt",
+        "endedAt",
+        "archiveRoot",
+        "taskRoot",
+        "taskName",
+        "repos",
+        "protected",
+        "size",
+        "requires"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The name of the directory in archive/, which is the task id."
+        },
+        "slug": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "workspaceName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "createdAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "endedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "From archive/index.jsonl or end-record.json; null for a task that an early version ended."
+        },
+        "archiveRoot": {
+          "type": "string",
+          "minLength": 1
+        },
+        "taskRoot": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where the task was until it ended; null for a task that version 0.3.0 or an earlier one ended."
+        },
+        "taskName": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "task-<slug>-<id>, the name of the task directory; null when the slug is not known."
+        },
+        "repos": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "protected": {
+          "type": "array",
+          "description": "What may be the only copy of work.",
+          "items": {
+            "$ref": "#/$defs/content"
+          }
+        },
+        "size": {
+          "$ref": "#/$defs/size"
+        },
+        "requires": {
+          "type": "array",
+          "description": "The options that --execute needs to delete this archive.",
+          "items": {
+            "const": "--delete-protected"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "content": {
+      "type": "object",
+      "required": [
+        "kind",
+        "path",
+        "files"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "unpushed",
+            "protected-untracked",
+            "task-files",
+            "restore-points"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "files": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Null when they cannot all be counted."
+        },
+        "items": {
+          "type": "array",
+          "description": "Only for unpushed, the bundles, and for restore-points, the directory of each restore point.",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "size": {
+      "type": "object",
+      "description": "The apparent sizes of the files together. Symbolic links are not followed.",
+      "required": [
+        "bytes",
+        "files",
+        "unreadable",
+        "truncated"
+      ],
+      "properties": {
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "files": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unreadable": {
+          "type": "array",
+          "description": "Directories in the archive that could not be read.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "A limit stopped the count, so the numbers are lower bounds."
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

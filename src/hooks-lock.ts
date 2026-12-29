@@ -14,8 +14,8 @@ function lockPath(root: string, taskId: string, runId: string | null): string {
   return path.join(hookStore(root), 'workspace-locks', `${crypto.createHash('sha256').update(JSON.stringify([taskId, runId])).digest('hex')}.json`);
 }
 
-// The task's Hook runs that are not finished, in any cwd.
-async function unfinishedRuns(root: string, taskId: string): Promise<HookRun[]> {
+/** The task's Hook runs that are not finished, in any cwd. */
+export async function unfinishedRuns(root: string, taskId: string): Promise<HookRun[]> {
   const unfinished: HookRun[] = [];
   for (const run of await listHookRuns(root, taskId)) {
     if (['succeeded', 'failed', 'timed-out', 'disabled', 'abandoned', 'handed-off'].includes(run.status)) continue;

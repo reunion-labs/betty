@@ -298,7 +298,7 @@ async function executePreparedEnd(root: string, operation: HookOperation): Promi
   }
   committed = true;
   const endedAt = new Date().toISOString();
-  archiveIndex = await appendArchiveIndex(root, manifest, archiveFinal, endedAt);
+  archiveIndex = await appendArchiveIndex(root, manifest, archiveFinal, taskRoot, endedAt);
   endRecord = await writeEndRecord(archiveFinal, manifest, endedAt, repoRecords);
   const worktreePrune = pruneWorktreeMirrors(manifest, taskRoot);
   const reclaimMode: ReclaimMode = options.reclaim ?? 'background';

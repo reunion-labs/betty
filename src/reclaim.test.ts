@@ -324,6 +324,23 @@ describe('gc --dry-run', () => {
     expect(await previewTerminating(root)).toEqual({ dryRun: true, sentinels: [] });
   });
 
+  it('removes what an interrupted archive prune left, protected content and all, and keeps the staging of an end next to it', async () => {
+    const { root } = await initRoot(await makeTempDir('betty-reclaim-pruned-'));
+    const { archive } = rootPaths(root as string);
+    const [pruned, staged] = [path.join(archive, 'a1.terminating-prune-1-2'), path.join(archive, 'b2.terminating-1-2')];
+    for (const directory of [pruned, staged]) await tree(directory, { 'protected-untracked/web/.env.local': 'A=1\n', 'task-files/draft.md': 'x\n' });
+    const preview = await previewTerminating(root as string);
+    expectGcSchemaValid(preview);
+    expect(preview.sentinels).toEqual([
+      { path: pruned, kind: 'pruned-archive', holdsProtectedFiles: false, skipReason: null },
+      { path: staged, kind: 'archive-staging', holdsProtectedFiles: true, taskId: 'b2', taskLocked: false, skipReason: 'holds-protected-files' }
+    ]);
+    const result = await reapTerminating(root as string);
+    expectGcSchemaValid(result);
+    expect(result).toMatchObject({ reaped: [pruned], skipped: [{ path: staged, reason: 'holds-protected-files' }] });
+    expect(await fs.readdir(archive)).toEqual([path.basename(staged)]);
+  });
+
   it('holdsProtectedFiles counts either directory, also when it is empty', async () => {
     const dir = await makeTempDir('betty-gc-holds-');
     expect(await holdsProtectedFiles(dir)).toBe(false);

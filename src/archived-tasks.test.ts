@@ -71,7 +71,7 @@ describe.each(resolvers)('$name', ({ find, given, hint }) => {
     const error = await failure(find(selector()));
     expect(error).toMatchObject({
       code: 'CONFIG_ERROR', exitCode: 3, message: `Task not found: ${selector()}`,
-      hint: `This task has ended and is no longer active; its files are in ${archiveOf('deadbeef')}.`
+      hint: `This task has ended and is no longer active; its files are in ${archiveOf('deadbeef')}. \`betty archive show deadbeef --json\` says what it ended with and finds a file by its former path.`
     });
     expect(error.details).toEqual({
       ...given(selector()), subcode: 'task-archived', retryable: false,
@@ -114,7 +114,7 @@ describe('findArchivedTasks', () => {
       ['a6', 'a5', 'a4', 'a3', 'a2'].map((id) => [id, day(ids.indexOf(id))])
     );
     const error = await failure(resolveTask(root, 'demo'));
-    expect(error.hint).toBe(`The tasks with this slug have ended and are no longer active; the files of the most recent one are in ${archiveOf('a6')}, and details.archived lists the tasks, newest first.`);
+    expect(error.hint).toBe(`The tasks with this slug have ended and are no longer active; the files of the most recent one are in ${archiveOf('a6')}, and details.archived lists the tasks, newest first. \`betty archive show a6 --json\` says what that one ended with and finds a file by its former path.`);
   });
 
   it('lists a task with several lines once, with the latest end time', async () => {
@@ -122,6 +122,15 @@ describe('findArchivedTasks', () => {
     const [first, second, third] = [1, 2, 3].map((day) => `2026-10-0${day}T00:00:00.000Z`);
     await fs.writeFile(indexFile(), [indexLine('a1', 'demo', second), indexLine('a1', 'demo', third), indexLine('a2', 'demo', first)].join('\n'));
     expect((await findArchivedTasks(root, 'demo')).map(({ id, endedAt }) => [id, endedAt])).toEqual([['a1', third], ['a2', first]]);
+  });
+
+  it('finds a slug in the manifests of the archives that have no line, after those that have one', async () => {
+    for (const id of ['b1', 'b2', 'b3']) await writeTask(archiveOf(id), id, id === 'b2' ? 'other' : 'demo');
+    await fs.mkdir(archiveOf('empty'));
+    await fs.writeFile(indexFile(), `${indexLine('b3', 'demo')}\n`);
+    expect(await findArchivedTasks(root, 'demo')).toMatchObject([{ id: 'b3', endedAt: '2026-10-01T00:00:00.000Z' }, { id: 'b1', slug: 'demo' }]);
+    await fs.rm(indexFile());
+    expect((await findArchivedTasks(root, 'other')).map(({ id }) => id)).toEqual(['b2']);
   });
 
   it('puts a task whose line has no usable end time last, without the field', async () => {

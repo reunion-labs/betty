@@ -215,7 +215,8 @@ export function pruneWorktreeMirrors(manifest: Manifest, taskRoot: string): Arra
 // Archive directories are named by task id only; the index lets people and agents
 // find an ended task by slug or display name. It is best-effort: teardown has
 // already committed when it runs, so a failed append is reported as null.
-export async function appendArchiveIndex(root: string, manifest: Manifest, archiveRoot: string, endedAt: string): Promise<string | null> {
+// `taskRoot`, where the task was, finds it by an old path after the root has moved.
+export async function appendArchiveIndex(root: string, manifest: Manifest, archiveRoot: string, taskRoot: string, endedAt: string): Promise<string | null> {
   const indexPath = path.join(rootPaths(root).archive, 'index.jsonl');
   const entry = {
     endedAt,
@@ -224,6 +225,7 @@ export async function appendArchiveIndex(root: string, manifest: Manifest, archi
     workspaceName: manifest.task.workspace_name,
     createdAt: manifest.task.created_at,
     archiveRoot,
+    taskRoot: path.resolve(taskRoot),
     repos: Object.keys(manifest.repos)
   };
   try {

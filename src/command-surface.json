@@ -52,6 +52,8 @@
       "                                 --execute removes the task",
       "  gc [options]                   Reclaim leftover *.terminating-* task and",
       "                                 archive sentinels",
+      "  archive                        Find, inspect and delete the archives of ended",
+      "                                 tasks",
       "  cache                          Manage mirror cache",
       "  pool                           Manage the pre-warmed worktree pool of large",
       "                                 repos",
@@ -1432,6 +1434,130 @@
       {
         "flags": "--delete-protected",
         "description": "also remove the staging directories that hold protected files, which gc skips by default (never one whose task is locked by a live process)",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "archive",
+    "help": [
+      "Usage: betty archive [options] [command]",
+      "",
+      "Find, inspect and delete the archives of ended tasks",
+      "",
+      "Options:",
+      "  -h, --help                  display help for command",
+      "",
+      "Commands:",
+      "  ls [options]                List the archives of ended tasks, the most",
+      "                              recently ended first, read-only",
+      "  show <task>                 Show what an ended task left and where a file of",
+      "                              it is now, read-only",
+      "  prune [options] [tasks...]  Delete the named archives for good; without",
+      "                              --execute it only previews",
+      "  help [command]              display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "archive ls",
+    "help": [
+      "Usage: betty archive ls [options]",
+      "",
+      "List the archives of ended tasks, the most recently ended first, read-only",
+      "",
+      "Options:",
+      "  --match <text>  only those with this text in the id, slug, task directory",
+      "                  name or workspace name, in any case",
+      "  --repo <name>   only those of tasks that had this repo",
+      "  --sort <order>  ended (newest first, the default) or size (largest first,",
+      "                  includes --size)",
+      "  --size          measure each listed archive, which can take a while",
+      "  --limit <n>     only the first n",
+      "  -h, --help      display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--match <text>",
+        "description": "only those with this text in the id, slug, task directory name or workspace name, in any case",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--repo <name>",
+        "description": "only those of tasks that had this repo",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--sort <order>",
+        "description": "ended (newest first, the default) or size (largest first, includes --size)",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--size",
+        "description": "measure each listed archive, which can take a while",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--limit <n>",
+        "description": "only the first n",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "archive show",
+    "help": [
+      "Usage: betty archive show [options] <task>",
+      "",
+      "Show what an ended task left and where a file of it is now, read-only",
+      "",
+      "Arguments:",
+      "  task        id, slug, directory name task-<slug>-<id>, former path of the",
+      "              task or of a file in it, or path in archive/",
+      "",
+      "Options:",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": []
+  },
+  {
+    "command": "archive prune",
+    "help": [
+      "Usage: betty archive prune [options] [tasks...]",
+      "",
+      "Delete the named archives for good; without --execute it only previews",
+      "",
+      "Arguments:",
+      "  tasks               id, directory name task-<slug>-<id>, former task path or",
+      "                      archive path of each; no slug",
+      "",
+      "Options:",
+      "  --execute           delete them, after all of them have been checked",
+      "  --delete-protected  also delete archives that hold what may be the only copy",
+      "                      of work: unpushed commits, protected untracked files,",
+      "                      files of the task root, restore points",
+      "  -h, --help          display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--execute",
+        "description": "delete them, after all of them have been checked",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--delete-protected",
+        "description": "also delete archives that hold what may be the only copy of work: unpushed commits, protected untracked files, files of the task root, restore points",
         "defaultValue": null,
         "mandatory": false
       }

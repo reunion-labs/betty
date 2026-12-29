@@ -134,7 +134,12 @@ beforeAll(async () => {
   await show('ls', 'ls');
   await show('end --dry-run', 'end', 'demo');
   const last = (await show('start', 'start', 'last')).taskRoot;
-  await show('end --execute', 'end', 'last', '--execute', '--reclaim-sync');
+  const { archiveRoot } = await show('end --execute', 'end', 'last', '--execute', '--reclaim-sync');
+  await show('archive ls', 'archive', 'ls');
+  await show('archive ls', 'archive', 'ls', '--size');
+  await show('archive show', 'archive', 'show', 'last');
+  await show('archive prune', 'archive', 'prune', archiveRoot);
+  await show('archive prune', 'archive', 'prune', archiveRoot, '--execute');
   await show('hooks status --task-id', 'hooks', 'status', '--task-id', path.basename(last).slice('task-last-'.length));
   await show('hooks status --task-id', 'hooks', 'status', '--task-id', 'last');
 

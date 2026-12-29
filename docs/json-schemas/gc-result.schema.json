@@ -87,15 +87,18 @@
                     "type": "string"
                   },
                   "kind": {
-                    "const": "task",
-                    "description": "A task root that `end --execute` renamed at its commit point; its protected files were archived before the rename."
+                    "enum": [
+                      "task",
+                      "pruned-archive"
+                    ],
+                    "description": "`task`: a task root that `end --execute` renamed at its commit point; its protected files were archived before the rename. `pruned-archive`: `archive/<task-id>.terminating-prune-*`, what an interrupted `archive prune --execute` left of an archive whose deletion had been asked for, protected content included."
                   },
                   "holdsProtectedFiles": {
                     "const": false
                   },
                   "skipReason": {
                     "const": null,
-                    "description": "A task root is always removed."
+                    "description": "Both kinds are always removed."
                   }
                 }
               },
