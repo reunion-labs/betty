@@ -4,6 +4,8 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## Unreleased
 
+## 0.4.0 — Instructions for one task, searchable archives and safer teardown
+
 This version changes the generated text of a task. `doctor` reports `AGENTS.md` of every existing task as `repairable`, and a plain `doctor` exits with `VALIDATION_ERROR`, until `betty doctor <task> --repair --execute`, `add-repo` or a resumed `start` regenerates it. `context/current-task.md` stays as it is.
 
 ### Added
@@ -28,11 +30,12 @@ This version changes the generated text of a task. `doctor` reports `AGENTS.md` 
 - `gc` removes what an interrupted `archive prune` leaves; `gc --dry-run` lists it with the new kind `pruned-archive`.
 - `end` refuses a task when the manifest of a child cannot be read but still names the task as its parent. Before, the child was only named in `unreadableManifests`, and the parent could end without it. `children` has such a child as `{ name, root, error }`, and `childrenHint`, or the hint of the refusal, says how to repair it, or how to save its commits and move it away.
 - `delivery` is now a reserved `runtimeKey`: a plugin whose checkout provider uses it does not load.
+- A plugin whose `coreRange` ends before 0.4, such as `^0.3.0`, does not load with this version (`incompatible-core`), and most commands refuse to run until it does or is disabled. An automatic update does not check this first. Widen the range, for example to `>=0.2.0 <1`; until then, [go back to 0.3.0](docs/auto-update.md#go-back-to-an-earlier-version). The plugin API stays the same.
 
 ### Deprecated
 
-- `open`, in a terminal, in the connected IDE and on a remote host. It keeps working, gets no new features and may be removed in a future major release. Every result has the notice in `data.warning`. Instead, run `betty locate <task> --json` and open the directory in `taskRoot`, or the `.code-workspace` file in it, with your own terminal or editor.
-- `terminalLaunchers` of a plugin, which only `open` uses. Existing plugins keep loading and working.
+- `open`, in a terminal, in the connected IDE and on a remote host. It keeps working, gets no new features and may be removed in a future major release. Every result has the notice in `data.warning`. Instead, run `betty locate <task> --json` and open the directory in `taskRoot`, or the `.code-workspace` file in it, with your own terminal or editor. The bundled Skill uses it only when the user asks for it.
+- `terminalLaunchers` of a plugin, which only `open` uses. Existing plugins keep loading and working. Only what a launcher gives under the `resultKey` `warning` is no longer in the result, because the notice is there.
 
 ### Fixed
 
