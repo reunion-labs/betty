@@ -198,14 +198,21 @@ export async function removeTree(target: string): Promise<void> {
   }
 }
 
+// When fs.rm fails, the removals it has started still go on, so an entry can be gone by the time it is looked at here.
 async function makeDirectoriesWritable(target: string): Promise<void> {
-  const stat = await fs.lstat(target);
-  if (!stat.isDirectory()) {
-    return;
-  }
-  await fs.chmod(target, (stat.mode & 0o7777) | 0o700);
-  for (const entry of await fs.readdir(target)) {
-    await makeDirectoriesWritable(path.join(target, entry));
+  try {
+    const stat = await fs.lstat(target);
+    if (!stat.isDirectory()) {
+      return;
+    }
+    await fs.chmod(target, (stat.mode & 0o7777) | 0o700);
+    for (const entry of await fs.readdir(target)) {
+      await makeDirectoriesWritable(path.join(target, entry));
+    }
+  } catch (error) {
+    if (!isErrno(error, 'ENOENT')) {
+      throw error;
+    }
   }
 }
 

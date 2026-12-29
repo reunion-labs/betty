@@ -198,6 +198,33 @@ describe('filesystem, path, and shell utilities', () => {
     }
   });
 
+  it('removeTree goes on when the failed removal takes more entries away in the meantime, and stops at any other failure', async () => {
+    const root = await makeTempDir('betty-remove-tree-');
+    const tree = path.join(root, 'tree');
+    await fs.mkdir(path.join(tree, 'a'), { recursive: true });
+    await fs.mkdir(path.join(tree, 'b'));
+    const denied = Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+    const rm = vi.spyOn(fs, 'rm').mockRejectedValueOnce(denied).mockRejectedValueOnce(denied);
+    const refused = Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+    const chmod = vi.spyOn(fs, 'chmod').mockRejectedValueOnce(refused);
+    const readdir = fs.readdir.bind(fs) as (target: string) => Promise<string[]>;
+    const list = vi.spyOn(fs, 'readdir').mockImplementationOnce((async (target: string) => {
+      const entries = await readdir(target);
+      await fs.rmdir(path.join(tree, 'a'));
+      return entries;
+    }) as never);
+    try {
+      await expect(removeTree(tree)).rejects.toBe(refused);
+      expect(await fs.readdir(root)).toEqual(['tree']);
+      await removeTree(tree);
+      expect(await fs.readdir(root)).toEqual([]);
+    } finally {
+      rm.mockRestore();
+      chmod.mockRestore();
+      list.mockRestore();
+    }
+  });
+
   it.skipIf(runningAsRoot)('removeTree rethrows EACCES for a file in a read-only directory and leaves that directory unchanged', async () => {
     const root = await makeTempDir('betty-remove-tree-');
     const parent = path.join(root, 'locked');
