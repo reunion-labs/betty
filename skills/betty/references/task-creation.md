@@ -1,6 +1,6 @@
 # Task creation details
 
-Read this file when choosing a slug that is not plain ASCII, creating a zero-repo task, dealing with the task directory a failed `start` left behind, using a commit as the baseline, borrowing a local clone with `--seed-path`, turning off the local refresh, understanding repository paths and the manifest, handling an origin mismatch report, or resuming a task or rerunning `add-repo`. The basic use of `start` and `add-repo`, the task branch and the resume compatibility rule are in the "Creating or resuming a task" and "Adding repositories to an existing task" sections of `../SKILL.md`.
+Read this file when choosing a slug that is not plain ASCII, creating a zero-repo task, dealing with the task directory a failed `start` left behind, using a commit as the baseline, borrowing a local clone with `--seed-path`, turning off the local refresh, understanding repository paths and the manifest, handling an origin mismatch report, giving a task instructions of its own, or resuming a task or rerunning `add-repo`. The basic use of `start` and `add-repo`, the task branch and the resume compatibility rule are in the "Creating or resuming a task" and "Adding repositories to an existing task" sections of `../SKILL.md`.
 
 ## Repository selection
 
@@ -13,6 +13,15 @@ Read this file when choosing a slug that is not plain ASCII, creating a zero-rep
 `start` first looks for an active task whose slug is the given name exactly (case-sensitive) and resumes it; only when there is none does it derive the slug, which is what a new task gets. So the `slug` from `betty ls --json` always resumes its own task, also one that ends in `-` (the 80-character cut can leave one) or a zero-repo slug an earlier version kept with a leading `.` or `-` or a trailing `.` or `.lock` (write `--` before a slug that starts with `-`, with every option before it: `betty start --json -- -x`).
 
 Different names can share a slug (`feat (α)` and `feat (β)` are both `feat`), and then the second `start` resumes the first task. When a resume happens through a name that, trimmed and lower-cased, is not the task's slug, the result carries `resumedHint`: it names the task that was resumed (directory, `created_at`, workspace name) and prints `betty start <new-name> <selection> --json` with that task's repository selection for a new task. Read it after every `start` that reports `resumed: true`; if that is not the task you meant, run that command with a name whose slug differs in place of `<new-name>` (an ASCII slug, plus `--workspace-name` for a readable name). The CLI does not keep the name a task was created with, so the hint also appears when the same name is spelled differently. A name with a character outside ASCII and no ASCII letter, digit, `.`, `_` or `-` (a Chinese name) gets none: its slug is a hash of the whole name, which no other name has. A name of ASCII punctuation alone (`!!!`) still gets it: every such name has the slug `task`.
+
+## Instructions for one task
+
+`start --instructions <text>`, or `--instructions-file <path>` for a UTF-8 Markdown file, is for rules that the user gives for this task only ("change only the API", "do not push"). They become `## Task Instructions` in `AGENTS.md`, which every session reads and which overrides the personal prompt. Goals, facts and constraints that change as the work goes on belong in `context/current-task.md` (`--goal`, `--constraint`, `--context-file`).
+
+- A resumed task keeps its instructions. The same text is accepted, so a failed `start` can be run again unchanged; another text, or a text for a task that has none, is a `VALIDATION_ERROR` and changes nothing. If the slug belongs to another task, use a new one.
+- To change them later, edit `task.instructions` in `context/manifest.yaml` (the one edit of the manifest that is meant to be made by hand) and run `betty doctor <task> --repair --execute --json`.
+- `child create` has no such option, and a child task does not get the instructions of its parent: put what the child has to follow into its `--constraint` or `--goal`.
+- A CLI up to 0.3.0 refuses the manifest of a task with instructions (`unknown-key`).
 
 ## After a failed start
 

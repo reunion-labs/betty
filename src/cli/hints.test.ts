@@ -60,7 +60,6 @@ const OPTION_INTERPOLATIONS: Record<string, string> = { finish: '--repo value', 
 
 // Names of a command in prose, whose sentence gives the arguments; they are not commands to copy.
 const PROSE_MENTIONS = [
-  { file: 'templates.ts', command: 'prompt' },
   { file: 'templates.ts', command: 'start' },
   { file: 'templates.ts', command: 'end' },
   { file: 'child.ts', command: 'child create' }

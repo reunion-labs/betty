@@ -21,7 +21,7 @@
       "  init [options]                 Initialize the agent workspace root",
       "  config                         Manage betty root config",
       "  prompt                         Manage the workspace personal prompt added to",
-      "                                 new task AGENTS.md files",
+      "                                 task AGENTS.md files",
       "  repo                           Manage repo registry",
       "  business                       Manage business registry",
       "  start [options] <slug>         Create the task workspace for a slug, or",
@@ -205,16 +205,19 @@
     "help": [
       "Usage: betty prompt [options] [command]",
       "",
-      "Manage the workspace personal prompt added to new task AGENTS.md files",
+      "Manage the workspace personal prompt added to task AGENTS.md files",
       "",
       "Options:",
-      "  -h, --help      display help for command",
+      "  -h, --help                 display help for command",
       "",
       "Commands:",
-      "  show            Show the stored personal prompt",
-      "  set [options]   Set the personal prompt from --text, --file, or --stdin",
-      "  clear           Remove the workspace personal prompt file",
-      "  help [command]  display help for command",
+      "  show                       Show the stored personal prompt",
+      "  set [options]              Set the personal prompt from --text, --file, or",
+      "                             --stdin",
+      "  sync [options] [tasks...]  Give existing tasks the current personal prompt;",
+      "                             without --execute it only previews",
+      "  clear                      Remove the workspace personal prompt file",
+      "  help [command]             display help for command",
       ""
     ],
     "options": []
@@ -262,6 +265,39 @@
       {
         "flags": "--stdin",
         "description": "read the prompt from stdin",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "prompt sync",
+    "help": [
+      "Usage: betty prompt sync [options] [tasks...]",
+      "",
+      "Give existing tasks the current personal prompt; without --execute it only",
+      "previews",
+      "",
+      "Arguments:",
+      "  tasks       tasks to update (default: a preview of every active task)",
+      "",
+      "Options:",
+      "  --all       every active task of the agent root, child tasks included",
+      "  --execute   update the snapshot in the manifest and AGENTS.md of the named",
+      "              tasks, or of every task with --all",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--all",
+        "description": "every active task of the agent root, child tasks included",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--execute",
+        "description": "update the snapshot in the manifest and AGENTS.md of the named tasks, or of every task with --all",
         "defaultValue": null,
         "mandatory": false
       }
@@ -558,6 +594,13 @@
       "                                   Context",
       "  --task-type <type>               free-form task type shown in",
       "                                   context/current-task.md (default: custom)",
+      "  --instructions <text>            rules for this one task, as Markdown: every",
+      "                                   session reads them in AGENTS.md. In",
+      "                                   contrast, --constraint and --context-file go",
+      "                                   into context/current-task.md, which users",
+      "                                   and agents edit as the work goes on",
+      "  --instructions-file <path>       read the --instructions text from a UTF-8",
+      "                                   Markdown file",
       "  --workspace-name <name>          display name of the workspace, kept in the",
       "                                   manifest; without it the slug is shown",
       "  --base-ref <repo=ref>            override the base ref for one repo in this",
@@ -664,6 +707,18 @@
       {
         "flags": "--task-type <type>",
         "description": "free-form task type shown in context/current-task.md (default: custom)",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--instructions <text>",
+        "description": "rules for this one task, as Markdown: every session reads them in AGENTS.md. In contrast, --constraint and --context-file go into context/current-task.md, which users and agents edit as the work goes on",
+        "defaultValue": null,
+        "mandatory": false
+      },
+      {
+        "flags": "--instructions-file <path>",
+        "description": "read the --instructions text from a UTF-8 Markdown file",
         "defaultValue": null,
         "mandatory": false
       },

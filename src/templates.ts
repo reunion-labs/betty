@@ -216,7 +216,7 @@ function buildTaskFileContents(taskRoot: string, manifest: Manifest, seed: Conte
 
   const personalPrompt = normalizePersonalPrompt(manifest.task.personal_prompt ?? '');
   const personalPromptSection = personalPrompt
-    ? `\n## User Instructions\n\nFollow these standing instructions from the workspace user in everything you do here. They override your default assumptions and habits; only defer to an explicit requirement in the task sections above or in a repository's own instructions.\n\n${personalPrompt}\n\n_Snapshot of the workspace personal prompt captured from \`${cliName()} prompt\` when this workspace was created; it is never refreshed for this task._\n`
+    ? `\n## User Instructions\n\nFollow these standing instructions from the workspace user in everything you do here. They override your default assumptions and habits; only defer to an explicit requirement in the task sections above or in a repository's own instructions.\n\n${personalPrompt}\n\n_Snapshot of the workspace personal prompt, taken when this task was created or by the last \`${cliName()} prompt sync\`. A later change of the prompt does not update it by itself._\n`
     : '';
 
   const taskDirName = path.basename(taskRoot);

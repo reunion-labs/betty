@@ -5,7 +5,7 @@ import YAML from 'yaml';
 import { z } from 'zod';
 import { checkoutProviders } from './checkout-providers.js';
 import { configError } from './errors.js';
-import { exists, parseSchema, readYaml, writeYaml, type YamlFile } from './fsutil.js';
+import { atomicWrite, exists, parseSchema, readYaml, writeYaml, type YamlFile } from './fsutil.js';
 import { materializationType, sourceMaterializationPath } from './materialization.js';
 import type { CheckoutProvider } from './plugin-api.js';
 import { isSafeRepoPathSegment } from './repo-layout.js';
@@ -131,7 +131,7 @@ const manifestTaskSchema = z
     created_at: z.string().min(1),
     // Absent on pre-feature manifests; treated as "no snapshot" by readers.
     personal_prompt: z.string().nullable().optional(),
-    // Absent on almost every task: see the type.
+    // Absent on a task without any: see the type.
     instructions: z.string().nullable().optional(),
     parent_id: z.string().min(1).optional()
   })
@@ -280,6 +280,20 @@ export async function readManifestIf(taskRoot: string, accept: (task: Manifest['
 export async function writeManifest(taskRoot: string, manifest: Manifest): Promise<void> {
   const filePath = path.join(taskRoot, manifestRelativePath);
   await writeYaml(filePath, validateManifest(manifest, filePath));
+}
+
+/**
+ * Replaces the snapshot of the personal prompt, `''` with `null`, and nothing else. `prompt sync` does this to many tasks
+ * in one go, so a manifest that somebody edited by hand, as `task.instructions` asks for, keeps its comments, quoting and
+ * order of keys, which writeManifest would drop.
+ */
+export async function writePersonalPromptSnapshot(taskRoot: string, prompt: string): Promise<void> {
+  const filePath = path.join(taskRoot, manifestRelativePath);
+  const document = YAML.parseDocument(await fs.readFile(filePath, 'utf8'));
+  document.setIn(['task', 'personal_prompt'], document.createNode(prompt || null));
+  const text = document.toString({ lineWidth: 0 });
+  validateManifest(YAML.parse(text), filePath);
+  await atomicWrite(filePath, text);
 }
 
 function assertValidRefComponent(value: string, label: string): void {

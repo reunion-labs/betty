@@ -23,7 +23,7 @@ import { taskId, doctorAllowsLifecycle, prepareRepoPathParents, preflightCheckou
 import { hasSourceBackend, sourceBackendWarning, sourceBranchStatuses, precheckSourceRepos } from './source-backend.js';
 import { findTaskRootsBySlug } from './task-query.js';
 import { provisionRepos, quarantinedResult, seedProvision, seedResult, type QuarantinedCheckout } from './task-provision.js';
-import { assertCheckoutProviders, assertResumeMaterializationCompatible, assertResumeCompatible, assertResumeCheckoutCompatible, assertResumeSourceCompatible, assertNoReposExclusivity, assertBaseRefOverrides, assertSeedPathRepos, assertResumeBaseRefsCompatible } from './task-validation.js';
+import { assertCheckoutProviders, assertResumeMaterializationCompatible, assertResumeCompatible, assertResumeCheckoutCompatible, assertResumeSourceCompatible, assertNoReposExclusivity, assertBaseRefOverrides, assertSeedPathRepos, assertResumeBaseRefsCompatible, assertResumeInstructionsCompatible } from './task-validation.js';
 import { buildManifest } from './task-manifest-build.js';
 
 interface StartContinuationInput extends Record<string, unknown> {
@@ -80,13 +80,13 @@ export async function startTask(
   }
   const taskRoot = existingTaskRoots[0] || path.join(rootPaths(root).tasks, `task-${slug}-${id}`);
   const resumed = Boolean(existingTaskRoots[0]);
-  // The personal prompt is snapshotted once at creation. Resumed tasks keep
-  // their existing snapshot, so workspace-level prompt edits never rewrite
-  // old workspaces and rendering stays deterministic for repair/add-repo.
+  // The personal prompt is snapshotted at creation. A resumed task keeps its
+  // snapshot, which only `prompt sync` replaces, so rendering stays deterministic
+  // for repair and add-repo.
   const personalPrompt = resumed ? '' : (await readPersonalPrompt(root)).prompt;
   const manifest = resumed
     ? await readManifest(taskRoot)
-    : await buildManifest(root, slug, id, expanded.selections, registry, seed, repoBackend, personalPrompt);
+    : await buildManifest(root, slug, id, expanded.selections, registry, seed, repoBackend, personalPrompt, options.instructions);
   if (resumed) {
     if (manifest.task.parent_id) {
       throw validationError(
@@ -101,6 +101,7 @@ export async function startTask(
     assertResumeMaterializationCompatible(manifest, options.repoBackend);
     await assertResumeSourceCompatible(root, manifest, registry);
     assertResumeBaseRefsCompatible(manifest, seed.baseRefs);
+    assertResumeInstructionsCompatible(taskRoot, manifest, options.instructions);
   }
   assertRepoPathsUsable(taskRoot, Object.values(manifest.repos).map((repo) => repo.path));
   const taskRepoPaths = Object.values(manifest.repos).map((repo) => repo.path);

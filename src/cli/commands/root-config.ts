@@ -1,16 +1,16 @@
-import fs from 'node:fs/promises';
 import type { Command } from 'commander';
-import { configError, validationError } from '../../errors.js';
+import { validationError } from '../../errors.js';
 import { initRoot } from '../../init.js';
 import { parseCheckoutWorkers, parseRepoBackend, setCheckoutWorkers, setRepoBackend, showConfig } from '../../config.js';
 import { clearPersonalPrompt, readPersonalPrompt, writePersonalPrompt } from '../../personal-prompt.js';
+import { syncPersonalPrompt } from '../../prompt-sync.js';
 import { cliName } from '../../distribution.js';
 import { action } from '../action.js';
-import { collect } from '../options.js';
+import { collect, readMarkdownFile } from '../options.js';
 import { rootFrom } from '../root.js';
 import type { CliRuntime } from '../runtime.js';
 
-// `init`, `config` and `prompt`: the agent root, its config and the personal prompt of new tasks.
+// `init`, `config` and `prompt`: the agent root, its config and the personal prompt of its tasks.
 export function registerRootConfig(program: Command, runtime: Required<CliRuntime>): void {
   program
     .command('init')
@@ -51,7 +51,7 @@ export function registerRootConfig(program: Command, runtime: Required<CliRuntim
       });
     });
 
-  const prompt = program.command('prompt').description('Manage the workspace personal prompt added to new task AGENTS.md files');
+  const prompt = program.command('prompt').description('Manage the workspace personal prompt added to task AGENTS.md files');
   prompt.command('show').description('Show the stored personal prompt').action(() => {
     return action(program, runtime, 'prompt show', () => readPersonalPrompt(rootFrom(program)));
   });
@@ -71,29 +71,7 @@ export function registerRootConfig(program: Command, runtime: Required<CliRuntim
         }
         let content: string;
         if (opts.file !== undefined) {
-          if (!opts.file.trim()) {
-            throw validationError('Personal prompt source file path is empty.', 'Pass a readable UTF-8 Markdown file path to --file, or use --text/--stdin.', {
-              filePath: opts.file
-            });
-          }
-          try {
-            content = await fs.readFile(opts.file, 'utf8');
-          } catch (error) {
-            const code =
-              error instanceof Error && typeof (error as NodeJS.ErrnoException).code === 'string' ? (error as NodeJS.ErrnoException).code : null;
-            const reason = error instanceof Error ? error.message : String(error);
-            if (code === 'ENOENT') {
-              throw validationError('Personal prompt source file does not exist.', 'Pass a readable UTF-8 Markdown file to --file, or use --text/--stdin.', {
-                filePath: opts.file,
-                code
-              });
-            }
-            throw configError('Personal prompt source file could not be read.', 'Fix the file permissions or pass a readable --file path.', {
-              filePath: opts.file,
-              reason,
-              code
-            });
-          }
+          content = await readMarkdownFile(opts.file, { label: 'Personal prompt', flag: '--file', instead: '--text/--stdin' });
         } else if (opts.stdin) {
           content = await new Promise<string>((resolve, reject) => {
             let data = '';
@@ -112,6 +90,16 @@ export function registerRootConfig(program: Command, runtime: Required<CliRuntim
         }
         return writePersonalPrompt(rootFrom(program), content);
       });
+    });
+  prompt
+    .command('sync')
+    .description('Give existing tasks the current personal prompt; without --execute it only previews')
+    .argument('[tasks...]', 'tasks to update (default: a preview of every active task)')
+    .option('--all', 'every active task of the agent root, child tasks included')
+    .option('--execute', 'update the snapshot in the manifest and AGENTS.md of the named tasks, or of every task with --all')
+    .action((tasks: string[], opts: { all?: boolean; execute?: boolean }) => {
+      // implicitTaskLog: false: the result is about many tasks, and none of them gets a log in its context/runs.
+      return action(program, runtime, 'prompt sync', () => syncPersonalPrompt(rootFrom(program), tasks, opts), { implicitTaskLog: false });
     });
   prompt.command('clear').description('Remove the workspace personal prompt file').action(() => {
     return action(program, runtime, 'prompt clear', () => clearPersonalPrompt(rootFrom(program)));

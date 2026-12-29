@@ -93,12 +93,13 @@ export interface Manifest {
     slug: string;
     workspace_name: string | null;
     created_at: string;
-    // Snapshot of the workspace personal prompt captured when the task was
-    // created. Null/undefined means no prompt was configured; later edits to
-    // the root's .betty/personal-prompt.md never mutate existing tasks.
+    // Snapshot of the workspace personal prompt, taken when the task was created
+    // or by the last `prompt sync`. Null/undefined means no prompt was configured;
+    // an edit of the root's .betty/personal-prompt.md alone changes no task.
     personal_prompt?: string | null;
-    // What the user asks for in this one task. Null/undefined means nothing. An earlier CLI does not know the key and
-    // refuses the whole manifest, so nothing writes it, not even as null, unless there is a text.
+    // What the user asks for in this one task (`start --instructions`). Null/undefined means nothing. An earlier CLI
+    // does not know the key and refuses the whole manifest, so nothing writes it, not even as null, unless there is a
+    // text.
     instructions?: string | null;
     // Set only on child tasks created by `child create`: the parent task's id.
     // Children are found by scanning for it; the parent records no child list.

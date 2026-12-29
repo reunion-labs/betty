@@ -30,7 +30,7 @@ Also:
 - **The whole environment** of the `betty` process, without a filter. In the session of a coding Agent, that can include API keys, tokens and proxy settings.
 - **Everything the user can read and write**: SSH keys, credentials of Git and npm, other tasks.
 - **The network**, as the user has it. Nothing keeps a Hook from sending what it can read to another machine.
-- **The context** of the event: `BETTY_HOOK_CONTEXT` names a JSON file with the task, its repositories and the personal prompt of the task.
+- **The context** of the event: `BETTY_HOOK_CONTEXT` names a JSON file with the task, its repositories, the personal prompt and the instructions of the task.
 - **The same for what it starts.** The install scripts of third-party packages that a package manager runs in an install Hook have the environment and the rights of the Hook.
 
 What a Hook prints is kept in `<agent-root>/hook-runs`, also after the task has ended. The directory is created so that only the user can open it, but a secret that a script prints stays in the log until the records are pruned. `betty hooks prune` only previews. With `--execute` it removes the records of tasks that have ended and whose newest record is older than 30 days (`--older-than`), so one run does not prove that a secret is gone.

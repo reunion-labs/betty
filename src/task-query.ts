@@ -40,13 +40,19 @@ export async function findTaskRootsBySlug(root: string, slug: string): Promise<s
   return roots;
 }
 
+/** A directory in tasks/ that holds a task, by its name there. */
+export interface TaskDirectory {
+  name: string;
+  taskRoot: string;
+}
+
 // The task directories `ls` looks at: sentinels (`isTransientTaskDir`) and directories without a manifest file are skipped.
-async function taskDirectories(root: string): Promise<Array<{ name: string; taskRoot: string }>> {
+export async function taskDirectories(root: string): Promise<TaskDirectory[]> {
   const tasksDir = rootPaths(root).tasks;
   if (!(await exists(tasksDir))) {
     return [];
   }
-  const found: Array<{ name: string; taskRoot: string }> = [];
+  const found: TaskDirectory[] = [];
   for (const entry of await fs.readdir(tasksDir, { withFileTypes: true })) {
     if (!entry.isDirectory() || isTransientTaskDir(entry.name)) {
       continue;

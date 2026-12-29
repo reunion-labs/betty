@@ -21,7 +21,7 @@
             "created_at": { "type": "string", "minLength": 1 },
             "personal_prompt": {
               "type": ["string", "null"],
-              "description": "Workspace personal prompt snapshotted at task creation (may be absent for older tasks)."
+              "description": "Workspace personal prompt snapshotted at task creation or by the last prompt sync (may be absent for older tasks)."
             },
             "instructions": {
               "type": ["string", "null"],

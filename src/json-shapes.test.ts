@@ -120,6 +120,9 @@ beforeAll(async () => {
   await show('doctor', 'doctor', 'demo');
   await show('doctor', 'doctor', 'demo', '--repair', '--dry-run');
   await show('status', 'status', 'demo');
+  await show('prompt sync', 'prompt', 'sync');
+  await runCli(['prompt', 'set', '--text', 'Reply in English.'], { root });
+  await show('prompt sync', 'prompt', 'sync', 'demo', '--execute');
   await show('cache inspect', 'cache', 'inspect');
   await show('cache gc', 'cache', 'gc');
   await show('pool set', 'pool', 'set', 'api', '--depth', '1', '--max-size', '1g', '--no-fill');

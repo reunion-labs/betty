@@ -8,12 +8,14 @@ This version changes the generated text of a task. `doctor` reports `AGENTS.md` 
 
 ### Added
 
-- `task.instructions` in the manifest is what the user asks for in one task. `AGENTS.md` renders it as `## Task Instructions`, directly before `## User Instructions`, which it overrides where the two conflict. No command sets it yet, and a task without it has no such key, because versions up to 0.3.0 refuse a manifest that has it. A child task does not get it from its parent. Under `--brief`, the task block has `instructionsChars` instead.
+- `start --instructions <text>` and `--instructions-file <path>` give a new task rules of its own. They are in `task.instructions` of the manifest, and `AGENTS.md` renders them as `## Task Instructions`, directly before `## User Instructions`, which they override where the two conflict. A `start` that resumes a task does not change them. A task without instructions has no such key, because versions up to 0.3.0 refuse a manifest that has it. A child task does not get them from its parent. Under `--brief`, the task block has `instructionsChars` instead.
+- `prompt sync [<task>...] [--all]` gives existing tasks the current personal prompt, which only new tasks got before. It previews until `--execute` is added, and changes the snapshot in the manifest and `AGENTS.md`, nothing else. A task that fails is listed in `failed` and does not fail the command.
 
 ### Changed
 
 - `AGENTS.md` of a child task says to hand the summary back together with the files it links to, with `child return <child> --path result.md --path evidence`. With `result.md` alone, as before, the links to the evidence led nowhere in the parent.
 - `AGENTS.md` no longer names `open --ide cursor`.
+- The last line of `## User Instructions` in `AGENTS.md` says that `prompt sync` can update the section.
 
 ### Deprecated
 

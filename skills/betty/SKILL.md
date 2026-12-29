@@ -16,8 +16,8 @@ This file is everything to read before the first command: the principles, the JS
 - Prefer JSON: `betty --json <command>`, or `--json` at the end of the command.
 - Use the absolute paths and branch names that results, `AGENTS.md` and the manifest give you; never build them from a task name or a registered repository name.
 - Do not hand-edit an active task's manifest in place of a lifecycle command, and do not rely on a workspace command-forwarding layer, aliases or source paths.
-- Preview before changing state: pass `--dry-run` to `start`, `add-repo`, `remove-repo`, `restore-repo`, `child create`, `open` and `gc`; `end`, `pool prune`, `hooks prune` and `cache gc` only preview until you add `--execute`.
-- Ask the user before `remove-repo --force`, `end --archive-untracked`, `end --archive-unpushed`, `gc`, `cache gc --execute`, `pool set`, `pool prune`, a foreground `pool fill`, or a change to the root configuration (backend, `checkout-workers`).
+- Preview before changing state: pass `--dry-run` to `start`, `add-repo`, `remove-repo`, `restore-repo`, `child create`, `open` and `gc`; `end`, `prompt sync`, `pool prune`, `hooks prune` and `cache gc` only preview until you add `--execute`.
+- Ask the user before `remove-repo --force`, `end --archive-untracked`, `end --archive-unpushed`, `gc`, `cache gc --execute`, `pool set`, `pool prune`, a foreground `pool fill`, `prompt sync --execute`, or a change to the root configuration (backend, `checkout-workers`).
 
 If the CLI is not installed:
 
@@ -102,6 +102,7 @@ betty start fix-webapp --business-all webapp --json
 
 - `--repo` gives a full checkout; selecting through a business uses the full or plugin-provided strategy in the registry.
 - Give an ASCII slug and put a name in another language in `--workspace-name`: a slug with nothing ASCII left becomes `task-<8 hex digits>` (the rule is in [task-creation.md](references/task-creation.md#the-slug)).
+- What the user wants in every task from now on goes into the personal prompt (`prompt set`), and what they want in this task only into `start --instructions <text>` or `--instructions-file <path>`: both become rules in `AGENTS.md`. Existing tasks get a changed prompt with `prompt sync` ([setup-and-config.md](references/setup-and-config.md#personal-prompt)).
 - The same slug resumes only when the repository set, checkout type, backend, business ownership, source, base reference and task branch are all compatible. Create a new slug when you need a different topology.
 - When `start` reports `resumed: true`, read `resumedHint` if the result has it: the name you gave is not the slug of the task that was resumed, only gives the same slug, and may not be the name that task was created with. If that is not the task you meant, start a new one under a name with a different slug, with the command the hint prints (see [task-creation.md](references/task-creation.md#the-slug)).
 - Every repository of a new task is on the same task branch, `task/<slug>/<id>`, whether it came from `start`, `add-repo` or `child create`. A task created by an earlier version keeps its per-repository `task/<slug>/<repo>/<id>` branches: commands use the branch recorded in `context/manifest.yaml`, never rename it, and resume accepts both forms; a repository added to such a task later gets `task/<slug>/<id>`. Read the branch from the manifest or the `Task Branch` line of `AGENTS.md` rather than building it.

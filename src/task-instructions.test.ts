@@ -2,17 +2,19 @@ import { readdirSync, readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Ajv2020 } from 'ajv/dist/2020.js';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import YAML from 'yaml';
 import { runCli } from './index.js';
 import { initRoot } from './init.js';
 import { writePersonalPrompt } from './personal-prompt.js';
 import { scanRepos } from './registry.js';
+import { git } from './shell.js';
 import { externalTimeout } from './testing/external-timeout.js';
 import { jsonSchemaDirectory, makeSourceRepo, makeTempDir } from './testing/index.js';
 import type { Manifest } from './types.js';
 
-// `task.instructions` through the commands. No command writes the field, so every test puts it into the manifest by hand.
+// `task.instructions` through the commands: put into the manifest by hand, as a change of existing instructions is, and
+// at the end of the file by `start --instructions` and `--instructions-file`.
 const ajv = new Ajv2020({ allErrors: true, strict: false });
 for (const file of readdirSync(jsonSchemaDirectory()).filter((name) => name.endsWith('.schema.json'))) {
   ajv.addSchema(JSON.parse(readFileSync(path.join(jsonSchemaDirectory(), file), 'utf8')), file);
@@ -160,3 +162,82 @@ it('is in the Hook context, and an empty one is the same as none', async () => {
   valid('doctor-result', brief.data);
   expect(brief.data.task).toMatchObject({ instructionsChars: 0 });
 }, externalTimeout(60_000));
+
+describe('start --instructions', () => {
+  const start = (slug: string, ...args: string[]) => run('start', slug, '--repo', 'web', '--no-refresh-local', ...args);
+  const bothFiles = async () => [await fs.readFile(manifestFile(), 'utf8'), await agents()];
+
+  it('writes the normalized text of the option or of a file into the manifest and AGENTS.md', async () => {
+    const source = path.join(path.dirname(root), 'rules.md');
+    await fs.writeFile(source, RAW);
+    const plan = await ok('start-result', 'start', 'ruled', '--repo', 'web', '--instructions', RAW, '--dry-run');
+    expect(plan).toMatchObject({ dryRun: true, resumed: false, task: { instructions: TEXT } });
+    await expect(fs.stat(plan.taskRoot)).rejects.toMatchObject({ code: 'ENOENT' });
+    for (const [slug, ...args] of [['by-text', '--instructions', RAW], ['by-file', '--instructions-file', source]] as const) {
+      const started = await ok('start-result', 'start', slug, '--repo', 'web', '--no-refresh-local', ...args);
+      expect(started, slug).toMatchObject({ resumed: false, task: { instructions: TEXT }, doctor: { health: 'healthy' } });
+      expect((await manifestTask(started.taskRoot)).instructions, slug).toBe(TEXT);
+      expect(sectionOf(await agents(started.taskRoot)).endsWith(`\n\n${TEXT}\n`), slug).toBe(true);
+    }
+  }, externalTimeout(60_000));
+
+  it('keeps them when the task is resumed without the option or with the same text, and refuses another one', async () => {
+    taskRoot = (await ok('start-result', 'start', 'ruled', '--repo', 'web', '--no-refresh-local', '--instructions', TEXT)).taskRoot;
+    const before = await bothFiles();
+    for (const args of [[], ['--instructions', RAW], ['--instructions', TEXT, '--dry-run']]) {
+      expect((await start('ruled', ...args)).data, args.join(' ')).toMatchObject({ resumed: true, task: { instructions: TEXT } });
+      expect(await bothFiles()).toEqual(before);
+    }
+    const refusal = (message: string, slug: string) => ({
+      code: 'VALIDATION_ERROR', message, details: { taskRoot, manifestPath: manifestFile() },
+      hint: `start does not change the instructions of an existing task. For a new task, use a new slug. To change those of this task, edit task.instructions in ${manifestFile()}, then run \`betty doctor ${slug} --repair --execute --json\`.`
+    });
+    for (const args of [[], ['--dry-run']]) {
+      expect((await start('ruled', '--instructions', 'Another task.', ...args)).error).toEqual(refusal('Existing task has other instructions.', path.basename(taskRoot)));
+      expect(await bothFiles()).toEqual(before);
+    }
+
+    // The way that the hint describes.
+    await fs.writeFile(manifestFile(), before[0]!.replace(/^ {2}instructions: \|-\n(?: {4}.*\n|\n)+/m, '  instructions: Another task.\n'));
+    expect((await run('doctor', path.basename(taskRoot), '--repair', '--execute')).ok).toBe(true);
+    expect(sectionOf(await agents())).toContain('\n\nAnother task.\n');
+    expect((await start('ruled', '--instructions', 'Another task.')).ok).toBe(true);
+
+    taskRoot = path.join(root, 'tasks', (await run('locate', 'demo')).data.taskName);
+    const plain = await bothFiles();
+    expect((await start('demo', '--instructions', TEXT)).error).toEqual(refusal('Existing task has no instructions.', path.basename(taskRoot)));
+    expect(await bothFiles()).toEqual(plain);
+  }, externalTimeout(60_000));
+
+  it('can be run again unchanged after a start that failed halfway', async () => {
+    const command = ['--base-ref', 'web=later', '--instructions', RAW];
+    const failed = await start('late', ...command);
+    expect(failed.error).toMatchObject({ code: 'GIT_CACHE_ERROR' });
+    git(['branch', 'later'], path.join(path.dirname(root), 'sources', 'web'));
+    expect(await start('late', ...command)).toMatchObject({ ok: true, data: { taskRoot: failed.error.details.taskRoot, resumed: true, task: { instructions: TEXT } } });
+  }, externalTimeout(60_000));
+
+  it('refuses both options, a blank text and a file that cannot be read, and creates nothing', async () => {
+    const base = path.dirname(root);
+    const blank = path.join(base, 'blank.md');
+    await fs.writeFile(blank, ' \r\n\t');
+    const before = await fs.readdir(path.join(root, 'tasks'));
+    const instead = 'to --instructions-file, or use --instructions.';
+    for (const [args, error] of [
+      [['--instructions', 'a', '--instructions-file', blank], { code: 'VALIDATION_ERROR', message: 'start takes only one of --instructions and --instructions-file.', details: { conflicting: ['--instructions', '--instructions-file'] } }],
+      [['--instructions', ''], { code: 'VALIDATION_ERROR', message: 'Task instructions are empty.' }],
+      [['--instructions', ' \n '], { code: 'VALIDATION_ERROR', message: 'Task instructions are empty.' }],
+      [['--instructions-file', blank], { code: 'VALIDATION_ERROR', message: 'Task instructions are empty.' }],
+      [['--instructions-file', ' '], { code: 'VALIDATION_ERROR', message: 'Task instructions source file path is empty.', hint: `Pass a readable UTF-8 Markdown file path ${instead}`, details: { filePath: ' ' } }],
+      [['--instructions-file', path.join(base, 'none.md')], { code: 'VALIDATION_ERROR', message: 'Task instructions source file does not exist.', hint: `Pass a readable UTF-8 Markdown file ${instead}`, details: { filePath: path.join(base, 'none.md'), code: 'ENOENT' } }],
+      [['--instructions-file', base], { code: 'CONFIG_ERROR', message: 'Task instructions source file could not be read.', hint: 'Fix the file permissions or pass a readable --instructions-file path.', details: { filePath: base, code: 'EISDIR' } }]
+    ] as const) {
+      expect((await start('refused', ...args)).error, args.join(' ')).toMatchObject(error);
+    }
+    expect(await fs.readdir(path.join(root, 'tasks'))).toEqual(before);
+  });
+
+  it('is no option of child create', async () => {
+    expect((await run('child', 'create', 'demo', 'kid', '--repo', 'web', '--instructions', 'x')).error).toMatchObject({ code: 'VALIDATION_ERROR', details: { subcode: 'unknown-option' } });
+  });
+});

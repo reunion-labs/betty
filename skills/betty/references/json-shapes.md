@@ -96,6 +96,7 @@ With the global `--brief`, a result with a doctor report also has `brief: true`.
 | `repo scan` | `repo-scan-result` | `scanned` | `registry`, `actions` |
 | `repo pull` | `repo-pull-result` | `repos`, `summary` | |
 | `business add` | `business-add-result` | `business`, `repo`, `checkout` | |
+| `prompt sync` | `prompt-sync-result` | `dryRun`, `prompt`, `changed`, `unchanged`, `failed`, `counts` | `notice` |
 | `pool set` | `pool-set-result` | `repo`, `configPath`, `pool`, `fillDispatched` | |
 | `pool fill` | `pool-fill-result` | `repos` | |
 | `pool prune` | `pool-prune-result` | `dryRun`, `all`, `repos`, `totals` | |
@@ -105,6 +106,7 @@ With the global `--brief`, a result with a doctor report also has `brief: true`.
 
 - `start` and the other lifecycle commands: an entry of `hooks` has `event` and `runs`, or `event` and `error` when the Hooks of the event could not be planned or started. A run has `id`, `hookId`, `repo`, `status`, `mode`, `error`, `exitCode`, `stdoutPath`, `stderrPath` and `retryOf`.
 - `child create`: an entry of `repos` has `repo`, `path`, `parentBranch`, `baseSha` and `taskBranch`.
+- `prompt sync`: `ok` is `true` although tasks failed, so read `failed` (`name`, `taskRoot` and `error`, as in a failure envelope). `changed` has `name`, `id`, `taskRoot`, `change`, `previousChars`, `chars` and `agentsDrifted` of each task; `unchanged` has directory names only. `notice` is there when `changed` is not empty.
 - `end --execute`: `archiveIndex`, `endRecord` and `logDir` are paths, or `null` when that file could not be written; the task has ended all the same. `reclaim` and `worktreePrune` are missing when the cleanup failed: `maintenanceError` then says why.
 
 The results of `open` are in [open-terminal.md](open-terminal.md), [open-workspace.md](open-workspace.md) and [remote-open.md](remote-open.md).

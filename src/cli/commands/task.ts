@@ -9,7 +9,7 @@ import { taskHookStatus } from '../../hooks-status.js';
 import { nonCodeArtifacts } from '../../distribution.js';
 import { action } from '../action.js';
 import { inferTaskRoot } from '../command-log.js';
-import { CONTEXT_OPTION_TEXT, collect, parseBaseRefs, parseHookExecutor, parseLimit, parseSeedPaths, readContextOptions } from '../options.js';
+import { CONTEXT_OPTION_TEXT, collect, parseBaseRefs, parseHookExecutor, parseLimit, parseSeedPaths, readContextOptions, readInstructions } from '../options.js';
 import { rootFrom } from '../root.js';
 import type { CliRuntime } from '../runtime.js';
 
@@ -33,6 +33,8 @@ export function registerTaskCommands(program: Command, runtime: Required<CliRunt
     .option('--context-file <path>', CONTEXT_OPTION_TEXT.contextFile)
     .option('--context-stdin', CONTEXT_OPTION_TEXT.contextStdin)
     .option('--task-type <type>', CONTEXT_OPTION_TEXT.taskType)
+    .option('--instructions <text>', 'rules for this one task, as Markdown: every session reads them in AGENTS.md. In contrast, --constraint and --context-file go into context/current-task.md, which users and agents edit as the work goes on')
+    .option('--instructions-file <path>', 'read the --instructions text from a UTF-8 Markdown file')
     .option('--workspace-name <name>', CONTEXT_OPTION_TEXT.workspaceName)
     .option('--base-ref <repo=ref>', 'override the base ref for one repo in this task', collect, [])
     .option('--seed-path <repo=directory>', 'seed the mirror of one repo from a local clone, only when the mirror does not exist yet', collect, [])
@@ -47,6 +49,7 @@ export function registerTaskCommands(program: Command, runtime: Required<CliRunt
     )
     .action((slug: string, opts: Record<string, unknown>) => {
       return action(program, runtime, 'start', async (ctx) => {
+        const instructions = await readInstructions(opts);
         const result = await startTask(
           rootFrom(program),
           slug,
@@ -63,6 +66,7 @@ export function registerTaskCommands(program: Command, runtime: Required<CliRunt
             businessRepoPairs: opts.businessRepo as string[],
             businessAllNames: opts.businessAll as string[],
             noRepos: opts.repos === false,
+            instructions,
             seedPaths: parseSeedPaths(opts.seedPath as string[] | undefined)
           }
         );

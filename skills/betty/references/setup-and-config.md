@@ -91,10 +91,19 @@ betty prompt set --text "Always reply in English." --json
 betty prompt set --file ~/my-prompt.md --json
 cat my-prompt.md | betty prompt set --stdin --json
 betty prompt clear --json
+betty prompt sync --json                    # preview: which existing tasks would get the current prompt
+betty prompt sync --all --execute --json    # or name the tasks instead of --all
 ```
 
+Which one to use:
+
+- "Do this in all tasks from now on": `prompt set`. It overwrites the whole text, so read it with `prompt show` first and merge.
+- "Do this in this task": `start --instructions` for a new task; for an existing one see [task-creation.md](task-creation.md#instructions-for-one-task).
+- The prompt has changed and existing tasks should follow it too: run `prompt sync` as a preview, show the user what would change, and add `--execute` only after they agree.
+
 - The content is plain Markdown, multi-line supported; `set` takes exactly one of three (`--text`/`--file`/`--stdin`), empty content or an empty `--file` path reports `VALIDATION_ERROR`, and use `clear` to empty it.
-- Snapshot semantics: resume, `add-repo` and `doctor --repair` all regenerate that section only from the manifest's `task.personal_prompt`, with no duplicate injection and no loss; later changing or clearing the prompt under that root does **not** reach back to old workspaces and only affects new workspaces started afterwards.
+- Snapshot semantics: resume, `add-repo` and `doctor --repair` all regenerate that section only from the manifest's `task.personal_prompt`, with no duplicate injection and no loss; later changing or clearing the prompt under that root does **not** reach old workspaces by itself; only `prompt sync` brings it into them.
+- `prompt sync` changes `task.personal_prompt` and `AGENTS.md` of the tasks whose snapshot is not the current prompt, and nothing else. Without `--execute` it writes nothing. In `changed`, `change` is `add`, `replace` or `remove` (after `prompt clear`), and `agentsDrifted: true` means that `AGENTS.md` was edited by hand or comes from an earlier version, so that more than the prompt changes: tell the user. The command succeeds although tasks failed, so always read `failed`; for `lock-held` with `retryable: true`, run it again later. Pass `notice` on: sessions that are already running may keep to the old rules until they are resumed.
 - Do not hand-edit the business repository's own `AGENTS.md`; the personal section belongs only to the task workspace's root file. For the result shape see `docs/json-schemas/prompt-result.schema.json`.
 
 ## Plugins

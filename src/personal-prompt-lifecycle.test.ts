@@ -37,7 +37,7 @@ function expectResultSchemaValid(schemaName: string, label: string, value: unkno
 
 const PERSONAL_SECTION_HEADING = '## User Instructions';
 const PERSONAL_SECTION_FOOTER =
-  '_Snapshot of the workspace personal prompt captured from `betty prompt` when this workspace was created; it is never refreshed for this task._';
+  '_Snapshot of the workspace personal prompt, taken when this task was created or by the last `betty prompt sync`. A later change of the prompt does not update it by itself._';
 
 async function makeSourceRepo(parent: string, name: string, agentsMd?: string): Promise<string> {
   const repo = path.join(parent, name);

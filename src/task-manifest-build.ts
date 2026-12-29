@@ -17,7 +17,8 @@ export async function buildManifest(
   registry: RepoRegistry,
   seed: ContextSeed,
   repoBackend: RepoBackend,
-  personalPrompt: string
+  personalPrompt: string,
+  instructions?: string
 ): Promise<Manifest> {
   const manifest: Manifest = {
     schema_version: 3,
@@ -26,7 +27,9 @@ export async function buildManifest(
       slug,
       workspace_name: seed.workspaceName || null,
       created_at: new Date().toISOString(),
-      personal_prompt: personalPrompt || null
+      personal_prompt: personalPrompt || null,
+      // Without a text there is no key: see the type.
+      ...(instructions === undefined ? {} : { instructions })
     },
     defaults: {
       freshness_window_seconds: 300

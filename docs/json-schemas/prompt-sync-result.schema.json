@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BettyPromptSyncCommandResult",
+  "description": "`prompt sync`: which existing tasks get the current personal prompt, or got it with --execute. A task that fails is a result, not a command error: ok stays true and the exit code 0, so read failed. No field holds the text of a prompt.",
+  "type": "object",
+  "required": ["ok", "command", "data"],
+  "properties": {
+    "ok": { "const": true },
+    "command": { "const": "prompt sync" },
+    "data": {
+      "type": "object",
+      "required": ["dryRun", "prompt", "changed", "unchanged", "failed", "counts"],
+      "properties": {
+        "dryRun": { "type": "boolean", "description": "true without --execute: nothing was written, and changed lists what would change." },
+        "prompt": {
+          "type": "object",
+          "description": "The current personal prompt of the agent root.",
+          "required": ["configPath", "configured", "chars"],
+          "properties": {
+            "configPath": { "type": "string", "minLength": 1 },
+            "configured": { "type": "boolean" },
+            "chars": { "$ref": "#/$defs/chars" }
+          },
+          "additionalProperties": false
+        },
+        "changed": { "type": "array", "items": { "$ref": "#/$defs/changedTask" } },
+        "unchanged": {
+          "type": "array",
+          "description": "The directory names of the tasks that have the current prompt already. Nothing in them is written.",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "failed": { "type": "array", "items": { "$ref": "#/$defs/failedTask" } },
+        "counts": {
+          "type": "object",
+          "required": ["changed", "unchanged", "failed"],
+          "properties": {
+            "changed": { "type": "integer", "minimum": 0 },
+            "unchanged": { "type": "integer", "minimum": 0 },
+            "failed": { "type": "integer", "minimum": 0 }
+          },
+          "additionalProperties": false
+        },
+        "notice": { "type": "string", "minLength": 1, "description": "Only when changed is not empty: what the change means for Agent sessions that are already running." }
+      },
+      "if": { "properties": { "changed": { "maxItems": 0 } } },
+      "then": { "properties": { "notice": false } },
+      "else": { "required": ["notice"] },
+      "additionalProperties": false
+    },
+    "loggedAt": { "type": "string" },
+    "logDir": { "type": "string" },
+    "startedAt": { "type": "string" },
+    "durationMs": { "type": "integer", "minimum": 0 },
+    "version": { "type": "string" }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "chars": { "type": "integer", "minimum": 0, "description": "Length in Unicode code points; 0 when there is no prompt." },
+    "changedTask": {
+      "type": "object",
+      "required": ["name", "id", "taskRoot", "change", "previousChars", "chars", "agentsDrifted"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "The name of the task directory." },
+        "id": { "type": "string", "minLength": 1 },
+        "taskRoot": { "type": "string", "minLength": 1 },
+        "change": { "enum": ["add", "replace", "remove"], "description": "add: the task had no prompt; remove: there is no current prompt, so its User Instructions section goes." },
+        "previousChars": { "$ref": "#/$defs/chars" },
+        "chars": { "$ref": "#/$defs/chars" },
+        "agentsDrifted": { "type": "boolean", "description": "Whether AGENTS.md was not what the manifest renders, because of an update of the CLI or an edit by hand: it is written as a whole, so more than the prompt changes." }
+      },
+      "additionalProperties": false
+    },
+    "failedTask": {
+      "type": "object",
+      "required": ["name", "taskRoot", "error"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "taskRoot": { "type": "string", "minLength": 1 },
+        "error": {
+          "type": "object",
+          "description": "The members of error in a failure envelope; details.subcode and details.retryable are there when the error is classified.",
+          "required": ["code", "message"],
+          "properties": {
+            "code": { "type": "string", "minLength": 1 },
+            "message": { "type": "string" },
+            "hint": { "type": "string" },
+            "details": { "type": "object" }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

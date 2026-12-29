@@ -21,6 +21,7 @@ const ROOT_COMMANDS: Record<string, string[]> = {
   'prompt show': [],
   'prompt set': ['--text', 'hello'],
   'prompt clear': [],
+  'prompt sync': ['--all', '--execute'],
   'repo scan': ['/nonexistent-scan-dir'],
   'repo ls': [],
   'repo show': ['some-repo'],

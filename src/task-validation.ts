@@ -1,9 +1,11 @@
 import path from 'node:path';
 import { fetchedBaseRefMatches } from './base-ref.js';
 import { checkoutPlan as checkoutRuntime, checkoutType, findCheckoutProvider, requireCheckoutProvider } from './checkout-providers.js';
+import { cliName } from './distribution.js';
 import { validationError } from './errors.js';
 import { materializationType, sourceMaterializationPath } from './materialization.js';
-import { existingTaskBranch, legacyTaskBranch } from './manifest.js';
+import { existingTaskBranch, legacyTaskBranch, manifestRelativePath } from './manifest.js';
+import { normalizePersonalPrompt } from './personal-prompt.js';
 import { requireRepo, resolveRepoSource } from './registry.js';
 import { businessRuntime, sourceContext, type TaskRepoMutationOptions } from './task-common.js';
 import type { ContextSeed, Manifest, ManifestRepo, RepoBackend, RepoCheckoutPlan, RepoCheckoutSelection, RepoRegistry } from './types.js';
@@ -294,4 +296,19 @@ export function assertResumeBaseRefsCompatible(manifest: Manifest, baseRefs?: Re
       requestedBaseRefs: baseRefs
     });
   }
+}
+
+// The slug of an existing task may have been hit by chance, so its instructions are never replaced: that would lose the
+// ones of another task. The same text is accepted, so that a `start` that failed can be run again unchanged.
+export function assertResumeInstructionsCompatible(taskRoot: string, manifest: Manifest, instructions?: string): void {
+  const existing = normalizePersonalPrompt(manifest.task.instructions ?? '');
+  if (instructions === undefined || instructions === existing) {
+    return;
+  }
+  const manifestPath = path.join(taskRoot, manifestRelativePath);
+  throw validationError(
+    existing ? 'Existing task has other instructions.' : 'Existing task has no instructions.',
+    `start does not change the instructions of an existing task. For a new task, use a new slug. To change those of this task, edit task.instructions in ${manifestPath}, then run \`${cliName()} doctor ${path.basename(taskRoot)} --repair --execute --json\`.`,
+    { taskRoot, manifestPath }
+  );
 }

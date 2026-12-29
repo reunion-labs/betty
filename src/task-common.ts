@@ -87,6 +87,8 @@ export interface TaskRepoMutationOptions {
   businessRepoPairs?: string[];
   businessAllNames?: string[];
   noRepos?: boolean;
+  /** `start --instructions` and `--instructions-file`: the normalized text for `task.instructions`, never empty. */
+  instructions?: string;
   /** `--seed-path`: local repositories whose objects seed a mirror that is created for the repo of that name. */
   seedPaths?: Record<string, string>;
 }

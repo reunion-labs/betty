@@ -64,7 +64,7 @@
             "string",
             "null"
           ],
-          "description": "Standing instructions snapshotted at task creation; distinct from executable prompt Hooks."
+          "description": "Standing instructions snapshotted at task creation or by the last prompt sync; distinct from executable prompt Hooks."
         },
         "instructions": {
           "type": [

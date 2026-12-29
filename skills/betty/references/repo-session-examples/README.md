@@ -19,7 +19,7 @@ Best practice and examples shipped with the betty Skill. They are not installed 
 1. Copy the rule text from [agents-md-snippet.md](agents-md-snippet.md) into a local file, replace `<skill-dir>`, replace `claude|codex` with the agent you use (you may add `--model`), and decide whether to keep `--trust` (see "Launch arguments and permissions" for what it means).
 2. If you already have personal instructions, first look at the current content with `betty prompt show --json`, merge this block into it and write it back, because `set` overwrites the whole text.
 3. Write it: `betty prompt set --file <file> --json`.
-4. It is snapshotted into the `## User Instructions` section of the workspace-root `AGENTS.md` of tasks created from then on; existing tasks are not affected, so create a new task if you need it.
+4. It is snapshotted into the `## User Instructions` section of the workspace-root `AGENTS.md` of tasks created from then on. For existing tasks, run `betty prompt sync --json` to see which would change, then add `--all --execute` or the tasks and `--execute`.
 
 ### Repository maintainer side (optional, recommended)
 
