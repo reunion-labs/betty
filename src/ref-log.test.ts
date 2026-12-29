@@ -1,8 +1,10 @@
 // How a log is read that Git cannot be asked for. Git itself says which lines it reads.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { commitDigits, linePattern, readRefLog } from './ref-log.js';
+import { externalTimeout } from './testing/external-timeout.js';
 import { git, makeTempDir } from './testing/index.js';
 
 const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((digit) => digit.repeat(40)) as [string, string, string, string];
@@ -43,6 +45,15 @@ describe('a log', () => {
     for (const length of [20, 24, 60]) expect(read(`${cut(length)}${line(b, c)}\n`)).toMatchObject({ lines: [{ entry: null, read: false, pairs: [[b, c]] }], whole: false });
     expect(pairs(`${line(a, b)}${cut(90)}${line(b, d)}\n`)).toEqual([[[a, b], [a, b], [b, d]]]);
   });
+
+  // A second or two, or the better part of an hour when a run is tried from each of its commits at each length: which of the two
+  // it is does not depend on how fast the machine is. The context is there to stop it: nothing else ends a regular expression.
+  it('is read soon when thousands of commits stand next to each other in a line', () => {
+    const many = Array.from({ length: 3000 }, (_, index) => index.toString(16).padStart(40, 'a'));
+    const limit = externalTimeout(40_000);
+    const { lines } = runInNewContext('read()', { read: () => read(`${line(a, b, `squash ${many.join(' ')}`)}\n${many.join(' ')}\n`) }, { timeout: limit }) as ReturnType<typeof read>;
+    expect(lines.map(({ named }) => named.length)).toEqual([3002, 3000]);
+  }, externalTimeout(60_000));
 
   it.each([
     ['without an end', line(a, b)],

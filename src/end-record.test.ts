@@ -76,21 +76,20 @@ async function tree(directory: string): Promise<string[]> {
 
 describe('contextSize of end --dry-run', () => {
   it('counts the files, names the five largest children and does not follow links', async () => {
-    const outside = await makeTempDir('betty-context-outside-');
-    await files(outside, { 'big.bin': 'x'.repeat(10_000) });
     const base = await makeTempDir('betty-context-');
     await files(base, {
+      'outside/big.bin': 'x'.repeat(10_000),
       'context/notes/log.md': 'x'.repeat(30), 'context/notes/deep/er/more.md': 'x'.repeat(20), 'context/evidence/a.json': 'x'.repeat(200),
       'context/manifest.yaml': 'x'.repeat(7), 'context/b.md': 'x'.repeat(9), 'context/a.md': 'x'.repeat(9), 'context/tiny.md': 'x', 'elsewhere.md': 'x'.repeat(5000)
     });
-    await fs.symlink(outside, path.join(base, 'context', 'link'));
-    const link = (await fs.lstat(path.join(base, 'context', 'link'))).size;
+    // Its own size is the length of what it says, which must not depend on where the test runs.
+    await fs.symlink('../outside', path.join(base, 'context', 'link'));
     expect(measureContext(base)).toEqual({
-      bytes: 30 + 20 + 200 + 7 + 9 + 9 + 1 + link, files: 8, unreadable: [], truncated: false,
+      bytes: 30 + 20 + 200 + 7 + 9 + 9 + 1 + 10, files: 8, unreadable: [], truncated: false,
       largest: [
-        { path: 'context/evidence', bytes: 200 }, { path: 'context/notes', bytes: 50 }, { path: 'context/link', bytes: link },
+        { path: 'context/evidence', bytes: 200 }, { path: 'context/notes', bytes: 50 }, { path: 'context/link', bytes: 10 },
         { path: 'context/a.md', bytes: 9 }, { path: 'context/b.md', bytes: 9 }
-      ].sort((left, right) => right.bytes - left.bytes)
+      ]
     });
   });
 

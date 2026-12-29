@@ -2,6 +2,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { checkoutType, findCheckoutProvider } from './checkout-providers.js';
 import { cliName } from './distribution.js';
+import { SUBCODES } from './error-subcodes.js';
+import { CliError } from './errors.js';
 import { ensureDir, exists } from './fsutil.js';
 import { probeRepoGit } from './git-state.js';
 import { assertRepoPathsUsable, readManifest, repoWorkingPath } from './manifest.js';
@@ -112,6 +114,10 @@ function doctorCheck(
 const MANIFEST_HINT =
   'No repair rewrites the manifest. `actual` says what is wrong: undo the edit that broke `context/manifest.yaml`, or make it valid manifest schema v3 again, then run doctor again.';
 
+// Nothing is wrong with a manifest that a newer version wrote, and to make it one of this version again would break the task.
+// The error itself says what to do then, as `ls` shows it.
+const manifestHint = (error: unknown) => (error instanceof CliError && error.details?.subcode === SUBCODES.unsupportedFileVersion ? error.hint! : MANIFEST_HINT);
+
 // What to do about a failing check that no repair action fixes, keyed by `<check>/<state>` (every `plugin:<name>`
 // check as `plugin/error`); a check of a checkout provider gets none. The advice depends on the kind of task: a
 // child task is never resumed and refuses add-repo, and a dangerously-cursor-source repo is the user's own checkout,
@@ -206,7 +212,7 @@ async function inspectTask(taskRoot: string): Promise<{ result: Record<string, u
   } catch (error) {
     const checks = [
       doctorCheck(
-        { check: 'file:context/manifest.yaml', actual: error instanceof Error ? error.message : String(error), hint: MANIFEST_HINT },
+        { check: 'file:context/manifest.yaml', actual: error instanceof Error ? error.message : String(error), hint: manifestHint(error) },
         false,
         'error',
         'task-structure'

@@ -49,8 +49,8 @@ export interface ChildStatusResult {
 }
 
 // Version 2 of the format gives the commit and the branch with the changes, in one answer. Asked for one by one, a failure
-// to read the branch would look like a detached HEAD.
-const STATUS_ARGS = ['--no-optional-locks', 'status', '--porcelain=v2', '--branch', '--no-ahead-behind', '--untracked-files=normal'];
+// to read the branch would look like a detached HEAD. To find renames Git reads files, which a partial clone may not have.
+const STATUS_ARGS = ['--no-optional-locks', 'status', '--porcelain=v2', '--branch', '--no-ahead-behind', '--untracked-files=normal', '--no-renames'];
 
 interface Checkout {
   repoPath: string;

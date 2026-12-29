@@ -60,6 +60,8 @@ betty update config disable
 betty update apply --target <version>
 ```
 
+Then look at the version with `betty --version`. An update that was already running in the background holds the lock: `update apply` then returns `phase: "busy"` with exit code 0 and changes nothing. If the version is not the one that you asked for, wait a moment and run `update apply` again.
+
 Both commands work even while a plugin fails to load. `betty update config enable` turns updates on again. The version must still be available on npm.
 
 ## Status, failures, and recovery

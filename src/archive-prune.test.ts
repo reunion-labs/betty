@@ -422,7 +422,7 @@ describe('an archive that something still works on', () => {
       details: {
         dryRun: false, archives: [{ id: 'aaaaaaaa' }, { id: 'bbbbbbbb' }, { id: 'cccccccc' }], removed: ['cccccccc'],
         failed: [
-          { id: 'aaaaaaaa', archiveRoot: first, leftover: null, error: { code: 'BLOCKING_STATE', details: { problems: [{ reason: 'requires-delete-protected' }] } } },
+          { id: 'aaaaaaaa', archiveRoot: first, leftover: null, error: { code: 'BLOCKING_STATE', hint: expect.stringMatching(/^This archive was not deleted\. details\.problems has every reason\. /), details: { problems: [{ reason: 'requires-delete-protected' }] } } },
           { id: 'bbbbbbbb', leftover: expect.stringContaining('/archive/bbbbbbbb.terminating-prune-'), error: { code: 'UNEXPECTED_ERROR', message: 'busy' } }
         ]
       }
@@ -466,6 +466,42 @@ describe('an archive that something still works on', () => {
     expect(error).toMatchObject({ code: 'UNEXPECTED_ERROR', details: { removed: [], failed: [{ id: 'bbbbbbbb', leftover: expect.stringContaining('.terminating-prune-') }] } });
     expect(error.hint).not.toContain('as it was');
     expect(error.hint).toContain('`betty gc --json`');
+  });
+
+  it.each([['before the first look at its directory', 'realpath', ''], ['between two looks at it', 'lstat', manifestRelativePath]] as const)('is not found when something else deletes it %s', async (_when, look, at) => {
+    await archive('aaaaaaaa');
+    const kept = await archive('bbbbbbbb');
+    const real = fs[look].bind(fs) as (target: string, ...rest: unknown[]) => Promise<unknown>;
+    const place = look === 'lstat' ? path.join(archiveOf('aaaaaaaa'), at) : await fs.realpath(path.join(root, 'archive'));
+    let deleted = 0;
+    vi.spyOn(fs, look).mockImplementation((async (target: string, ...rest: unknown[]) => {
+      if (String(target) === place && deleted === 0) {
+        deleted += 1;
+        await fs.rm(archiveOf('aaaaaaaa'), { recursive: true });
+      }
+      return real(target, ...rest);
+    }) as never);
+    const { code, error } = await prune('aaaaaaaa', 'bbbbbbbb', '--execute');
+    expect(deleted).toBe(1);
+    expect(code).toBe(1);
+    expect(error).toMatchObject({
+      code: 'VALIDATION_ERROR', hint: 'Nothing was deleted. details.problems has every reason.',
+      details: { subcode: 'task-not-found', retryable: false, problems: [{ id: 'aaaaaaaa', reason: 'not-found', message: 'The archive of this task has been deleted already.' }] }
+    });
+    expect(error.details.problems).toHaveLength(1);
+    expect(await there(kept)).toBe(true);
+  });
+
+  it('fails with the error itself when an archive that is there cannot be looked at', async () => {
+    await archive('aaaaaaaa');
+    const directory = await fs.realpath(path.join(root, 'archive'));
+    const realpath = fs.realpath.bind(fs) as (target: string) => Promise<string>;
+    vi.spyOn(fs, 'realpath').mockImplementation((async (target: string) => {
+      if (target === directory) throw Object.assign(new Error('input/output error'), { code: 'EIO' });
+      return realpath(target);
+    }) as never);
+    expect(await prune('aaaaaaaa', '--execute')).toMatchObject({ code: 5, error: { code: 'UNEXPECTED_ERROR', message: 'input/output error' } });
+    expect(await there(archiveOf('aaaaaaaa'))).toBe(true);
   });
 
   it('reports an archive whose lock another process takes meanwhile', async () => {

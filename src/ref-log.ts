@@ -52,7 +52,8 @@ export function readRefLog(file: string | Buffer, digits: number): RefLog {
   const start = new RegExp(`^${pattern}\t?(.*)$`, 's');
   const rest = pattern.slice(pattern.indexOf(' [^>]'));
   const columns = `${HEX}{${digits}}(?: ${HEX}{${digits}})+`;
-  const complete = new RegExp(`${columns}(?=${rest})`, 'g');
+  // Without the look behind, a run of commits that no person follows is tried from each of them, at each length.
+  const complete = new RegExp(`(?<!${HEX}{${digits}} )${columns}(?=${rest})`, 'g');
   const beside = new RegExp(`${columns}(?!${HEX})`, 'g');
   // More than two commits next to each other are the columns of more than one line, of which the last one is complete. The
   // line before it can have been cut after its first column, and led to the commit that comes next.

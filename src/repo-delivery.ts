@@ -38,10 +38,11 @@ export function repoDelivery(repoPath: string, repo: ManifestRepo, statusArgs: s
   let revisions: UnpushedRevisions;
   try {
     revisions = unpushedRevisions(repoPath, repo, { includeLocalBranches, env: LOCAL_GIT });
-  } catch (error) {
+  } catch (failure) {
     // The local branches could not be listed, or Git gave no answer, for which `end` fails. That is no reason to fail for the
-    // whole task.
-    return { commits: null, unpushed: null, error: notKnown(error).error! };
+    // whole task. No Git command was run when a manifest was edited and the start commit in it cannot be passed to one.
+    const { error } = notKnown(failure);
+    return { commits: null, unpushed: null, ...(error ? { error } : {}) };
   }
   const base = repo.base_ref_resolved_sha;
   // unpushedRevisions leaves out what does not resolve to a commit in this repository.
@@ -51,7 +52,8 @@ export function repoDelivery(repoPath: string, repo: ManifestRepo, statusArgs: s
   // `end` never removes the user's own checkout, so it does not look for commits that would be lost with it.
   const unpushed = materializationType(repo) === 'dangerously-cursor-source' ? null : countUnpushed(repoPath, revisions);
   const counts = certain(repoPath, [commits, unpushed]);
-  const error = counts.find((count) => count?.error)?.error;
+  // Of two, the branches that cannot be read say more: `end` refuses the repo for them and has the commands to mend them.
+  const error = (counts.find((count) => count?.error?.reason) ?? counts.find((count) => count?.error))?.error;
   return { commits: counts[0]?.count ?? null, unpushed: counts[1]?.count ?? null, ...(error ? { error } : {}) };
 }
 

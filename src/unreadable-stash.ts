@@ -16,7 +16,8 @@ import { access, gitDirectory, ignoredRefs, unlock, unreadableHint, type Unreada
 // not in the log.
 //
 // What the commands say must hold when somebody stops after any of them: a damaged line is what makes this refuse the clone,
-// so it is taken out last, after everything that it stood for was stored again.
+// so it is taken out last, after everything that it stood for was stored again. Git never writes an empty line, and skips
+// it: a command after which nothing would look damaged any more, although others can be missing, leaves one.
 
 /**
  * `file`: `refs/stash` is damaged, gone or at an entry that is not the last one of the log. `log`: the log is gone or
@@ -61,7 +62,7 @@ const NAMED = 10;
 const NEW_IN = ['rev-list', '--objects', '--quiet', '--missing=allow-promisor', '--stdin'];
 
 function readContent(repoPath: string, shas: string[]): RunResult {
-  const result = run('git', NEW_IN, { cwd: repoPath, allowFailure: true, input: shas.map((sha) => `${sha}\n^${sha}^1\n`).join('') });
+  const result = run('git', NEW_IN, { cwd: repoPath, allowFailure: true, env: ENGLISH, input: shas.map((sha) => `${sha}\n^${sha}^1\n`).join('') });
   if (result.unanswered) {
     throw commandFailure('git', NEW_IN, repoPath, result);
   }
@@ -153,19 +154,18 @@ function lengthOf(repoPath: string, sha: string): number {
 
 // Whether the log proves that it has or names every entry: one damaged place can have held many, and of lines that are gone
 // together only the last is named by the next. Each line has to lead to the one that the next begins with, and the last to
-// `at`, when that is known. When a line is damaged, it has to be as long as that entry says and to have both columns, or to
-// be the first and nothing but NULs. That whole lines are gone at the start is not shown by anything: those that expired
-// are.
+// `at`. When a line is damaged, it has to be as long as that entry says and to have both columns, or to be the first and
+// nothing but NULs. That whole lines are gone at the start is not shown by anything: those that expired are.
 function isComplete(repoPath: string, lines: string[], digits: number, at: string): boolean {
   // The end of a line can have become a NUL as well.
-  const [, first, second] = /^(\0*)\0([^\0]+)$/.exec(lines[0] ?? '') ?? [];
+  const [, first, second] = /^(\0*)\0([^\0]+)$/.exec(lines[0]!) ?? [];
   const all = first === undefined ? lines : [first, second!, ...lines.slice(1)];
   const columns = new RegExp(`^[0-9a-f]{${digits}} `, 'i');
   return all.every((line, index) => {
     const sha = line.slice(digits + 1, 2 * digits + 1).toLowerCase();
     const next = index < all.length - 1 ? all[index + 1]!.slice(0, digits).toLowerCase() : at;
     return entryOf(line, digits)
-      ? isAlone(line, digits) && (sha === next || next === '')
+      ? isAlone(line, digits) && sha === next
       : ((columns.test(line) && sha === next) || (index === 0 && /^\0*$/.test(line))) && line.length === lengthOf(repoPath, next);
   });
 }
@@ -208,7 +208,10 @@ function unreadableFiles({ repoPath, list, common, files, digits, at, damage, te
   if (at !== '' && at === newest && damaged === 0 && ended && gaps.length === 0 && missing(named).length === 0) {
     return null;
   }
-  const complete = ended && isComplete(repoPath, lines, digits, at);
+  // Before anything else, the end of the log and the ref have to be such that Git can store an entry. Neither proves then that
+  // nothing came after the last line, and a log without any line that Git reads proves nothing at all.
+  const unready = newest === undefined || at === '' || !ended;
+  const complete = !unready && isComplete(repoPath, lines, digits, at);
   // When more can be missing, the one before the first line is stored again as well: `git fsck` does not list what a line names.
   const lost = missing(complete ? named : [oldest, ...named]);
   const open = gaps.some((sha) => !lost.includes(sha));
@@ -220,6 +223,7 @@ function unreadableFiles({ repoPath, list, common, files, digits, at, damage, te
   const isKind = (file: string, kind: 'isDirectory' | 'isSymbolicLink') => fs.lstatSync(file, { throwIfNoEntry: false })?.[kind]() === true;
   // `rm` does not remove a directory, and whatever is in it should be looked at.
   const away = (file: string) => isKind(file, 'isDirectory') ? `mv ${shellWord(file)} ${shellWord(`${common}/${path.relative(common, file).replaceAll('/', '-')}.old`)}` : `rm -f ${shellWord(file)}`;
+  const write = (line: string, file: string) => `${isKind(file, 'isDirectory') || isKind(file, 'isSymbolicLink') ? `${away(file)} && ` : ''}echo${line} > ${shellWord(file)}`;
   const drop = `${checkout} update-ref --no-deref -d ${STASH}`;
   const forget = at === ''
     ? isKind(ref, 'isDirectory') || isKind(log, 'isDirectory') ? `${away(ref)} && ${away(log)}` : `rm -f ${refWord} ${logWord}`
@@ -228,43 +232,48 @@ function unreadableFiles({ repoPath, list, common, files, digits, at, damage, te
   // The one that the ref names comes last, and has to be among them: nothing else names it.
   const again = lost.length > NAMED ? [...lost.slice(0, NAMED - 1), lost.at(-1)!] : lost;
   const storing = again.length === 1 ? `${store} recovered ${again[0]}` : `for commit in ${again.join(' ')}; do ${store} recovered $commit; done`;
-  const point = `${isKind(ref, 'isDirectory') || isKind(ref, 'isSymbolicLink') ? `${away(ref)} && ` : ''}echo ${newest} > ${refWord}`;
+  const point = write(` ${newest}`, ref);
   // Git stores nothing that the ref names already. Both in one command, because the ref does not name it any more after the first.
   const pointed = newest === undefined || at === '' || at === newest;
+  // Whatever Git stores goes into the ref that this one leads to, which can be a branch.
+  const leadsTo = at === '' || newest === undefined ? '' : git(['symbolic-ref', '--quiet', STASH], repoPath, true).stdout.trim();
+  const cut = lost.length > NAMED ? [`These are ${NAMED} of ${lost.length}: the command names the others when it is run again.`] : [];
   const mend = [
-    ...(complete ? [] : [`There can be more entries that the log does not tell of. Look for them first, because nothing shows after this that they are missing: ${search}`]),
-    ...(lost.length > 0
+    ...(leadsTo ? [`${STASH} is a symbolic ref to ${leadsTo}, which would move when an entry is stored. Give it the same commit without that ref first, with \`${write(` ${at}`, ref)}\`.`] : []),
+    ...(complete ? [] : [`There can be more entries that the log does not tell of. Look for them before you go on, because nothing shows in the end that they are missing: ${search}`]),
+    ...(lost.length > 0 && newest !== undefined
       ? [pointed ? `Store again what it lacks with \`${storing}\`.` : `Name the newest entry that the log has, and store again what it lacks, with \`${point} && ${storing}\`.`]
       : pointed ? [] : [`Name the newest entry that the log has with \`${point}\`.`]),
-    ...(lost.length > NAMED ? [`These are ${NAMED} of ${lost.length}: the command names the others when it is run again.`] : []),
-    ...(damaged > 0 && lost.length <= NAMED
-      ? [`Take the damaged lines out last: \`LC_ALL=C tr '\\000' '\\n' < ${logWord} | LC_ALL=C grep -aE '^${writtenPattern(digits)}([[:blank:]]|$)' > ${shellWord(`${log}.new`)} && mv ${shellWord(`${log}.new`)} ${logWord}\`.`]
+    ...(newest === undefined ? [] : cut),
+    ...((damaged > 0 || unready) && lost.length <= NAMED
+      ? [`Take the damaged lines out last, and empty ones with them: \`LC_ALL=C tr '\\000' '\\n' < ${logWord} | LC_ALL=C grep -aE '^${writtenPattern(digits)}([[:blank:]]|$)' > ${shellWord(`${log}.new`)} && mv ${shellWord(`${log}.new`)} ${logWord}\`.`]
       : []),
     ...(open && lost.length <= NAMED
       ? [`Then let each line of the log name the one before it again, which is what shows that some can be gone: \`${checkout} reflog expire --rewrite --expire=never --expire-unreachable=never ${STASH}\`.`]
       : [])
   ];
-  const logged = Math.max(lines.length, entries.length + lost.length);
+  const blank = lines.filter((line) => line === '').length;
+  const logged = Math.max(lines.length - blank, entries.length + lost.length);
+  const mark = `${text === '' ? `${fs.existsSync(path.dirname(log)) ? '' : `mkdir -p ${shellWord(path.dirname(log))} && `}${write('', log)}` : `${ended ? '' : `echo >> ${logWord} && `}echo >> ${logWord}`}`;
+  const marked = 'This leaves an empty line in the log, for which the clone is refused until the last step.';
 
   if (newest === undefined) {
-    // Git lists nothing. When the damaged lines still name entries, storing one of them makes a line that Git reads.
-    const others = lost.some((sha) => sha !== latest);
-    return report(LOG, 'log', lost.length > 0 ? lost : [at || null], others ? logged : null, () => [
+    // Git stores nothing that the ref names already, and goes back to what the file of all refs has when the one of this ref is
+    // removed. So the ref is set to a commit that is no entry, but a part of the last one, and nothing has to be deleted.
+    const ready = lost.length > 0 ? `${write(` ${git(['rev-parse', `${lost.at(-1)}^2`], repoPath).stdout.trim()}`, ref)} && ${storing}` : at === '' ? away(ref) : write(` ${at}`, ref);
+    return report(LOG, 'log', lost.length > 0 ? lost : [at || null], lost.some((sha) => sha !== latest) ? logged : null, () => [
       `the log of the stash is ${isKind(log, 'isDirectory') ? 'a directory' : 'gone, empty or damaged'}, so Git lists no entry.${at ? ` ${STASH} still names the newest one, ${at}.` : lost.includes(latest) ? ` ${PACKED} still names one, ${latest}.` : ''}`,
-      ...(others
-        ? [...(ended ? [] : [`End its last line with \`echo >> ${logWord}\`.`]), ...(at === '' ? [`Remove the damaged ${STASH} with \`${away(ref)}\`.`] : []), ...mend]
-        : [
-            ...(at && isKind(log, 'isDirectory') ? [`Move the directory away with \`${away(log)}\`.`] : []),
-            lost.length > 0 ? `Begin a new log with that entry: \`${at ? '' : `${away(ref)} && `}${drop} && ${store} recovered ${latest}\`.` : `Delete what is left with \`${forget}\`.`,
-            search
-          ]),
-      `When nobody needs any of them, it is enough to delete what is left${others || lost.length > 0 ? ` with \`${forget}\`` : ''}.`
+      `${lost.length > 0 ? 'Store again what is known' : 'Make the stash ready for what is found'} with \`${mark} && ${ready}\`. ${marked}`,
+      ...cut,
+      ...mend,
+      `When nobody needs any of them, it is enough to delete what is left with \`${forget}\`.`
     ].join(' '));
   }
 
   const broken = [
-    ...(damaged > 0 ? [`${damaged} of the ${lines.length} lines of the log are damaged, and Git leaves out ${lines.some((line) => !entryOf(line, digits) && new RegExp(`^${linePattern(digits)}`).test(line)) ? 'what it cannot read there' : 'their entries'}.`] : []),
-    ...(ended ? [] : [`The last line of the log has no end, so Git leaves it out and would write the next entry into the same line. End it with \`echo >> ${logWord}\`.`]),
+    ...(damaged > blank ? [`${damaged - blank} of the ${lines.length - blank} lines of the log are damaged, and Git leaves out ${lines.some((line) => !entryOf(line, digits) && new RegExp(`^${linePattern(digits)}`).test(line)) ? 'what it cannot read there' : 'their entries'}.`] : []),
+    ...(blank > 0 ? ['The log has an empty line, which Git never writes: entries that are gone were there, or a step of this hint left it.'] : []),
+    ...(ended ? [] : ['The last line of the log has no end, so Git leaves it out and would write the next entry into the same line.']),
     ...(open ? ['A line of the log does not name the one before it, so lines between the two can be gone.'] : []),
     ...(damaged === 0 && lost.some((sha) => sha !== at) ? ['The log lacks entries that its own lines name, so Git leaves them out.'] : []),
     ...(at !== '' && !has.has(at) ? [`The log lacks the entry that ${STASH} names as the newest, so Git leaves it out.`] : [])
@@ -273,11 +282,11 @@ function unreadableFiles({ repoPath, list, common, files, digits, at, damage, te
     ...(behind ? [`it names ${at}, but the last entry in the log is ${newest}.`] : []),
     ...(at === ''
       ? [
-          `it names the newest entry and is ${isKind(ref, 'isDirectory') ? 'a directory' : 'damaged or gone'}, so Git lists no entry. The log still has ${entries.length === 1 ? 'the entry' : `all ${entries.length}`}: \`cat ${logWord}\` shows them, the newest last and the commit of each in the second column.`,
-          `Name the newest one again with \`${point}\`, and Git lists them all.`
+          `it names the newest entry and is ${isKind(ref, 'isDirectory') ? 'a directory' : 'damaged or gone'}, so Git lists no entry. The log still has ${entries.length === 1 ? 'the entry' : `all ${entries.length}`}: \`cat ${logWord}\` shows them, the newest last and the commit of each in the second column.`
         ]
       : []),
     ...broken,
+    ...(unready ? [`${at === '' ? `Name the newest one again with \`${mark} && ${point}\`` : `End that line with \`${mark}\``}. ${marked}`] : []),
     ...mend,
     // An entry that was taken out by hand leaves the same trace. `git stash drop` leaves none.
     ...(damaged === 0 && ended && lost.some((sha) => sha !== at) ? [`When nobody needs it, because somebody took it out on purpose with git reflog delete, store it all the same and then delete it with \`${checkout} stash drop\`.`] : []),
@@ -300,7 +309,7 @@ function unreadableEntries({ repoPath, list, common, entries: all }: Stash): Unr
     const part = (cause: Cause, command: string[], { status, stderr: said }: RunResult): UnreadableStashPart => ({ entry: name, cause, commit, message, command: `git ${command.join(' ')}`, status, stderr: said });
     if (gone.has(entry)) {
       const verify = ['rev-parse', '--verify', `${commit}^{commit}`];
-      return [[part('commit', verify, git(verify, repoPath, true)), `its commit ${commit} is missing or damaged, so Git leaves it out or lists nothing. ${back} What it held can still be there: \`${checkout} fsck\` lists its files as a dangling tree. ${take}`]];
+      return [[part('commit', verify, git(verify, repoPath, true, ENGLISH)), `its commit ${commit} is missing or damaged, so Git leaves it out or lists nothing. ${back} What it held can still be there: \`${checkout} fsck\` lists its files as a dangling tree. ${take}`]];
     }
     const answer = complete ? null : readContent(repoPath, [commit]);
     return answer && answer.status !== 0

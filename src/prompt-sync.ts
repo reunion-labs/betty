@@ -4,7 +4,7 @@ import { cliName } from './distribution.js';
 import { asCliError, validationError } from './errors.js';
 import { acquireHookWorkspaceLock } from './hooks-lock.js';
 import { assertHookOperationAvailable, recoverEmptyHookOperation } from './hooks-operation-store.js';
-import { readManifest, writePersonalPromptSnapshot } from './manifest.js';
+import { preparePersonalPromptSnapshot, readManifest } from './manifest.js';
 import { rootPaths } from './paths.js';
 import { normalizePersonalPrompt, readPersonalPrompt } from './personal-prompt.js';
 import { taskDirectories, type TaskDirectory } from './task-query.js';
@@ -126,10 +126,11 @@ async function applyUpdate(root: string, directory: TaskDirectory, slug: string,
     await assertHookOperationAvailable(root, slug);
     const update = await planUpdate(directory, prompt);
     if (update) {
+      const writeSnapshot = await preparePersonalPromptSnapshot(directory.taskRoot, prompt);
       // The manifest goes last: it says whether the task is up to date, so a sync that is killed in between does the
       // task again. In the other order the next one would take the old AGENTS.md for a current one.
       await replaceTaskFile(directory.taskRoot, path.join(directory.taskRoot, GUIDE), update.guide);
-      await writePersonalPromptSnapshot(directory.taskRoot, prompt);
+      await writeSnapshot();
     }
     return update;
   } finally {

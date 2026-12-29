@@ -366,7 +366,14 @@ Not everything is seen. The check covers branches and not tags or other refs, as
 - A branch is there at an older commit, and its log is gone, cannot be read at all, or is damaged at its end while the last line in it that can be read led to another commit than the one that the branch is at. The end of a log is also damaged when Git had written the branch and a power loss took the line about that, so this alone is no sign.
 - A branch went on from an older commit after that came back. This leaves a gap in the log like the one that `git gc` leaves when it clears old lines away.
 
-One case can block although the branch was deleted on purpose: Git deletes the log of a branch with the branch, but not that of a symbolic ref that led to it. It is the same when the branch was renamed. When its commits are needed no more, delete that log as the hint says. Two more leave the same traces as a loss: taking the last line out of a log with `git reflog delete` after the commit before it was replaced, and a power loss right after such a commit or a `git reset`, when the line about it did not reach the disk.
+One case can block although the branch was deleted on purpose: Git deletes the log of a branch with the branch, but not that of a symbolic ref that led to it. It is the same when the branch was renamed. When its commits are needed no more, delete that log as the hint says. These leave the same traces as a loss as well:
+
+- The last line was taken out of a log with `git reflog delete`, after the commit before it was replaced.
+- The power went right after such a commit or a `git reset`, and the line about it did not reach the disk.
+- The subject of the last commit has two full names of commits next to each other, with a space in between, and neither is on the branch any more, as in `squash <commit> <commit>`. It looks like the end of a line that ran into this one. After the next commit it does not block any more.
+- The last commit was amended with a date far in the past, and then `git gc` cleared the line about it away, because it goes by that date.
+
+Nothing is lost then, and the hint has the command that deletes the log, or a branch to make first when a commit is still needed.
 
 ### A stash that cannot be read
 
@@ -378,18 +385,18 @@ The hint has the commands with the paths and commits filled in. Which of them wo
 
 | `cause` | What is wrong | Get the entries back | Let go of them |
 | --- | --- | --- | --- |
-| `file` | `refs/stash` is empty, damaged or gone, and the log has entries, or it names one that is not the last one there | `echo <newest commit> > <clone>/.git/refs/stash` names the last one again, and Git lists them | `rm -f` for both files; `git stash clear` leaves a damaged `refs/stash` |
-| `log` | The log is gone or empty | Delete the ref with `git update-ref --no-deref -d refs/stash` and store its commit again with `git stash store`, both in one command. `git fsck` lists the others as dangling commits, which can be stored then | `git update-ref --no-deref -d refs/stash` |
+| `file` | `refs/stash` is empty, damaged or gone, and the log has entries, or it names one that is not the last one there | `echo <newest commit> > <clone>/.git/refs/stash` names the last one again, and Git lists them. When it is damaged or gone, the same command first adds an empty line to the log (see below) | `rm -f` for both files; `git stash clear` leaves a damaged `refs/stash` |
+| `log` | The log is gone, empty or damaged as a whole | One command adds an empty line to the log, sets `refs/stash` to a part of the newest entry that is known, and stores that entry and what the damaged lines still name with `git stash store`. `git fsck` lists the others as dangling commits, which can be stored then. Take the damaged and empty lines out last | `git update-ref --no-deref -d refs/stash` |
 | `log` | Lines of the log are damaged or missing | Store what is missing again. When `refs/stash` names an entry that the log lacks, let it name the newest one that the log has first, in the same command. Take the damaged lines out last. When there is still a line that does not name the one before it, `git reflog expire --rewrite --expire=never --expire-unreachable=never refs/stash` closes that gap and takes no entry away | The same |
 | `permission` | One of the two files may not be read | `chmod -R u+rwX <file>`, or the topmost directory that may not be entered | |
 | `commit` | The commit of an entry is missing or damaged | Copy the missing objects from a backup or another copy of the clone | `git reflog delete --updateref --rewrite 'refs/stash@{<n>}'`; `git stash drop` fails here |
 | `content` | A tree, a file or the index of an entry is missing; Git lists it and cannot apply it | The same | The same |
 
-- `git stash store` does nothing, and does not say so, for the commit that `refs/stash` names already. That is why the ref is deleted or set back first, and in one command with `store`: in between nothing names that entry. When both files are damaged, the hint does the same with the entry that `packed-refs` still has: Git goes back to that one, so `git fsck` does not list it.
-- One damaged place can have held several entries, and of lines that are gone together only the last is named by the next one. The hint says that there can be more unless the log proves that there are none. Look with `git fsck` then, before you do the rest: once the log is mended, nothing shows any more that an entry is gone.
-- So the hint often says it although nothing is missing, and it costs one look at what `git fsck` lists. It is a proof when Git can have written every line, each begins with the entry of the one before it and `refs/stash` names the last. When a line is damaged, it has to be as long as Git writes it for its entry, which the lines around it name as well, or to be the first and nothing but NULs. No proof is, for example, a log that has no end, two entries in one line, or a first line that is damaged where it begins: others can have been in front of it, or have expired.
+- `git stash store` does nothing, and does not say so, for the commit that `refs/stash` names already. That is why the ref is set to another commit first, and in one command with `store`: in between nothing names that entry. When both files are damaged, the hint does the same with the entry that `packed-refs` still has: Git goes back to that one, so `git fsck` does not list it.
+- One damaged place can have held several entries, and of lines that are gone together only the last is named by the next one. The hint says that there can be more unless the lines that are left in the log prove that all entries are known. Look with `git fsck` then, before you go on: once the log is mended, nothing shows any more that an entry is gone.
+- So the hint often says it although nothing is missing, and it costs one look at what `git fsck` lists. It is a proof when Git can have written every line, each begins with the entry of the one before it and `refs/stash` names the last. There is none when `refs/stash` cannot be read, when the last line of the log has no end, or when Git can read no line of the log or it has none: whatever came after that is not known. That nothing is said is no promise either: what leaves no trace is listed below. When a line is damaged, it has to be as long as Git writes it for its entry, which the lines around it name as well, or to be the first and nothing but NULs. No proof is, for example, two entries in one line, or a first line that is damaged where it begins: others can have been in front of it, or have expired.
 - An entry that somebody took out with `git reflog delete`, without `--rewrite`, looks like a line that is gone. Store it again and delete it with `git stash drop`, which leaves no trace of it. When its commit is gone as well, only the gap is left, which the last command of the hint closes.
-- Keep to the order of the hint. A damaged line is taken out last, because the clone is refused for as long as it is there.
+- Keep to the order of the hint. A damaged line is taken out last, because the clone is refused for as long as it is there. When the first command could make the stash look whole again while others can be missing, it adds an empty line to the log, which Git never writes and does not read. So you can stop after any command: the clone stays refused, and the hint says what is left to do.
 - An entry is never pushed, so `git fetch` cannot bring it back. Copy with `cp -Rn <backup>/objects/. <clone>/.git/objects/`, which keeps what is there. A damaged object has to be moved away first; move only its own file, never a pack.
 - Take out the entry with the highest number first, because the numbers of the older ones change.
 
@@ -437,12 +444,22 @@ When the manifest cannot be repaired, move the child away, but save its commits 
 
 ```bash
 git -C <child-directory>/repos/<repo> log --oneline HEAD --not --remotes
-git -C <child-directory>/repos/<repo> bundle create <child-directory>/<repo>.bundle HEAD --not --remotes
+git -C <child-directory>/repos/<repo> bundle create <child-directory>/<name>.bundle HEAD --not --remotes
+git -C <child-directory>/repos/<repo> rev-parse --git-common-dir     # the shared mirror of a worktree
 mv <child-directory> <a-place-outside-of-the-agent-root>/
 betty end <parent> --dry-run --json
 ```
 
-The first command lists the commits that no remote has; for a checkout without any, there is nothing to bundle. A push does as well. To get the commits back, run `git fetch <repo>.bundle HEAD:refs/heads/<new-branch>` in a clone of the repository.
+The first command lists the commits that no remote has; for a checkout without any, there is nothing to bundle. A push does as well. `<repo>` can have several parts, such as `team/web`; `<name>` is only the last one, because the bundle goes into a directory that is there. When two repositories end in the same part, give each bundle a name of its own, or the second replaces the first. To get the commits back, run `git fetch <name>.bundle HEAD:refs/heads/<new-branch>` in a clone of the repository.
+
+This saves what `HEAD` has. Other branches and stash entries of a worktree stay in the shared mirror, whose path the third command prints as long as the child is in its place. They are listed there together with those of other tasks:
+
+```bash
+git --git-dir <mirror> branch
+git --git-dir <mirror> reflog refs/stash
+```
+
+A standalone clone, whose `.git` is a directory, has them in itself and takes them along.
 
 ### Invalid manifest or config schema
 

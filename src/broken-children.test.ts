@@ -76,7 +76,6 @@ describe('statesParent', () => {
 
   it.each<[string, string]>([
     ['a valid manifest', child],
-    ['an id without quotes, which is a number', `${head}  parent_id: ${PARENT}\n${tail}`],
     ['flow style with an error behind it', `task: {id: c1, parent_id: "${PARENT}"}\nrepos: [\n`],
     ['an error behind the task', `${head}${stated}repos: [\n`],
     ['an error behind the task, with the line ends of Windows', `${head}${stated}repos: [\n`.replaceAll('\n', '\r\n')],
@@ -88,6 +87,13 @@ describe('statesParent', () => {
   ])('finds the parent in %s', (_what, text) => {
     expect(statesParent(text, PARENT)).toBe(true);
     for (const other of ['1234567', '123456789', 'c1', '']) expect(statesParent(text, other), other).toBe(false);
+  });
+
+  // YAML makes a number of both, and of the others the same one.
+  it.each([['1234e567', '1234e568'], ['00123456', '123456']])('compares an id without quotes as it is written: %s', (id, same) => {
+    expect([id, same].map((value) => YAML.parse(value))).toEqual(Array.from({ length: 2 }, () => YAML.parse(id)));
+    const text = `${head}  parent_id: ${id}\n${tail}`;
+    expect([id, same].map((value) => statesParent(text, value))).toEqual([true, false]);
   });
 
   it.each<[string, string]>([
@@ -195,15 +201,21 @@ describe('end of a task with a child whose manifest cannot be read', () => {
     const checkout = path.join(kid, 'repos', 'web');
     await fs.writeFile(path.join(checkout, 'work.txt'), 'work\n');
     git(['add', '.'], checkout);
-    git(['-c', 'user.name=t', '-c', 'user.email=t@example.local', 'commit', '-m', 'child work'], checkout);
+    const as = ['-c', 'user.name=t', '-c', 'user.email=t@example.local'];
+    git([...as, 'commit', '-m', 'child work'], checkout);
     const head = git(['rev-parse', 'HEAD'], checkout).stdout.trim();
+    git(['branch', 'aside'], checkout);
+    await fs.writeFile(path.join(checkout, 'work.txt'), 'later\n');
+    git([...as, 'stash', 'push', '-q', '-m', 'put away'], checkout);
     await fs.appendFile(path.join(kid, manifestRelativePath), 'broken: [\n');
     const { childrenHint } = (await run('end', 'main')).data;
-    const commands = [...childrenHint.matchAll(/`git (-C <checkout> [^`]+)`/g)].map((match: RegExpMatchArray) => match[1]!.replaceAll('<checkout>', checkout).replaceAll('<child-directory>', kid).replaceAll('<repo>', 'web').split(' '));
-    expect(commands).toHaveLength(2);
+    const values = { '<checkout>': checkout, '<child-directory>': kid, '<name>': 'web', '<mirror>': '' };
+    const commands = [...childrenHint.matchAll(/`git (-[^`]+)`/g)].map((match: RegExpMatchArray) => () => match[1]!.split(' ').map((word) => Object.entries(values).reduce((text, [name, value]) => text.replace(name, value), word)));
+    expect(commands).toHaveLength(5);
     // The source has no remote here, so the commit it began with is listed as well.
-    expect(git(commands[0]!).stdout).toMatch(/^[0-9a-f]+ child work\n[0-9a-f]+ init\n$/);
-    git(commands[1]!);
+    expect(git(commands[0]!()).stdout).toMatch(/^[0-9a-f]+ child work\n[0-9a-f]+ init\n$/);
+    git(commands[1]!());
+    values['<mirror>'] = git(commands[2]!()).stdout.trim();
     const moved = path.join(base, 'saved');
     await fs.rename(kid, moved);
     expect(await run('end', 'main', '--execute', '--reclaim-sync')).toMatchObject({ code: 0, data: { mainOperation: 'succeeded' } });
@@ -211,6 +223,9 @@ describe('end of a task with a child whose manifest cannot be read', () => {
     // The checkout is no repository any more, which is why the commits had to be saved before.
     expect(git(['status'], path.join(moved, 'repos', 'web'), true).status).not.toBe(0);
     expect(await fs.readFile(path.join(moved, 'repos', 'web', 'work.txt'), 'utf8')).toBe('work\n');
+    // What is not of HEAD is in the mirror.
+    expect(git(commands[3]!()).stdout).toMatch(/^ *aside$/m);
+    expect(git(commands[4]!()).stdout).toMatch(/^[0-9a-f]+ refs\/stash@\{0\}: .*put away\n$/);
     git(['fetch', path.join(moved, 'web.bundle'), 'HEAD:refs/heads/saved'], source);
     expect(git(['rev-parse', 'saved'], source).stdout.trim()).toBe(head);
   }, externalTimeout(60_000));

@@ -418,7 +418,7 @@ export function unreadableBranches(repoPath: string, { tips, exclusions, without
   const found = [
     ...there.filter(({ ref, bytes }) => !isUtf8(bytes) || wanted.includes(ref)).map(({ ref, bytes }) => {
       const verify = ['rev-parse', '--verify', `${ref}^{commit}`];
-      const answer = git(verify, repoPath, true, env);
+      const answer = git(verify, repoPath, true, english);
       const cause = isUtf8(bytes) ? 'commit' : 'name';
       const at = valueOf.get(ref)!;
       const last = cause === 'name' ? { commit: null } : { ...foundIn(logOf(bytes), at), at };

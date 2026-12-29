@@ -10,7 +10,7 @@ import { acquireHookWorkspaceLock, listHookLocks } from './hooks-lock.js';
 import { publishHookOperation, readHookOperation, type HookOperation } from './hooks-operation-store.js';
 import { hookStore, listHookRuns, newHookId } from './hooks-store.js';
 import { runCli } from './index.js';
-import { readManifest, writePersonalPromptSnapshot } from './manifest.js';
+import { preparePersonalPromptSnapshot, readManifest } from './manifest.js';
 import { scanRepos } from './registry.js';
 import { taskSurfaceContents } from './templates.js';
 import { externalTimeout } from './testing/external-timeout.js';
@@ -186,6 +186,10 @@ describe('prompt sync', () => {
     await setPrompt('One line.');
     await sync('demo', '--execute');
     expect(await read(task, MANIFEST)).toBe(byHand.replace(OLD, 'One line.'));
+    // Only what is behind the old prompt goes with it.
+    await fs.writeFile(file(task, MANIFEST), byHand.replace(OLD, `${OLD} # Mine.`));
+    await sync('demo', '--execute');
+    expect(await read(task, MANIFEST)).toBe(byHand.replace(OLD, 'One line.'));
   });
 
   it('takes tasks as other commands do, each once, and changes nothing when one of them is no active task of the root', async () => {
@@ -261,6 +265,18 @@ describe('a task that prompt sync cannot change', () => {
     expect(await listHookLocks(root)).toEqual([]);
   });
 
+  it('keeps all its files when the manifest cannot take the new prompt', async () => {
+    const task = await start('demo');
+    // Without the anchor, the other value names nothing.
+    const byHand = (await read(task, MANIFEST)).replace(`  personal_prompt: ${OLD}\n`, `  personal_prompt: &rules ${OLD}\n  instructions: *rules\n`);
+    await fs.writeFile(file(task, MANIFEST), byHand);
+    expect((await manifestTask(task)).instructions).toBe(OLD);
+    await setPrompt(NEW);
+    const before = await snapshot(task);
+    expect(await sync('demo', '--execute')).toMatchObject({ changed: [], failed: [{ error: { message: expect.stringContaining('rules') } }] });
+    expect(differences(before, await snapshot(task))).toEqual([]);
+  });
+
   it('is kept by an interrupted operation until that is resolved, unless it has run no Hook', async () => {
     const task = await start('demo');
     await setPrompt(NEW);
@@ -321,7 +337,7 @@ describe('a task that something else works on', () => {
     const link = fs.link.bind(fs);
     vi.spyOn(fs, 'link').mockImplementation(async (from, to) => {
       // Another sync was faster.
-      await writePersonalPromptSnapshot(task, NEW);
+      await (await preparePersonalPromptSnapshot(task, NEW))();
       await link(from, to);
     });
     expect(await sync('demo', '--execute')).toMatchObject({ changed: [], unchanged: names([task]) });
@@ -346,6 +362,24 @@ describe('a task that something else works on', () => {
     expect(await sync('demo', '--execute')).toMatchObject({ changed: [{ change: 'replace', agentsDrifted: false }] });
     expect(await ok('doctor', 'demo')).toMatchObject({ health: 'healthy' });
     expect((await fs.readdir(path.join(task, 'context'))).sort()).toEqual(['current-task.md', 'manifest.yaml', 'notes', 'runs']);
+  });
+
+  it('needs doctor --repair when the prompt is set back after a sync was cut off', async () => {
+    const task = await start('demo');
+    await setPrompt(NEW);
+    const rename = fs.rename.bind(fs);
+    const spy = vi.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+      if (String(to) === file(task, MANIFEST)) throw Object.assign(new Error('cut off'), { code: 'EIO' });
+      await rename(from, to);
+    });
+    expect(await sync('demo', '--execute')).toMatchObject({ failed: [{ error: { message: 'cut off' } }] });
+    spy.mockRestore();
+    await setPrompt(OLD);
+    expect(await sync('demo', '--execute')).toMatchObject({ changed: [], unchanged: names([task]) });
+    expect(await read(task, 'AGENTS.md')).toContain(NEW);
+    await ok('doctor', 'demo', '--repair', '--execute');
+    expect(await read(task, 'AGENTS.md')).toContain(OLD);
+    expect(await read(task, 'AGENTS.md')).not.toContain(NEW);
   });
 
   it('gets no command log and no Hook event', async () => {

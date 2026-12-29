@@ -244,6 +244,40 @@ describe('child status', () => {
     expect((await status()).repos.web).toMatchObject({ ahead: 3, behind: 1, canFastForward: false });
   }, externalTimeout(60_000));
 
+  it('compares in the repository of the parent when that of the child is shallow', async () => {
+    const start = at(ours);
+    const tip = commit(ours, 'child 1', 'child 2', 'child 3');
+    git(['push', '-q', 'origin', 'HEAD'], ours);
+    await fs.rename(theirs, path.join(base, 'worktree'));
+    git(['clone', '-q', `file://${path.join(base, 'web.git')}`, theirs]);
+    await fs.writeFile(path.join(path.resolve(ours, git(['rev-parse', '--git-common-dir'], ours).stdout.trim()), 'shallow'), `${tip}\n`);
+    // The child has both commits, but would count wrong.
+    expect(git(['cat-file', '-t', start], ours).stdout).toBe('commit\n');
+    expect(git(['rev-list', '--left-right', '--count', `${start}...${tip}`], ours).stdout).toBe('1\t1\n');
+    expect((await status()).repos.web).toMatchObject({ parent: { head: start }, ahead: 3, behind: 0, canFastForward: true });
+  }, externalTimeout(60_000));
+
+  it('reads a partial clone in which a file was renamed and its old content is not there', async () => {
+    await fs.rename(theirs, path.join(base, 'worktree'));
+    git(['clone', '-q', `file://${path.join(base, 'web.git')}`, theirs]);
+    const text = Array.from({ length: 50 }, (_, index) => `line ${index}\n`).join('');
+    await fs.writeFile(path.join(theirs, 'old.txt'), text);
+    git(['add', '.'], theirs);
+    const head = commit(theirs, 'a file');
+    const blob = at(theirs, 'HEAD:old.txt');
+    git(['mv', 'old.txt', 'new.txt'], theirs);
+    await fs.appendFile(path.join(theirs, 'new.txt'), 'one more\n');
+    git(['add', '.'], theirs);
+    for (const [key, value] of [['remote.origin.promisor', 'true'], ['remote.origin.partialclonefilter', 'blob:none'], ['extensions.partialClone', 'origin']]) git(['config', key!, value!], theirs);
+    await fs.rm(path.join(theirs, '.git/objects', blob.slice(0, 2), blob.slice(2)));
+    vi.stubEnv('GIT_NO_LAZY_FETCH', '1');
+    expect(git(['status', '--porcelain=v2'], theirs, true).status).not.toBe(0);
+    vi.stubEnv('GIT_NO_LAZY_FETCH', undefined);
+    const { web: compared } = (await status()).repos;
+    expect(compared).toMatchObject({ parent: { branch: 'main', head, hasUncommittedChanges: true }, ahead: 0, behind: 1 });
+    expect(compared).not.toHaveProperty('error');
+  }, externalTimeout(60_000));
+
   it('knows that one commit is itself, also in a shallow repository', async () => {
     const mirror = path.resolve(ours, git(['rev-parse', '--git-common-dir'], ours).stdout.trim());
     await fs.writeFile(path.join(mirror, 'shallow'), `${at(ours)}\n`);

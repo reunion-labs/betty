@@ -79,7 +79,8 @@ const isIn = (relative: string, directory: string) => relative === directory || 
 
 // The text of a file in `context`, or why it is not checked. The file, or a directory above it, can have become something
 // else since it was selected, so it is opened without following a link and without waiting for a pipe. That is only about
-// the last part of the path: before anything is read, what was opened has to be what is there without a link on the way.
+// the last part of the path: before anything is read, what was opened should be what is there without a link on the way. This
+// is no proof: when a directory is replaced again and again just then, a file elsewhere can still be read, though not copied.
 function readText(context: string, file: string, maxBytes: number): { text: string } | { detail: string } {
   const place = path.join(context, file);
   let descriptor: number | undefined;

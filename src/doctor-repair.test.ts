@@ -294,6 +294,23 @@ describe('doctor classifications and repair', () => {
     );
   });
 
+  it('says of the manifest of a newer version what ls says, and not to change it back', async () => {
+    const root = await makeTempDir('betty-doctor-newer-');
+    await initRoot(root);
+    const { taskRoot } = (await startTask(root, 'newer', [], {}, { deps: 'off' })) as { taskRoot: string };
+    const file = path.join(taskRoot, 'context/manifest.yaml');
+    const text = await fs.readFile(file, 'utf8');
+    await fs.writeFile(file, text.replace('schema_version: 3', 'schema_version: 4'));
+    const listed = JSON.parse((await runCli(['--root', root, '--json', 'ls'])).stdout).data as Array<{ error: { hint: string } }>;
+    const newer = await doctorTask(taskRoot);
+    expect(newer).toMatchObject({ ok: false, checks: [{ check: 'file:context/manifest.yaml', state: 'error', hint: listed[0]!.error.hint }] });
+    expect(listed[0]!.error.hint).toMatch(/its schema_version is 4, .* Leave the file as it is, upgrade with `betty update apply --json`/);
+    await expectDoctorSchemaValid(newer);
+    // Any other error of the same kind is still one to repair.
+    await fs.writeFile(file, text.replace(/ {2}created_at: .*\n/, ''));
+    expect(checks(await doctorTask(taskRoot))[0]!.hint).toContain('undo the edit that broke');
+  });
+
   it('keeps unreadable manifests inspectable and reports failed or unverifiable repairs', async () => {
     const invalidRoot = await makeTempDir('betty-doctor-invalid-');
     const invalid = await doctorTask(invalidRoot);

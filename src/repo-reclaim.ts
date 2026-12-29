@@ -124,7 +124,7 @@ export interface UnpushedCommit {
   subject: string;
 }
 
-/** For a Git command whose messages are read and not only shown: Git translates them. */
+/** For a Git command whose messages are read, or are compared with those of another command: Git translates them. */
 export const ENGLISH: NodeJS.ProcessEnv = { LC_ALL: 'C' };
 
 // Whether the revision names a commit that the repository has. A Git that could not be started or was killed has not

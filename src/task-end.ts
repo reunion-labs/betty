@@ -41,7 +41,8 @@ function brokenChildrenHint(children: ChildRef[]): string | undefined {
     `The manifest of a child with \`error\` cannot be read, but states this task as its parent: ${broken.join(', ')}.`,
     `Repair the manifest as its error.hint says (error.details has the file and the place), or, when error.details.subcode is ${SUBCODES.unsupportedFileVersion}, leave it as it is and upgrade with \`${cliName()} update apply --json\`. Then end that child first.`,
     'If the manifest cannot be repaired, move the child out of the way, but save its commits before that. Its checkouts are under repos/ in its directory, and the end of this task cuts them off from their Git data.',
-    'In each checkout, `git -C <checkout> log --oneline HEAD --not --remotes` lists the commits that no remote has: push them, or save them in the directory of the child with `git -C <checkout> bundle create <child-directory>/<repo>.bundle HEAD --not --remotes`.',
+    'In each checkout, `git -C <checkout> log --oneline HEAD --not --remotes` lists the commits that no remote has: push them, or save them in the directory of the child with `git -C <checkout> bundle create <child-directory>/<name>.bundle HEAD --not --remotes`. Take the last part of the path of the checkout as <name>, and another one when two end in the same: the second bundle would replace the first.',
+    'That is only about HEAD. Other branches and stash entries of a worktree stay in the shared mirror, which `git -C <checkout> rev-parse --git-common-dir` names until the child is moved: `git --git-dir <mirror> branch` and `git --git-dir <mirror> reflog refs/stash` list them, together with those of other tasks. A clone, whose .git is a directory, takes them along.',
     'Uncommitted changes are files and move along. Then move the whole directory of the child to a place outside of the agent root, and run this end again.'
   ].join(' ');
 }

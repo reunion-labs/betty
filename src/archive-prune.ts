@@ -29,6 +29,8 @@ export type PruneProblemReason =
   | 'task-active' | 'lock-held' | 'hook-running'
   | 'requires-delete-protected';
 
+const DELETED = 'The archive of this task has been deleted already.';
+
 // How long after its operation an `end` can still be writing its command log.
 const END_LOG_MS = 60_000;
 
@@ -120,7 +122,7 @@ async function selectOne(root: string, input: string): Promise<{ id: string; els
     return {
       input,
       reason: 'not-found',
-      message: deleted.length > 0 ? 'The archive of this task has been deleted already.' : 'No archive has this id, directory name or path.',
+      message: deleted.length > 0 ? DELETED : 'No archive has this id, directory name or path.',
       ...subcodeDetails(SUBCODES.taskNotFound, false)
     };
   }
@@ -218,19 +220,33 @@ interface Inspected {
 
 async function inspect(root: string, id: string, indexed: ArchiveIndexEntry | null, options: ArchivePruneOptions, ownLocks = false): Promise<Inspected> {
   const archive = await readArchive(root, id, indexed);
+  const inspected = await inspectArchive(root, archive, options, ownLocks).catch((error: unknown) => ({ error }));
+  // Another `archive prune` can delete it meanwhile. Whatever was seen of it then, or failed, says nothing.
+  if (!(await mayBeThere(archive.archiveRoot))) {
+    return { archive, contents: [], problems: [{ id, reason: 'not-found', message: DELETED, ...subcodeDetails(SUBCODES.taskNotFound, false) }] };
+  }
+  if ('error' in inspected) {
+    throw inspected.error;
+  }
+  return { archive, ...inspected };
+}
+
+async function inspectArchive(root: string, archive: FullArchive, options: ArchivePruneOptions, ownLocks: boolean): Promise<Omit<Inspected, 'archive'>> {
+  const { id } = archive;
   const problem = await directoryProblem(root, archive);
   if (problem) {
-    return { archive, contents: [], problems: [problem] };
+    return { contents: [], problems: [problem] };
   }
   const problems = await activityProblems(root, id, archive.manifest!.task.slug, ownLocks);
   const contents = await protectedContents(archive.archiveRoot);
   if (contents.length > 0 && options.execute && !options.deleteProtected) {
     problems.push({ id, reason: 'requires-delete-protected', message: `The archive holds what may be the only copy of work, so it is only deleted with ${DELETE_PROTECTED}.`, protected: contents });
   }
-  return { archive, contents, problems };
+  return { contents, problems };
 }
 
-function refusal(problems: PruneProblem[]): CliError {
+/** `kept` says what was not deleted: other archives can be gone already when the last look at one finds something. */
+function refusal(problems: PruneProblem[], kept: string): CliError {
   // One error has one subcode: that of the first problem, when it is that of all of them, or when all of them pass by
   // themselves, so that a caller knows to try again.
   const [{ subcode }] = problems;
@@ -239,7 +255,7 @@ function refusal(problems: PruneProblem[]): CliError {
     problems,
     ...(subcode !== undefined && (retryable || problems.every((problem) => problem.subcode === subcode)) ? subcodeDetails(subcode, retryable) : {})
   };
-  const hint = `Nothing was deleted. details.problems has every reason.${problems.some((problem) => problem.reason === 'requires-delete-protected')
+  const hint = `${kept} details.problems has every reason.${problems.some((problem) => problem.reason === 'requires-delete-protected')
     ? ` Look at what each archive holds, and pass ${DELETE_PROTECTED} only when none of it is needed any more: there is no way back.` : ''}`;
   return problems.every((problem) => BLOCKING.has(problem.reason))
     ? blockingError('Archives cannot be deleted now.', hint, details)
@@ -255,7 +271,7 @@ async function deleteArchive(root: string, { id, archiveRoot, manifest, indexed 
     try {
       const { problems } = await inspect(root, id, indexed, options, true);
       if (problems.length > 0) {
-        throw refusal(problems);
+        throw refusal(problems, 'This archive was not deleted.');
       }
       await fs.rename(archiveRoot, leftover);
     } finally {
@@ -296,7 +312,7 @@ export async function pruneArchives(root: string, inputs: string[], options: Arc
     }
   }
   if (problems.length > 0) {
-    throw refusal(problems);
+    throw refusal(problems, 'Nothing was deleted.');
   }
   const measure = archiveMeter(options.sizeLimits);
   const archives: PrunedArchive[] = [];

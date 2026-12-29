@@ -81,7 +81,7 @@ async function delivery(): Promise<any> {
   expect(plan.block.includes('<unreadable-branches>')).toBe(unreadable !== undefined);
   if (unreadable || web.delivery.error?.reason) expect(web.delivery).toMatchObject({ unpushed: null, error: { reason: 'unreadable-branches', branches: unreadable.branches } });
   // Where Git cannot answer, `end` blocks and lists nothing, which is not the same as nothing to push.
-  if (plan.block.some((entry: string) => entry.startsWith('<git-'))) expect(web.delivery).toMatchObject({ unpushed: null, error: { status: expect.any(Number) } });
+  if (!unreadable && plan.block.some((entry: string) => entry.startsWith('<git-'))) expect(web.delivery).toMatchObject({ unpushed: null, error: { status: expect.any(Number) } });
   else if (web.delivery.unpushed !== null) expect(web.delivery.unpushed).toBe(plan.unpushed.length);
   return web.delivery;
 }
@@ -226,6 +226,9 @@ async function fakeGit(pattern: string, script: string): Promise<void> {
   if (!process.env.PATH!.startsWith(base)) vi.stubEnv('PATH', `${path.join(base, 'bin')}:${process.env.PATH}`);
 }
 
+/** What Git says on stderr when nothing is asked of its language. */
+const run_ = (args: string, repo: string) => git(args.split(' '), repo, true).stderr;
+
 /** A number that is not known because of these branches, each given as its name, cause and what Git said. */
 const unread = (...branches: Array<[string, string, unknown?]>) =>
   ({ reason: 'unreadable-branches', branches: branches.map(([branch, cause, stderr = expect.any(String)]) => expect.objectContaining({ branch, cause, stderr })) });
@@ -258,6 +261,44 @@ describe('a branch that cannot be read', () => {
     // A name for a branch that does not exist holds nothing.
     git(['symbolic-ref', 'refs/heads/alias', 'refs/heads/none'], checkout);
     expect(await delivery()).toEqual({ commits: 1, unpushed: 3 });
+  }, externalTimeout(60_000));
+
+  it('is found out and shown in English, whatever language Git speaks otherwise', async () => {
+    const { checkout, branch } = await startClone();
+    git(['checkout', '-q', '-b', 'side'], checkout);
+    const tip = commit(checkout, 'one');
+    git(['checkout', '-q', branch], checkout);
+    vi.stubEnv('LC_ALL', 'xx_XX.UTF-8');
+    await fakeGit('*', 'if [ "$LC_ALL" != C ]; then "$GIT" "$@" 2> "$0.said"; code=$?; sed "s/ignoring broken ref/ref cassée ignorée/; s/fatal:/fatal :/" "$0.said" >&2; exit $code; fi');
+    const file = path.join(checkout, '.git/refs/heads/side');
+    await without(file, '', async () => {
+      expect(run_('for-each-ref', checkout)).toContain('ref cassée ignorée');
+      expect((await read()), 'the ref').toEqual({ commits: 0, unpushed: null, error: unread(['side', 'file', 'warning: ignoring broken ref refs/heads/side']) });
+    });
+    await without(path.join(checkout, '.git/objects', tip.slice(0, 2), tip.slice(2)), null, async () => {
+      expect(run_(`cat-file commit ${tip}`, checkout)).toContain('fatal :');
+      expect((await read()), 'the commit').toEqual({ commits: 0, unpushed: null, error: unread(['side', 'commit', expect.stringContaining('fatal: ')]) });
+      // `end` runs Git in the language of the user, but not for this.
+      const { branches } = (await run('end', 'demo', '--dry-run')).plan.web.errors.find((error: any) => error.reason === 'unreadable-branches');
+      expect(branches).toEqual((await read()).error.branches);
+      expect(branches).toHaveLength(1);
+    });
+  }, externalTimeout(60_000));
+
+  it('is named also when Git cannot count the commits of HEAD', async () => {
+    const { checkout, branch } = await startClone();
+    const gone = commit(checkout, 'one');
+    commit(checkout, 'two');
+    git(['checkout', '-q', '-b', 'side'], checkout);
+    commit(checkout, 'three');
+    git(['checkout', '-q', branch], checkout);
+    await without(path.join(checkout, '.git/objects', gone.slice(0, 2), gone.slice(2)), null, async () => {
+      expect((await read()).error).toMatchObject({ command: expect.stringMatching(/^git rev-list --count HEAD /), stderr: expect.stringContaining(gone) });
+      await without(path.join(checkout, '.git/refs/heads/side'), '', async () => {
+        // The helper compares with the plan of `end`, which has both.
+        expect(await delivery()).toEqual({ commits: null, unpushed: null, error: unread(['side', 'file']) });
+      });
+    });
   }, externalTimeout(60_000));
 
   it('leaves it unknown in a worktree when HEAD is elsewhere, and not when the branch was deleted or belongs to another task', async () => {
@@ -336,6 +377,15 @@ describe('a branch that cannot be read', () => {
 });
 
 describe('a repository that changes or a Git that is killed meanwhile', () => {
+  it('has no error when no Git command failed: a start commit that nobody can pass to one', async () => {
+    const { taskRoot, checkout } = await start();
+    commit(checkout, 'one');
+    await setBase(taskRoot, 'a\0b');
+    // The end of the task fails for it. `run` checks the result of status against its schema.
+    expect((await runCli(['--json', 'end', 'demo', '--dry-run'], { root })).stderr).toContain('null bytes');
+    expect(await read()).toEqual({ commits: null, unpushed: null });
+  });
+
   it('leaves the number unknown and does not fail status', async () => {
     const { checkout } = await startClone();
     commit(checkout, 'one');

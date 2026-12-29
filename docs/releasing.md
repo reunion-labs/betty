@@ -31,7 +31,7 @@ Do this once, the first time this repository releases through the workflow.
 
 ## Steps
 
-1. **Version bump pull request.** Move the `## Unreleased` entries in `CHANGELOG.md` under a new `## <version> — <date>` heading and leave an empty `## Unreleased`. Then run `npm version <version> --no-git-tag-version`: its `version` script syncs the bundled skill version, checks that the changelog has the section, and stages both. Merge after CI is green.
+1. **Version bump pull request.** Move the `## Unreleased` entries in `CHANGELOG.md` under a new heading `## <version> — <title>`, whose title says in a few words what the release is about, and leave an empty `## Unreleased`. Then run `npm version <version> --no-git-tag-version`: its `version` script syncs the bundled skill version, checks that the changelog has the section, and stages both. Merge after CI is green.
 2. **Make the tag.** Use Node 22 and a new clone, so that nothing but the merge commit goes into the package:
 
    ```bash
@@ -78,7 +78,7 @@ Do this once, the first time this repository releases through the workflow.
    BETTY_ROOT=$(mktemp -d) "$prefix/bin/betty" init --json
    ```
 
-   npm scans a new version for malware first, so it can take a few minutes until it is there. If `npm view` or the installation does not see it yet, wait; do not publish again. `BETTY_SKIP_AUTO_SKILL_INSTALL=1` keeps this installation from touching user-global skill directories. `dist.attestations` is only present for versions released through the workflow.
+   npm scans a new version for malware first, so it can take a few minutes until it is there. If `npm view` or the installation does not see it yet, wait; do not publish again. The version can be listed, and be `latest`, some minutes before its package can be downloaded, and new installations fail in between. The release is only done when the installation above works, also when you run it again a few minutes later with a new `prefix` and `--cache "$(mktemp -d)"`. `BETTY_SKIP_AUTO_SKILL_INSTALL=1` keeps this installation from touching user-global skill directories. `dist.attestations` is only present for versions released through the workflow.
 6. **Create the GitHub release** from the tag, with the changelog section as notes.
 
 ## When a run fails

@@ -513,8 +513,9 @@ async function takeOverDeadLock(paths: PoolPaths, dead: PoolLockOwner | null, st
       return false;
     }
     // A process that was suspended here may have been followed by another turn, or outlived it. That turn removes the
-    // markers in their order, its own last, so they are looked at in reverse. The time is looked at last: only a
-    // process that is suspended between this line and the removal can still remove the lock of the one that followed.
+    // markers in their order, its own last, so they are looked at in reverse. The time is looked at last. This leaves one
+    // gap: a process is suspended between this line and the removal, and goes on after five minutes, while another takeover
+    // is under way or has ended. One of the two, this one or the other, can then remove a lock that was just taken.
     if ((await exists(takeoverMarker(paths, dead, turn + 1))) || (await readLockRecord(marker))?.nonce !== owner.nonce || !isRecent(owner)) {
       return false;
     }

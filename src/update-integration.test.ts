@@ -248,7 +248,8 @@ async function registryFixture(cliOnly = false, options: PackageFixtureOptions =
   let visibleVersions = ['2.3.0', '2.3.1', '2.4.0-beta.1', '3.0.0'];
   const server = createServer((request, response) => {
     const requestPath = decodeURIComponent(request.url || '').split('?')[0];
-    requests.push(requestPath);
+    // Something on the machine can look at every port that opens. The CLI never asks a registry for `/`.
+    if (requestPath !== '/') requests.push(requestPath);
     const send = () => {
       if (response.destroyed) return;
       if (requestPath.startsWith('/tarballs/')) {

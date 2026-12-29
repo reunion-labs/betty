@@ -325,15 +325,16 @@ export async function writeManifest(taskRoot: string, manifest: Manifest): Promi
 /**
  * Replaces the snapshot of the personal prompt, `''` with `null`, and nothing else. `prompt sync` does this to many tasks
  * in one go, so a manifest that somebody edited by hand, as `task.instructions` asks for, keeps its comments, quoting and
- * order of keys, which writeManifest would drop.
+ * order of keys, which writeManifest would drop. Nothing is written before the returned function is called: by then the new
+ * text is known to be a valid manifest.
  */
-export async function writePersonalPromptSnapshot(taskRoot: string, prompt: string): Promise<void> {
+export async function preparePersonalPromptSnapshot(taskRoot: string, prompt: string): Promise<() => Promise<void>> {
   const filePath = path.join(taskRoot, manifestRelativePath);
   const document = YAML.parseDocument(await fs.readFile(filePath, 'utf8'));
   document.setIn(['task', 'personal_prompt'], document.createNode(prompt || null));
   const text = document.toString({ lineWidth: 0 });
   validateManifest(YAML.parse(text), filePath);
-  await atomicWrite(filePath, text);
+  return () => atomicWrite(filePath, text);
 }
 
 function assertValidRefComponent(value: string, label: string): void {
