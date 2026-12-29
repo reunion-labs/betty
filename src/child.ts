@@ -23,6 +23,7 @@ import { doctorAllowsLifecycle, findTaskRootsBySlug, globalHookEvents, taskId } 
 import { activeTaskAt, findActiveTaskById, taskRef, type ActiveTask } from './task-relations.js';
 import { resolveTask } from './task-resolver.js';
 import { recordStartFailure, renderTaskFiles, workspaceFileName } from './templates.js';
+import { linkWarnings, linkWarningsHint } from './return-links.js';
 import { addWorktreeAtCommit, worktreeCommonDirMatches } from './worktree.js';
 import type { ContextSeed, Manifest, ManifestRepo } from './types.js';
 import { cliName } from './distribution.js';
@@ -149,20 +150,22 @@ async function symlinkFreeTarget(base: string, segments: string[]): Promise<{ fo
 }
 
 // A copy must never read from, or point back to, anywhere else, so a selected
-// directory may only hold regular files and directories.
-async function plainTreeProblem(target: string, label: string): Promise<string | null> {
+// directory may only hold regular files and directories. `files` gets the label of
+// every file.
+async function plainTreeProblem(target: string, label: string, files: string[] = []): Promise<string | null> {
   const stat = await fs.lstat(target);
   if (stat.isSymbolicLink()) {
     return `${label} is a symbolic link.`;
   }
   if (stat.isFile()) {
+    files.push(label);
     return null;
   }
   if (!stat.isDirectory()) {
     return `${label} is not a regular file or directory.`;
   }
   for (const entry of (await fs.readdir(target)).sort()) {
-    const reason = await plainTreeProblem(path.join(target, entry), `${label}/${entry}`);
+    const reason = await plainTreeProblem(path.join(target, entry), `${label}/${entry}`, files);
     if (reason) {
       return reason;
     }
@@ -624,6 +627,11 @@ export async function returnChildResults(root: string, childInput: string, paths
   }
 }
 
+// Paths in the child's context/ that are never handed back.
+function neverHandedBack(segments: string[]): boolean {
+  return segments[0] === 'manifest.yaml' || segments[0] === 'runs' || segments.includes('.git');
+}
+
 async function handBack(root: string, given: GivenChild, paths: string[], options: ChildReturnOptions): Promise<Record<string, unknown>> {
   const { child: listed, parent } = await activeChildAndParent(root, given, {
     child: 'a task that is ending cannot hand back results.',
@@ -636,13 +644,14 @@ async function handBack(root: string, given: GivenChild, paths: string[], option
   const destinationDir = `${RESULTS_DIR}/${listed.name}`;
   const problems: Problem[] = [];
   const entries: Array<{ path: string; destination: string; replaced: boolean }> = [];
+  const files: string[] = [];
   for (const raw of paths) {
     const segments = pathSegments(raw);
     if (!segments) {
       problems.push({ kind: 'path', path: raw, reason: 'Use a path relative to the child task context/ directory without ".", ".." or empty segments.' });
       continue;
     }
-    if (segments[0] === 'manifest.yaml' || segments[0] === 'runs' || segments.includes('.git')) {
+    if (neverHandedBack(segments)) {
       problems.push({ kind: 'path', path: raw, reason: 'Task identity, run records and Git metadata are never handed back.' });
       continue;
     }
@@ -657,7 +666,7 @@ async function handBack(root: string, given: GivenChild, paths: string[], option
     }
     const source = await symlinkFreeTarget(path.join(childRoot, 'context'), segments);
     const reason = source.reason
-      ?? (source.found ? await plainTreeProblem(path.join(childRoot, 'context', ...segments), relative) : 'The path does not exist in the child task context/.');
+      ?? (source.found ? await plainTreeProblem(path.join(childRoot, 'context', ...segments), relative, files) : 'The path does not exist in the child task context/.');
     if (reason) {
       problems.push({ kind: 'path', path: raw, reason });
       continue;
@@ -677,12 +686,26 @@ async function handBack(root: string, given: GivenChild, paths: string[], option
   if (problems.length > 0) {
     throw validationError('The hand-back selection is not valid.', 'Fix every entry in details.problems; nothing was copied.', { problems });
   }
+  const warnings = linkWarnings({
+    childRoots: [childRoot, await fs.realpath(childRoot)],
+    parentRoot: parent.root,
+    destination: destinationDir,
+    paths: entries.map((entry) => entry.path),
+    files,
+    takes: (relative) => {
+      const segments = pathSegments(relative);
+      return segments !== null && !neverHandedBack(segments);
+    }
+  });
+  const warningsHint = linkWarningsHint(warnings);
   const result = {
     dryRun: Boolean(options.dryRun),
     child: taskRef(listed),
     parent: taskRef(parent),
     destination: destinationDir,
-    files: entries
+    files: entries,
+    warnings,
+    ...(warningsHint ? { warningsHint } : {})
   };
   if (options.dryRun) {
     return result;

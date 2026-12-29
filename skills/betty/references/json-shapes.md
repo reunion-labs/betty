@@ -92,7 +92,7 @@ With the global `--brief`, a result with a doctor report also has `brief: true`.
 | `add-repo --dry-run` | `add-repo-result` | `dryRun`, `taskRoot`, `task`, `addedRepos`, `alreadyPresentRepos`, `hooks`, `hookOrder`, `repoHooks`, `dependencies` | `warning`, `restorePointHints` |
 | `child create` | `child-create-result` | `taskRoot`, `workspaceFile`, `workspacePath`, `task`, `parent`, `repos`, `inputs`, `repoLocalFiles`, `receipt`, `doctor`, `mainOperation`, `hooks`, `dependencies` | `hooksWaitCommand`, `maintenanceError`, `callerFollowUps` |
 | `child create --dry-run` | `child-create-result` | `dryRun`, `taskRoot`, `task`, `parent`, `repos`, `inputs`, `repoLocalFiles`, `receipt`, `hooks`, `hookOrder`, `repoHooks`, `dependencies` | |
-| `child return` | `child-return-result` | `dryRun`, `child`, `parent`, `destination`, `files` | |
+| `child return` | `child-return-result` | `dryRun`, `child`, `parent`, `destination`, `files`, `warnings` | `warningsHint` |
 | `remove-repo` | `remove-repo-result` | `dryRun`, `taskRoot`, `task`, `force`, `removedRepos`, `alreadyRemovedRepos`, `repos`, `plan`, `restorePoints`, `workspaceFile`, `workspacePath`, `doctor` | |
 | `remove-repo --dry-run` | `remove-repo-result` | `dryRun`, `taskRoot`, `task`, `force`, `hasBlock`, `requiresForce`, `removedRepos`, `alreadyRemovedRepos`, `repos`, `plan`, `restorePoints`, `workspaceFile`, `workspacePath` | |
 | `restore-repo` | `restore-repo-result` | `dryRun`, `taskRoot`, `task`, `restoredRepos`, `alreadyRestoredRepos`, `repos`, `restorePoints`, `verification`, `workspaceFile`, `workspacePath`, `doctor` | `quarantined` |
@@ -113,6 +113,7 @@ With the global `--brief`, a result with a doctor report also has `brief: true`.
 | `gc` | `gc-result` | `reaped`, `skipped` | `hint` |
 
 - `start` and the other lifecycle commands: an entry of `hooks` has `event` and `runs`, or `event` and `error` when the Hooks of the event could not be planned or started. A run has `id`, `hookId`, `repo`, `status`, `mode`, `error`, `exitCode`, `stdoutPath`, `stderrPath` and `retryOf`.
+- `child return`: an entry of `warnings` has `file`, `line`, `link` and `reason`, with `path` for `not-returned` and `detail` for `not-checked`. `file`, `line` and `link` can be `null` for `not-checked`. `warnings` is `[]` when the check was completed and found no broken link among those it looks at. That is not every link: it leaves out those in HTML and in files other than `.md`, paths that begin with `~/` or a drive letter, absolute paths outside of the child task, and a name such as `gone.go:80` when there is no such file.
 - `child create`: an entry of `repos` has `repo`, `path`, `parentBranch`, `baseSha` and `taskBranch`.
 - `prompt sync`: `ok` is `true` although tasks failed, so read `failed` (`name`, `taskRoot` and `error`, as in a failure envelope). `changed` has `name`, `id`, `taskRoot`, `change`, `previousChars`, `chars` and `agentsDrifted` of each task; `unchanged` has directory names only. `notice` is there when `changed` is not empty.
 - `archive prune`: an item of `archives` is one of `archive ls` with `size`, `requires` and `protected` as an array of `{ kind, path, files, items }`. `removed` is there with `--execute`. When something is refused or fails, read `error.details.problems`, or `removed` and `failed`.

@@ -1323,7 +1323,8 @@ describe('child return', () => {
       files: [
         { path: 'result.md', destination: `${destination}/result.md`, replaced: false },
         { path: 'artifacts', destination: `${destination}/artifacts`, replaced: false }
-      ]
+      ],
+      warnings: []
     };
 
     const dry = await cli('child', 'return', childName, '--path', 'result.md', '--path', 'artifacts/', '--path', 'result.md', '--dry-run');
@@ -1411,7 +1412,8 @@ describe('child return', () => {
       files: [
         { path: 'result.md', destination: `${destination}/result.md`, replaced: false },
         { path: 'artifacts', destination: `${destination}/artifacts`, replaced: false }
-      ]
+      ],
+      warnings: []
     };
 
     const dry = await cli('child', 'return', linkedChild, '--path', 'result.md', '--path', 'artifacts', '--dry-run');
@@ -1440,7 +1442,8 @@ describe('child return', () => {
       child: plan.child,
       parent: plan.parent,
       destination,
-      files: [{ path: 'result.md', destination: `${destination}/result.md`, replaced: true }]
+      files: [{ path: 'result.md', destination: `${destination}/result.md`, replaced: true }],
+      warnings: []
     };
     const replacedDry = await cli('child', 'return', childThroughTasks, '--path', 'result.md', '--replace', '--dry-run');
     expect(replacedDry.code).toBe(0);
@@ -1549,7 +1552,8 @@ describe('child return', () => {
         child: { id: childId, slug: 'kid', name: childName, root: childRoot },
         parent: { id: parent.id, slug: 'parent', name: parent.name, root: parent.root },
         destination,
-        files: [{ path: 'result.md', destination: `${destination}/result.md`, replaced: true }]
+        files: [{ path: 'result.md', destination: `${destination}/result.md`, replaced: true }],
+        warnings: []
       });
       blocked = await cli('child', 'return', childName, '--path', 'result.md', '--replace');
       expect((await listHookLocks(root)).map((lock) => lock.taskId)).toEqual(['operation:kid']);
@@ -1632,7 +1636,8 @@ describe('child return', () => {
       child: { id: childId, slug: 'kid', name: childName, root: childRoot },
       parent: { id: parent.id, slug: 'parent', name: parent.name, root: parent.root },
       destination,
-      files: [{ path: 'result.md', destination: `${destination}/result.md`, replaced: true }]
+      files: [{ path: 'result.md', destination: `${destination}/result.md`, replaced: true }],
+      warnings: []
     });
     expect(await fs.readFile(resultDest, 'utf8')).toBe('result v2\n');
     expect(await listHookLocks(root)).toEqual([]);

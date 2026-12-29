@@ -32,7 +32,29 @@
             },
             "additionalProperties": false
           }
-        }
+        },
+        "warnings": {
+          "type": "array",
+          "maxItems": 101,
+          "description": "The local links in the Markdown files (.md) handed back that will not work in the parent, and what was not checked. Empty when the check was completed and found no broken link among those it looks at; it does not look at links in HTML, addresses, paths that begin with ~/ or a drive letter, absolute paths outside of the child task directory, or a name with a line number and without a slash (gone.go:80) when there is no such file. They change neither the copy nor the exit code. Absent from results of earlier versions.",
+          "items": {
+            "type": "object",
+            "required": ["file", "line", "link", "reason"],
+            "properties": {
+              "file": { "type": ["string", "null"], "minLength": 1, "description": "The Markdown file, relative to the child task context/; null for the last item when the check stopped at a limit." },
+              "line": { "type": ["integer", "null"], "minimum": 1, "description": "The line of the first link in the file that leads there." },
+              "link": { "type": ["string", "null"], "description": "The destination of the link as it is written, cut after 300 characters; null when the item is about a whole file or the whole check." },
+              "reason": {
+                "enum": ["not-returned", "missing", "not-returnable", "outside-context", "absolute-path", "not-checked"],
+                "description": "not-returned: the file stays in the child task, and path has the value for --path. missing: it is not in the child task either. not-returnable: it is there, but child return never copies it (manifest.yaml, runs/, .git, behind a symbolic link). outside-context: the link leaves context/. absolute-path: an absolute path into the child task directory. not-checked: detail says what was not checked and why: a file that was skipped, a link that is too long, a place that cannot be looked up, a symbolic link in the parent that leads nowhere, or, in the last item, all that was left when the check stopped at a limit."
+              },
+              "path": { "type": "string", "minLength": 1, "description": "Only for not-returned: what to pass as --path as well. The paths of all items can usually be passed together, because a file in a directory that is needed as well has the directory. Refused are a path with a symbolic link or a special file in it, and two that differ only in upper and lower case." },
+              "detail": { "type": "string", "minLength": 1, "description": "Only for not-checked." }
+            },
+            "additionalProperties": false
+          }
+        },
+        "warningsHint": { "type": "string", "minLength": 1, "description": "Present exactly when warnings is not empty: what to do about each reason that occurs." }
       },
       "additionalProperties": false
     },
