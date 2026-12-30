@@ -106,7 +106,7 @@ What the CLI deliberately does not do is collected in [Boundaries](architecture.
 
 ## Adding a key to a file
 
-Several versions of the CLI can work on one root, and an automatic update reaches them at different times. So before you add a key to `context/manifest.yaml`, `repos.yaml`, `businesses.yaml`, `config.yaml`, `pool.yaml`, `plugins.yaml`, `launch.yaml` or a Hook file (`hooks.json`, `hooks.d/`), ask what a version does that does not know it. Since the version after 0.4.0 it ignores the key, warns, and keeps it when it writes the file ([Warnings](cli-contract.md#warnings)).
+Several versions of the CLI can work on one root, and an automatic update reaches them at different times. So before you add a key to `context/manifest.yaml`, `repos.yaml`, `businesses.yaml`, `config.yaml`, `pool.yaml`, `plugins.yaml`, `launch.yaml` or a Hook file (`hooks.json`, `hooks.d/`), ask what a version does that does not know it. Since 0.5.0 it ignores the key, warns, and keeps it when it writes the file ([Warnings](cli-contract.md#warnings)).
 
 - **Nothing bad happens when it is ignored**: add the key as an optional one and leave `schema_version` as it is. Examples are a display name, a hint for a person, or a setting whose absence only makes something slower.
 - **Something wrong happens when it is ignored**: raise `schema_version`, so that an older version refuses the file with `unsupported-file-version` and says to upgrade. That is so when the older version would protect less (delete or change what the key protects, run what it turns off), lose data, or read another key with a meaning that the new one changes.

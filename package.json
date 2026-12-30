@@ -1,6 +1,6 @@
 {
   "name": "@reunion-labs/betty",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Agent-first CLI core for isolated multi-repo task workspaces, with a plugin API.",
   "type": "module",
   "license": "MIT",

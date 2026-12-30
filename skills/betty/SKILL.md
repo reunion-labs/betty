@@ -2,7 +2,7 @@
 name: betty
 description: "Use betty to manage local multi-repo task workspaces: locate tasks, open a local task in Cursor, Codex or Claude or hand over a remote one, initialize the repo registry, create, add repositories to, remove and restore repositories of, list, resume, inspect and end tasks, find what is left on the disk or damaged in the agent root, and check lifecycle Hooks plus AGENTS.md, current-task and the manifest."
 metadata:
-  version: "0.4.0"
+  version: "0.5.0"
 ---
 
 # Betty Guide
