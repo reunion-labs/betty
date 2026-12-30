@@ -7,7 +7,7 @@ import { assertHookOperationAvailable } from './hooks-operation-store.js';
 import { cliName } from './distribution.js';
 import { blockingError, validationError } from './errors.js';
 import { ensureDir, readJson, writeJson } from './fsutil.js';
-import { hookInterpreter, planHooks, readHookConfig, reposWithHooksOff, type HookEvent, type HookPlanEntry, type HookExecutor } from './hooks-config.js';
+import { hookInterpreter, planHooks, readHookSnapshot, reposWithHooksOff, type HookEvent, type HookPlanEntry, type HookExecutor } from './hooks-config.js';
 import { acquireHookWorkspaceLock } from './hooks-lock.js';
 import { assertCallerConfirmation } from './hooks-order.js';
 import { interruptedBy, watchInterrupts } from './hooks-interrupt.js';
@@ -112,7 +112,7 @@ async function superviseHookRun(root: string, id: string): Promise<HookRun> {
   const beat = () => { heartbeat = heartbeat.then(async () => { run.heartbeatAt = new Date().toISOString(); await saveRun(root, run); }); };
   const timer = setInterval(beat, 1000);
   try {
-    const config = await readHookConfig(run.snapshotRoot, run.scope, run.repo?.subdirectory);
+    const config = await readHookSnapshot(run);
     if (!config || config.digest !== run.snapshotDigest) throw validationError('Hook snapshot integrity check failed.');
     if (!run.hook.enabled) throw validationError('Disabled Hooks never run.');
     const contextPath = path.join(path.dirname(run.stdoutPath), 'context.json');
@@ -183,7 +183,7 @@ async function startRun(root: string, run: HookRun, result?: HookContext['result
         await fs.access(run.context.execution.cwd);
       }
       if (run.hook.type === 'prompt' && run.hook.executor === 'caller') {
-        const config = await readHookConfig(run.snapshotRoot, run.scope, run.repo?.subdirectory);
+        const config = await readHookSnapshot(run);
         if (!config || config.digest !== run.snapshotDigest) throw validationError('Hook snapshot integrity check failed.');
         // The calling Agent performs it: before a confirmed operation, or as a
         // follow-up the command returns. Nothing waits for its outcome.
@@ -310,7 +310,7 @@ export async function retryHook(root: string, id: string, key: string, ackUnknow
   if (run.scope === 'repo' && (await reposWithHooksOff(root)).has(run.repo!.name)) {
     throw blockingError('Hooks are turned off for this repo.', 'Remove `hooks: false` from its entry in the repo registry (repos.yaml) to retry.', { repo: run.repo!.name });
   }
-  const config = await readHookConfig(run.snapshotRoot, run.scope, run.repo?.subdirectory);
+  const config = await readHookSnapshot(run);
   if (!config || config.digest !== run.snapshotDigest) throw validationError('Hook snapshot integrity check failed.');
   const interpreterPath = await hookInterpreter(run.hook, run.configPath);
   if (run.hook.type !== 'prompt' && run.hook.interpreter && !interpreterPath) {

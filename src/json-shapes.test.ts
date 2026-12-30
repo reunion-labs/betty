@@ -107,6 +107,7 @@ beforeAll(async () => {
     await fs.writeFile(path.join(hooked, directory, '.betty', 'hooks.json'), JSON.stringify({ schema_version: 1, hooks: [] }));
   }
   await show('hooks inspect', 'hooks', 'inspect', hooked);
+  await show('hooks inspect', 'hooks', 'inspect');
   await show('hooks locks', 'hooks', 'locks');
   await show('hooks prune', 'hooks', 'prune');
   await show('hooks status --task', 'hooks', 'status', '--task', 'demo');
@@ -222,9 +223,11 @@ it('describes the nested shapes that a guess gets wrong', () => {
   expect(endedById.runs.length).toBeGreaterThan(0);
   expect(endedBySlug).toEqual({ runs: [], readiness: 'unverified' });
   expect(changed.repos.web.dirty).toEqual([' M README.md', '?? new.txt']);
-  const [none, both] = printed.get('hooks inspect')!;
+  const [none, both, user] = printed.get('hooks inspect')!;
   expect(none).toEqual({ configPath: null, hooks: [], configs: [] });
   expect(both.configs.map((config: any) => config.subdirectory)).toEqual([undefined, 'sub']);
+  expect(user.configs).toEqual([{ configPath: user.configPath, digest: user.digest, hooks: user.hooks, resources: user.resources }]);
+  expect(user).toMatchObject({ integrationsDir: path.join(path.dirname(user.configPath), 'hooks.d'), skipped: [] });
   const checks = printed.get('doctor <task>')![0].checks;
   for (const field of ['check', 'ok', 'state', 'category']) expect(checks.every((check: object) => field in check)).toBe(true);
 });

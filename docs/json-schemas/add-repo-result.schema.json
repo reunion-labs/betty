@@ -496,6 +496,10 @@
                               "type": "string",
                               "minLength": 1
                             },
+                            "configPath": {
+                              "type": "string",
+                              "description": "The file of the Hook, only when it is one of an integration (hooks.d/ in the user configuration directory): two integrations can use the same hookId."
+                            },
                             "repo": {
                               "type": [
                                 "string",
@@ -1411,6 +1415,10 @@
                   "type": "string",
                   "minLength": 1
                 },
+                "configPath": {
+                  "type": "string",
+                  "description": "The file of the Hook, only when it is one of an integration (hooks.d/ in the user configuration directory): two integrations can use the same hookId."
+                },
                 "scope": {
                   "enum": [
                     "global",
@@ -1484,6 +1492,10 @@
           "hookId": {
             "type": "string",
             "minLength": 1
+          },
+          "configPath": {
+            "type": "string",
+            "description": "The file of the Hook, only when it is one of an integration (hooks.d/ in the user configuration directory): two integrations can use the same hookId."
           },
           "scope": {
             "enum": [

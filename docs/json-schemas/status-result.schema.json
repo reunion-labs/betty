@@ -56,6 +56,7 @@
                 "properties": {
                   "id": { "type": "string", "pattern": "^[a-f0-9-]{36}$" },
                   "hookId": { "type": "string", "minLength": 1 },
+                  "configPath": { "type": "string", "description": "The file of the Hook, only when it is one of an integration (hooks.d/ in the user configuration directory): two integrations can use the same hookId." },
                   "repo": { "type": ["string", "null"], "description": "Name of the repository whose Hook this is; null for a global Hook." },
                   "status": { "enum": ["prepared", "queued", "running", "succeeded", "failed", "timed-out", "unknown", "disabled", "abandoned", "handed-off"] },
                   "mode": { "enum": ["sync", "async"] },

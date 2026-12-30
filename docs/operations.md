@@ -106,12 +106,13 @@ The child and its parent never synchronize. `child status <child>` shows how far
 
 ## Lifecycle Hooks and dependencies
 
-Dependency installation is an explicit Repo Hook. Betty does not infer a package manager or automatically install anything. Commit `<repo>/.betty/hooks.json` for `workspace.create.after` and `workspace.repos.added`; global workspace Hooks live in user-config `hooks.json` with no root/workspace override or filter. A Hook runs only when its config sets `enabled: true`; Repo Hooks are maintained by the repository's owners and need no separate approval. To skip every Hook of a repository, set `hooks: false` on its entry in `repos.yaml` (or `repo add <name> ... --no-hooks`); start, add-repo, end and retry read it each time, so it also covers existing workspaces. The bundled Skill ships install examples and pitfalls in `references/hook-examples/`. See [Lifecycle Hook contract](lifecycle-hooks.md) for events, ordering, snapshot closure and failure semantics.
+Dependency installation is an explicit Repo Hook. Betty does not infer a package manager or automatically install anything. Commit `<repo>/.betty/hooks.json` for `workspace.create.after` and `workspace.repos.added`; global workspace Hooks live in user-config `hooks.json`, and those of a tool that builds on the CLI in `hooks.d/<integration>.json` beside it, with no root/workspace override or filter. A Hook runs only when its config sets `enabled: true`; Repo Hooks are maintained by the repository's owners and need no separate approval. To skip every Hook of a repository, set `hooks: false` on its entry in `repos.yaml` (or `repo add <name> ... --no-hooks`); start, add-repo, end and retry read it each time, so it also covers existing workspaces. The bundled Skill ships install examples and pitfalls in `references/hook-examples/`. See [Lifecycle Hook contract](lifecycle-hooks.md) for events, ordering, snapshot closure and failure semantics.
 
 A repository-free task runs only global Hooks; once `add-repo` adds its first repository, that repository's `workspace.repos.added` Repo Hooks run as for any task.
 
 ```bash
 betty hooks inspect /path/to/source-repo --json
+betty hooks inspect --json
 betty hooks plan <task> --event workspace.create.after --json
 betty hooks status --task-id <manifest-task-id> --json
 betty hooks wait --task <task> --timeout 1800 --json

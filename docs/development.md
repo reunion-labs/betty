@@ -13,7 +13,7 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md) for the contribution workflow. This pa
 | `docs/` | contracts, architecture, operations, hook and plugin guides, and JSON Schemas (`docs/json-schemas/`) |
 | `skills/betty/` | the Skill that teaches an agent to operate the installed CLI; shipped in the npm package |
 | `scripts/` | `docs-check.mjs`, `validate-skill.mjs`, `sync-skill-version.mjs`, `check-changelog.mjs`, `rename.mjs` (see [Renaming the product](#renaming-the-product)) and the package `postinstall.mjs` |
-| `examples/`, `fixtures/` | configuration examples and acceptance fixtures |
+| `examples/`, `fixtures/` | configuration examples, the example integration (`examples/integration/`, run from start to end by `src/integration-example.test.ts`) and acceptance fixtures |
 | `assets/` | the image at the top of the README; not shipped in the npm package |
 | `.github/` | CI, release workflow, issue and pull request templates |
 

@@ -89,7 +89,7 @@ Worktree checkouts, and the checkouts of a plugin that supports them, can be rem
 
 **Context files.** `context/current-task.md` carries the current goal and state; `context/notes/`, `context/evidence/` and `context/runs/` hold notes, raw outputs and per-command logs.
 
-**Hooks.** Lifecycle hooks (for example `workspace.create.after`, `workspace.repos.added`) run scripts or agent prompts at fixed points. A repository commits `.betty/hooks.json`; user-global hooks live in the user config directory. Dependency installation is an explicit hook, never inferred. `betty hooks wait --task <task>` waits for the hooks that run in the background, and `betty status <task>` shows which failed.
+**Hooks.** Lifecycle hooks (for example `workspace.create.after`, `workspace.repos.added`) run scripts or agent prompts at fixed points. A repository commits `.betty/hooks.json`; user-global hooks live in the user config directory, with [one file per integration](docs/integrating.md) in `hooks.d/`. Dependency installation is an explicit hook, never inferred. `betty hooks wait --task <task>` waits for the hooks that run in the background, and `betty status <task>` shows which failed.
 
 **Safety.** Mutating commands expose `--dry-run`. `end` refuses to discard unpushed or untracked work unless you pass `--archive-unpushed` or `--archive-untracked`.
 
@@ -125,6 +125,7 @@ With `--json`, success is `{ "ok": true, "command", "data" }` on stdout; failure
 
 - [CLI contract](docs/cli-contract.md): every command, flag, exit code and error code
 - [Architecture](docs/architecture.md), [Operations](docs/operations.md), [Context files](docs/context.md), [Manifest schema](docs/manifest-schema.md)
+- [Integrating with Betty](docs/integrating.md): for bots, assistants and other tools that build on the CLI, with a [runnable example](examples/integration/README.md)
 - [Lifecycle hooks](docs/lifecycle-hooks.md), [Plugins](docs/plugins.md), [Remote open](docs/remote-open.md), [Automatic updates](docs/auto-update.md), [Acceptance](docs/acceptance.md)
 - [JSON Schemas](docs/json-schemas/)
 - [Development](docs/development.md) and [Releasing](docs/releasing.md)

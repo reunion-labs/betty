@@ -4,7 +4,16 @@ Read this file when configuring, checking or debugging lifecycle Hooks, turning 
 
 ## Where configuration lives
 
-There are only two kinds of configuration: the version-controlled `.betty/hooks.json` inside a repository, and the global `hooks.json` in the existing user configuration directory. There is no root/single-workspace override, filter, HTTP Hook or Hook plugin system. Every Hook is disabled by default and runs only when the configuration says `enabled: true`. A Repo Hook is committed with the repository and maintained by its owners: once enabled, every task that includes that repository runs it, with no extra authorization step. Betty never writes or enables real configuration automatically.
+There are only two kinds of configuration: the version-controlled `.betty/hooks.json` inside a repository, and the global ones in the existing user configuration directory: the user's own `hooks.json`, and in `hooks.d/` one file for each integration (a bot, an assistant or another tool that builds on betty). There is no root/single-workspace override, filter, HTTP Hook or Hook plugin system. Every Hook is disabled by default and runs only when the configuration says `enabled: true`. A Repo Hook is committed with the repository and maintained by its owners: once enabled, every task that includes that repository runs it, with no extra authorization step. Betty never writes or enables real configuration automatically.
+
+For the files of integrations:
+
+- `hooks.d/<integration>.json` has the format of `hooks.json`. Its scripts are relative to `hooks.d/` and belong in `hooks.d/<integration>/`.
+- To add or remove an integration, touch only its own file and directory: write the directory first and the file last, and delete them in the opposite order. Never merge its Hooks into `hooks.json` or into the file of another one.
+- `betty hooks inspect --json`, without a directory, shows the global configurations in the order in which they run, the path of `hooks.d/` in `integrationsDir`, and in `skipped` the `.json` files that are not read because of their name. Look there when an integration has no effect.
+- A broken file stops `start`, `add-repo` and `end`, and the message begins with its path. Tell the user which integration it is. Repair it or, when the user agrees, remove it: a Hook in it may be there to protect something. A symlink, a directory or anything else that is not a regular file is broken as well; to repair it, put a regular file in its place.
+- Two integrations can use the same Hook ID. For their runs, `configPath` says which one it was.
+- Versions up to 0.4.0 do not run these Hooks and do not say so. Tell the user before going back to one.
 
 ## Turning off a repository's Hooks
 
@@ -37,6 +46,7 @@ The `--dry-run` of start/add-repo/`child create` and the end dry run neither run
 
 ```bash
 betty hooks inspect /path/to/source-repo --json
+betty hooks inspect --json
 betty hooks plan <task> --event workspace.create.after --json
 betty repo add web --local-path ~/code/web --no-hooks --json
 betty hooks status --task-id <manifest-task-id> --json

@@ -3,7 +3,7 @@ import type { Command } from 'commander';
 import { validationError } from '../../errors.js';
 import { taskElsewhere } from '../../task-home.js';
 import { resolveTask } from '../../task-resolver.js';
-import { HOOK_EVENTS, planHooks, publicHookPlan, readRepoHookConfigs, type HookEvent } from '../../hooks-config.js';
+import { HOOK_EVENTS, planHooks, publicHookPlan, readRepoHookConfigs, readUserHookConfigs, type HookConfig, type HookEvent } from '../../hooks-config.js';
 import { HOOK_STATUSES, listHookRuns, readRun, resolveHookRun, waitForHook, waitForTaskHooks } from '../../hooks-store.js';
 import { selectHookRuns } from '../../hooks-status.js';
 import { listHookLocks, unlockHookWorkspace } from '../../hooks-lock.js';
@@ -40,14 +40,19 @@ async function selectedTaskId(root: string, task: string): Promise<string> {
 // `hooks`: inspect and plan lifecycle Hooks, and observe, retry and resolve their durable runs, operations and locks.
 export function registerHooks(program: Command, runtime: Required<CliRuntime>): void {
   const hooks = program.command('hooks').description('Inspect and manage durable local lifecycle Hook runs');
-  hooks.command('inspect').description('Read and validate the lifecycle Hook configuration of a repo directory').argument('<repo-dir>')
-    .action((repoDir: string) => action(program, runtime, 'hooks inspect', async () => {
-      const configs = await readRepoHookConfigs(path.resolve(repoDir));
-      const describe = (config: (typeof configs)[number]) => ({ configPath: config.configPath, digest: config.digest, hooks: config.hooks,
+  hooks.command('inspect').description('Read and validate the lifecycle Hook configuration of a repo directory, or of the user when none is given')
+    .argument('[repo-dir]', 'default: hooks.json and hooks.d/ in the user configuration directory')
+    .action((repoDir: string | undefined) => action(program, runtime, 'hooks inspect', async () => {
+      const describe = (config: HookConfig) => ({ configPath: config.configPath, digest: config.digest, hooks: config.hooks,
         ...(config.subdirectory !== undefined ? { subdirectory: config.subdirectory } : {}),
         resources: config.files.map((file) => ({ path: file.relativePath, bytes: file.contents.length, mode: file.mode })) });
-      const rootConfig = configs.find((config) => config.subdirectory === undefined);
-      return { ...(rootConfig ? describe(rootConfig) : { configPath: null, hooks: [] }), configs: configs.map(describe) };
+      const result = (main: HookConfig | null | undefined, configs: HookConfig[]) => ({ ...(main ? describe(main) : { configPath: null, hooks: [] }), configs: configs.map(describe) });
+      if (repoDir === undefined) {
+        const { main, configs, integrationsDir, skipped } = await readUserHookConfigs();
+        return { ...result(main, configs), integrationsDir, skipped };
+      }
+      const configs = await readRepoHookConfigs(path.resolve(repoDir));
+      return result(configs.find((config) => config.subdirectory === undefined), configs);
     }, { implicitTaskLog: false }));
   hooks.command('plan').description('Show the Hooks that a lifecycle event would run for a task, read-only').argument('<task>')
     .requiredOption('--event <event>', `lifecycle event: ${HOOK_EVENTS.join(', ')}`)

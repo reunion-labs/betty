@@ -5,6 +5,7 @@
 // prompts to the calling Agent as follow-ups.
 import crypto from 'node:crypto';
 import { CliError, configError } from './errors.js';
+import { integrationSource } from './hooks-integrations.js';
 import type { HookDefinition, HookEvent, HookPlanEntry } from './hooks-config.js';
 import type { HookContext } from './hooks-store.js';
 import type { Manifest } from './types.js';
@@ -16,7 +17,7 @@ export interface HookOrderStep {
   stage: HookStage | 'main';
   event: HookEvent | null;
   when: 'always' | 'on-failure';
-  hooks: Array<{ hookId: string; scope: 'global' | 'repo'; repo: string | null; type: 'script' | 'prompt'; mode: 'sync' | 'async' }>;
+  hooks: Array<{ hookId: string; scope: 'global' | 'repo'; repo: string | null; configPath?: string; type: 'script' | 'prompt'; mode: 'sync' | 'async' }>;
   repoHooks?: 'planned-after-materialization';
 }
 
@@ -55,7 +56,7 @@ export function hookOrder(events: PlannedHookEvent[]): HookOrderStep[] {
   const add = ({ event, plan, repoHooksLater }: PlannedHookEvent) => {
     for (const stage of STAGES) {
       const hooks = plan.filter((entry) => !entry.reason && hookStage(event, entry.hook) === stage).map((entry) => ({
-        hookId: entry.hook.id, scope: entry.scope, repo: entry.repo?.name ?? null,
+        hookId: entry.hook.id, scope: entry.scope, repo: entry.repo?.name ?? null, ...integrationSource(entry),
         type: entry.hook.type === 'prompt' ? 'prompt' as const : 'script' as const, mode: entry.hook.mode
       }));
       if (!hooks.length && !(repoHooksLater && stage === 'run')) continue;

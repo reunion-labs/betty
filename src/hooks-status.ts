@@ -1,5 +1,6 @@
 import { asCliError } from './errors.js';
 import type { HookEvent } from './hooks-config.js';
+import { integrationSource } from './hooks-integrations.js';
 import { listHookRuns, type HookRun, type HookStatus } from './hooks-store.js';
 import { taskElsewhere } from './task-home.js';
 
@@ -11,6 +12,8 @@ export interface HookRunSummary {
   hookId: string;
   /** The repository of a Repo Hook, null for a global one. */
   repo: string | null;
+  /** The file of the Hook, only for one of an integration (`hooks.d/`), because two of them can use the same `hookId`. */
+  configPath?: string;
   status: HookStatus;
   mode: 'sync' | 'async';
   error: string | null;
@@ -23,7 +26,7 @@ export interface HookRunSummary {
 
 export function summarizeHookRun(run: HookRun): HookRunSummary {
   return {
-    id: run.id, hookId: run.hookId, repo: run.repo?.name ?? null, status: run.status, mode: run.hook.mode, error: run.error, exitCode: run.exitCode,
+    id: run.id, hookId: run.hookId, repo: run.repo?.name ?? null, ...integrationSource(run), status: run.status, mode: run.hook.mode, error: run.error, exitCode: run.exitCode,
     stdoutPath: run.stdoutPath, stderrPath: run.stderrPath, retryOf: run.retryOf
   };
 }

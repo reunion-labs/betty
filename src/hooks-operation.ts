@@ -5,6 +5,7 @@ import path from 'node:path';
 import { cliName } from './distribution.js';
 import { acquireHookWorkspaceLock } from './hooks-lock.js';
 import { assertHookOperationAvailable, recoverEmptyHookOperation, publishHookOperation, readHookOperation, saveHookOperation, type HookOperation } from './hooks-operation-store.js';
+import { integrationSource } from './hooks-integrations.js';
 import type { AgentHookRequest } from './hooks-prompt.js';
 import { dispatchHookEvent, pendingHookResult, prepareHookEvent, type HookOptions, type HookSummary } from './hooks.js';
 import { interruptedBy } from './hooks-interrupt.js';
@@ -17,7 +18,7 @@ import type { Manifest } from './types.js';
 const active = new AsyncLocalStorage<{ root: string; operation: HookOperation }>();
 export function currentHookOperation(): HookOperation | undefined { return active.getStore()?.operation; }
 
-export interface CallerFollowUp { runId: string; event: HookEvent; hookId: string; scope: 'global' | 'repo'; repo: string | null; request: AgentHookRequest }
+export interface CallerFollowUp { runId: string; event: HookEvent; hookId: string; scope: 'global' | 'repo'; repo: string | null; configPath?: string; request: AgentHookRequest }
 
 function storedFailure(error: unknown): NonNullable<HookOperation['failure']> {
   return isCliError(error)
@@ -54,7 +55,7 @@ async function callerFollowUps(root: string, summary: HookSummary): Promise<Call
   const followUps: CallerFollowUp[] = [];
   for (const entry of summary.runs.filter((run) => run.status === 'handed-off')) {
     const run = await readRun(root, entry.id);
-    followUps.push({ runId: run.id, event: summary.event, hookId: run.hookId, scope: run.scope, repo: run.repo?.name ?? null, request: run.request! });
+    followUps.push({ runId: run.id, event: summary.event, hookId: run.hookId, scope: run.scope, repo: run.repo?.name ?? null, ...integrationSource(run), request: run.request! });
   }
   return followUps;
 }

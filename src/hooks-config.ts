@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { resolveAgentRunner, type AgentRunner } from './agent-runners.js';
 import fs from 'node:fs/promises';
 import { HOOK_EXECUTABLE_HINT, hookExecutableProblem } from './hooks-executable.js';
+import { forIntegration, HOOK_ID, integrationSource, listIntegrationHookFiles, type SkippedHookFile } from './hooks-integrations.js';
 import { assertHookListOrder, hookStage, sortByStage, type HookStage } from './hooks-order.js';
 import path from 'node:path';
 import { z } from 'zod';
@@ -29,7 +30,7 @@ const relativePath = text.min(1).refine((value) =>
 'Use a relative path without empty, dot, parent, drive, or backslash segments');
 
 const commonHook = {
-  id: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/),
+  id: z.string().regex(HOOK_ID),
   events: z.array(z.enum(HOOK_EVENTS)).min(1),
   enabled: z.boolean().default(false),
   resources: z.array(relativePath).default([]),
@@ -131,9 +132,10 @@ async function repoConfigRelative(base: string): Promise<string> {
   return `.${slugs[0]}/hooks.json`;
 }
 
-export async function readHookConfig(base: string, scope: 'global' | 'repo', subdirectory?: string): Promise<HookConfig | null> {
+// `file` is the name of a global configuration in `base`: `hooks.json`, or the file of an integration in `hooks.d/`.
+export async function readHookConfig(base: string, scope: 'global' | 'repo', subdirectory?: string, file = 'hooks.json'): Promise<HookConfig | null> {
   if (subdirectory !== undefined) parseSchemaOrThrow(relativePath, subdirectory);
-  const relative = scope === 'repo' ? await repoConfigRelative(base) : 'hooks.json';
+  const relative = scope === 'repo' ? await repoConfigRelative(base) : file;
   const configPath = path.join(base, relative);
   // Only a missing config is absent; inaccessible and malformed files fail closed.
   try {
@@ -198,6 +200,33 @@ export async function readHookConfig(base: string, scope: 'global' | 'repo', sub
     hash.update(file.contents);
   }
   return { configPath, base, ...(subdirectory !== undefined ? { subdirectory } : {}), digest: hash.digest('hex'), hooks: parsed.data.hooks, files: sorted };
+}
+
+// The configuration that a run froze. A snapshot has the layout of its base, so the name of the file is that of `configPath`.
+export function readHookSnapshot(run: { snapshotRoot: string; scope: 'global' | 'repo'; repo: HookPlanEntry['repo']; configPath: string }): Promise<HookConfig | null> {
+  return readHookConfig(run.snapshotRoot, run.scope, run.repo?.subdirectory, path.basename(run.configPath));
+}
+
+export interface UserHookConfigs {
+  /** `hooks.json`, null when there is none. */
+  main: HookConfig | null;
+  /** Every configuration in the order in which their Hooks run: `hooks.json`, then `hooks.d/` by name. */
+  configs: HookConfig[];
+  integrationsDir: string;
+  skipped: SkippedHookFile[];
+}
+
+export async function readUserHookConfigs(): Promise<UserHookConfigs> {
+  const base = userConfigDir();
+  const main = await readHookConfig(base, 'global');
+  const { directory, files, skipped } = await listIntegrationHookFiles(base);
+  const configs = main ? [main] : [];
+  for (const file of files) {
+    const config = await forIntegration(path.join(directory, file), () => readHookConfig(directory, 'global', undefined, file));
+    // Removed since it was listed.
+    if (config) configs.push(config);
+  }
+  return { main, configs, integrationsDir: directory, skipped };
 }
 
 // Lifecycle callers provide exact checkout-selected directories (full: ['.']).
@@ -266,11 +295,41 @@ async function hookProgramProblem(hook: HookDefinition, program: string | null, 
   return hookExecutableProblem(path.join(config.base, hook.script), config.files.find((file) => file.relativePath === hook.script)!.contents);
 }
 
+interface HookSource { config: HookConfig; scope: 'global' | 'repo'; repo: HookPlanEntry['repo'] }
+
+async function planSource({ config, scope, repo }: HookSource, event: HookEvent, executor: HookExecutor | undefined): Promise<HookPlanEntry[]> {
+  const plan: HookPlanEntry[] = [];
+  // An invocation chooses who executes synchronous prompt Hooks; async
+  // Hooks retain their explicitly configured background runner.
+  const hooks = config.hooks.filter((item) => item.events.includes(event)).map((configured) =>
+    configured.type === 'prompt' && configured.mode === 'sync' && executor ? { ...configured, executor } : configured);
+  assertHookListOrder(config.configPath, event, hooks);
+  for (const hook of hooks) {
+    if (hook.type === 'prompt' && hook.executor === 'runner' && !hook.runner) {
+      throw configError('A runner name is required; caller execution never silently falls back.', undefined, { configPath: config.configPath, hookId: hook.id });
+    }
+    let runner: AgentRunner | undefined;
+    if (hook.enabled && hook.type === 'prompt' && hook.executor === 'runner') {
+      runner = await resolveAgentRunner(hook.runner!, { configPath: config.configPath, hookId: hook.id });
+    }
+    const interpreterPath = await hookInterpreter(hook, config.configPath);
+    if (hook.enabled && hook.type !== 'prompt' && hook.interpreter && !interpreterPath) {
+      throw configError('Hook interpreter is unavailable.', undefined, { configPath: config.configPath, hookId: hook.id, interpreter: hook.interpreter });
+    }
+    const problem = hook.enabled && process.platform !== 'win32' ? await hookProgramProblem(hook, runner?.executable ?? interpreterPath, config) : null;
+    if (problem) {
+      throw configError(`Hook executable cannot run directly: ${problem}.`, HOOK_EXECUTABLE_HINT, { configPath: config.configPath, hookId: hook.id, problem });
+    }
+    plan.push({ hook, scope, repo, configPath: config.configPath, digest: config.digest,
+      reason: hook.enabled ? null : 'disabled', stage: hookStage(event, hook), interpreterPath,
+      ...(runner ? { runner } : {}), files: config.files });
+  }
+  return plan;
+}
+
 export async function planHooks(root: string, taskRoot: string, manifest: Manifest, event: HookEvent, options: { repos?: string[]; executor?: HookExecutor } = {}): Promise<HookPlanEntry[]> {
   assertRepoPathsUsable(taskRoot, Object.values(manifest.repos).map((repo) => repo.path));
-  const sources: Array<{ config: HookConfig | null; scope: 'global' | 'repo'; repo: HookPlanEntry['repo'] }> = [
-    { config: await readHookConfig(userConfigDir(), 'global'), scope: 'global', repo: null }
-  ];
+  const sources: HookSource[] = (await readUserHookConfigs()).configs.map((config) => ({ config, scope: 'global', repo: null }));
   if (event !== 'workspace.create.before') {
     const included = Object.entries(manifest.repos).filter(([name]) => !options.repos || options.repos.includes(name));
     const off = included.length ? await reposWithHooksOff(root) : new Set<string>();
@@ -285,33 +344,9 @@ export async function planHooks(root: string, taskRoot: string, manifest: Manife
   }
   const plan: HookPlanEntry[] = [];
   for (const source of sources) {
-    const config = source.config;
-    if (!config) continue;
-    // An invocation chooses who executes synchronous prompt Hooks; async
-    // Hooks retain their explicitly configured background runner.
-    const hooks = config.hooks.filter((item) => item.events.includes(event)).map((configured) =>
-      configured.type === 'prompt' && configured.mode === 'sync' && options.executor ? { ...configured, executor: options.executor } : configured);
-    assertHookListOrder(config.configPath, event, hooks);
-    for (const hook of hooks) {
-      if (hook.type === 'prompt' && hook.executor === 'runner' && !hook.runner) {
-        throw configError('A runner name is required; caller execution never silently falls back.', undefined, { configPath: config.configPath, hookId: hook.id });
-      }
-      let runner: AgentRunner | undefined;
-      if (hook.enabled && hook.type === 'prompt' && hook.executor === 'runner') {
-        runner = await resolveAgentRunner(hook.runner!, { configPath: config.configPath, hookId: hook.id });
-      }
-      const interpreterPath = await hookInterpreter(hook, config.configPath);
-      if (hook.enabled && hook.type !== 'prompt' && hook.interpreter && !interpreterPath) {
-        throw configError('Hook interpreter is unavailable.', undefined, { configPath: config.configPath, hookId: hook.id, interpreter: hook.interpreter });
-      }
-      const problem = hook.enabled && process.platform !== 'win32' ? await hookProgramProblem(hook, runner?.executable ?? interpreterPath, config) : null;
-      if (problem) {
-        throw configError(`Hook executable cannot run directly: ${problem}.`, HOOK_EXECUTABLE_HINT, { configPath: config.configPath, hookId: hook.id, problem });
-      }
-      plan.push({ hook, scope: source.scope, repo: source.repo, configPath: config.configPath, digest: config.digest,
-        reason: hook.enabled ? null : 'disabled', stage: hookStage(event, hook), interpreterPath,
-        ...(runner ? { runner } : {}), files: config.files });
-    }
+    const entries = () => planSource(source, event, options.executor);
+    const { configPath } = integrationSource({ scope: source.scope, configPath: source.config.configPath });
+    plan.push(...await (configPath ? forIntegration(configPath, entries) : entries()));
   }
   return sortByStage(event, plan);
 }

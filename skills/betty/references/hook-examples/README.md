@@ -123,7 +123,9 @@ Notes:
 
 For global events, copy `workspace-events.json` as `hooks.json` in the user
 config directory and `scripts/record-event.mjs` into its `scripts/`; enable it
-only after review. The sample just records versioned context to persistent
+only after review. When the user already has a `hooks.json`, or for a tool of its own,
+use a file in `hooks.d/` instead ([hooks.md](../hooks.md#where-configuration-lives))
+and change the `script` to the place of the copy. The sample just records versioned context to persistent
 stdout. A session manager implements its own consumer; Betty contains no
 session, group or bot logic. The context's original repo path is descriptive
 after destruction. Use snapshot cwd and declare every resource individually.

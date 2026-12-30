@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Repository Hook inspection including child configurations",
+  "title": "Hook inspection: of a repository with its child configurations, or of the user configuration",
   "type": "object",
   "properties": {
     "configPath": {
@@ -613,6 +613,33 @@
           "digest",
           "hooks",
           "resources"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "integrationsDir": {
+      "type": "string",
+      "description": "Only without a repository directory: hooks.d/ in the user configuration directory, which holds one Hook file per integration. It need not exist."
+    },
+    "skipped": {
+      "type": "array",
+      "description": "Only without a repository directory: the .json files in integrationsDir that are not read because of their name, so that their Hooks have no effect.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "invalid-name"
+            ],
+            "description": "invalid-name: the name is not <integration>.json with a valid integration name. Later versions may add other values."
+          }
+        },
+        "required": [
+          "path",
+          "reason"
         ],
         "additionalProperties": false
       }

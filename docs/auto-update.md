@@ -83,7 +83,7 @@ It also **turns automatic updates off**, because the next ordinary command would
 
 The version that you go back to may be one that does not have this command. `update status`, `update config` and `update apply` work there as before.
 
-An older version may not be able to read a task or configuration file that a newer one wrote. For example, 0.3.0 and earlier refuse a task that has [instructions of its own](manifest-schema.md#schema-v3). The error names the file. The differences between the two versions are in the [changelog](../CHANGELOG.md).
+An older version may not be able to read a task or configuration file that a newer one wrote. For example, 0.3.0 and earlier refuse a task that has [instructions of its own](manifest-schema.md#schema-v3). The error names the file. 0.4.0 and earlier also do not run the Hooks of integrations in [`hooks.d/`](lifecycle-hooks.md#one-file-per-integration), and do not say so. The differences between the two versions are in the [changelog](../CHANGELOG.md).
 
 To go to any other version, turn updates off yourself and then select it. The version must still be available on npm:
 

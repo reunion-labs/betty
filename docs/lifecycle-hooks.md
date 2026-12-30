@@ -7,12 +7,13 @@ plugin runtime exists in the lifecycle core.
 
 ## Configuration
 
-There are exactly two configuration sources:
+There are exactly three configuration sources:
 
 | Scope | File | Execution count |
 | --- | --- | --- |
 | Repo | `<repo>/.betty/hooks.json` and explicitly selected child projects' `.betty/hooks.json` | Once per matching Hook in each included config |
 | Global workspace | `hooks.json` in the same user configuration directory as `launch.yaml` | Once per event, regardless of repo count |
+| Global, of an integration | `hooks.d/<integration>.json` in the same directory, see [One file per integration](#one-file-per-integration) | Once per event, regardless of repo count |
 
 The global directory is Linux `$XDG_CONFIG_HOME/betty` (default
 `~/.config/betty`), macOS `~/Library/Application Support/betty`, or
@@ -24,8 +25,8 @@ Each Hook defaults to `enabled: false` and runs only when its config sets
 `enabled: true`. A Repo config is committed with its repository and maintained
 by the repository's owners: an enabled Repo Hook runs in every task that
 includes the repository, with no separate approval step. Global Hooks are
-controlled by the user-owned global file. Betty never creates or enables
-either config automatically. Each config has a SHA-256 digest that covers the
+controlled by the user-owned global files. Betty never creates or enables
+any config automatically. Each config has a SHA-256 digest that covers the
 exact config bytes and every declared script, prompt and resource, including
 relative paths and permission bits. Runs record it, and each run and retry
 checks its snapshot against it.
@@ -35,8 +36,68 @@ existing workspace to see what an event will run:
 
 ```bash
 betty hooks inspect /path/to/source-repo --json
+betty hooks inspect --json          # the global configs: hooks.json and hooks.d/
 betty hooks plan <task> --event workspace.create.after --json
 ```
+
+### One file per integration
+
+A tool that builds on Betty, such as a bot or an assistant, has a Hook file of its
+own in `hooks.d/`, next to the user's `hooks.json`. Installing or removing one
+integration then never changes the file of another. `docs/integrating.md` in the
+Betty repository is the guide for the authors of such tools.
+
+```text
+<user configuration directory>/
+  hooks.json
+  hooks.d/
+    acme.json                 {"schema_version": 1, "hooks": [{"script": "acme/notify.mjs", ...}]}
+    acme/
+      notify.mjs
+    bolt.json
+    bolt/
+      close.sh
+```
+
+- The format is that of `hooks.json`, and so are the rules: every Hook is global
+  and uses `cwd: snapshot`. `hooks.json` keeps working as before, and neither it nor
+  `hooks.d/` has to exist.
+- `script`, `prompt_file` and `resources` are relative to the directory that the
+  config is in, as for `hooks.json`: here to `hooks.d/`. Keep the files of an
+  integration in a directory with its name, so that everything it owns is
+  `hooks.d/acme.json` and `hooks.d/acme/`. A config cannot name a file outside
+  `hooks.d/`.
+- Only files named `<integration>.json` are read, where the name follows the rule for a
+  Hook ID: 1 to 80 letters, digits, `.`, `_` and `-`, the first a letter or digit.
+  Everything else, such as a hidden file, is not read. `hooks inspect` without a
+  directory lists what ends with `.json` and has another name in `skipped`, with the
+  `reason` `invalid-name`. Later versions may add other reasons.
+- **Do not let the name of a backup end with `.json`.** `acme.json.bak` is not read. But
+  `acme.bak.json` is a valid name: it is taken for another integration, `acme.bak`, and
+  the Hooks in it run a second time.
+- `<integration>.json` has to be a regular file, like `hooks.json`. A symlink, a
+  directory, a named pipe or the like under such a name is a broken config, see below.
+  `hooks.d/` itself has to be a real directory, not a symlink.
+- Each config has its own digest, and each run a snapshot of its own config and files
+  only. Integrations can use the same Hook ID. `configPath` tells them apart in `hooks
+  plan`, `hooks inspect`, `hooks status` and the confirmation prompts, and is added for
+  a Hook from `hooks.d/` where results name a Hook in short: in the runs of lifecycle
+  results and of `status`, in `hookOrder` and in `callerFollowUps`.
+- The Hooks of all configs share the [execution order](#execution-order). Within a
+  stage, those of `hooks.json` come first, then `hooks.d/` by the name of the
+  integration, in the order of the characters (`Beta`, `a`, `a-b`).
+- **A broken config stops the command**, like a broken `hooks.json`: one of its `before`
+  Hooks may be there to protect something, so it is never passed over. The message of
+  the error begins with the path of the file. Fix the file (put a regular file in the
+  place of anything else), or remove it when the integration is not used any more. For
+  this reason, write the scripts before the config when you install an integration, and
+  delete the config first when you remove it.
+- A retry runs the snapshot of the first attempt, also after the integration was
+  removed.
+- **Versions up to 0.4.0 do not know `hooks.d/`.** They run none of its Hooks, a `before`
+  Hook that would have refused the operation included, and do not say so. Think of this
+  before you go back to one of them. They still show the runs that a newer version recorded, but refuse to retry one of an
+  integration with `Hook snapshot integrity check failed.`
 
 ### Turning off a repository's Hooks
 
@@ -116,7 +177,8 @@ cannot read Repo Hooks of checkouts that do not exist yet, so their after and
 failure `run` steps are always listed, name global Hooks only and carry
 `repoHooks: "planned-after-materialization"`.
 
-Within a stage, global Hooks come first, then Repo Hooks in manifest repo order.
+Within a stage, global Hooks come first (those of `hooks.json`, then those of
+`hooks.d/` by name), then Repo Hooks in manifest repo order.
 Each repo contributes one checkout-selected layer: full reads the root; a
 checkout provider plugin may instead select explicit project directories, read in
 lexical path order.
@@ -166,7 +228,8 @@ Whole-repo actions such as dependency installation belong in selected project
 Hooks. Use sync for multiple install Hooks sharing a repository lock, so they run
 sequentially. Selection never runs a package manager.
 
-`hooks inspect <repo-dir>` is an authoring view: it discovers configs under the
+`hooks inspect <repo-dir>` is an authoring view of a repository; without a directory,
+`hooks inspect` reads the global configs instead. It discovers configs under the
 actual tree, skipping `.git`, `node_modules`, `.betty` and symlink directories.
 Existing top-level fields describe the root config; `configs` contains root/child
 configs, independent digests, resources and optional `subdirectory`. Inspection
@@ -215,7 +278,8 @@ override to runner requires an explicitly configured name. The CLI does not infe
 Agent identity from TTY, parent process or environment variables. A person
 choosing caller receives the same prompts and confirms them the same way.
 
-The user-global `agent-runners.json` lives alongside global `hooks.json` and
+The user-global `agent-runners.json`, which the Hooks of `hooks.d/` use as well, lives
+alongside global `hooks.json` and
 `launch.yaml`, using the same OS defaults and `BETTY_CONFIG_HOME` override.
 It is an adapter registry, not another Hook scope. `launch.yaml/custom_agents`
 opens interactive sessions and is not a completion-aware runner registry.
@@ -441,8 +505,9 @@ independent runners receive only the declared request/context/resources.
 }
 ```
 
-`script` and `resources` are individual regular files relative to the repo root
-or global configuration directory. Absolute paths, parent/dot/empty segments,
+`script` and `resources` are individual regular files relative to the repo root,
+the global configuration directory or, for a config of an integration, `hooks.d/`.
+Absolute paths, parent/dot/empty segments,
 drive paths and symlinks are rejected. Resources are explicit; directories,
 globs, automatic dependency tracing and copying an entire repository are not
 supported. Duplicate IDs, duplicate event subscriptions and unknown fields fail
@@ -641,7 +706,8 @@ original context/result and exact snapshot. A repeated key returns the same retr
 without executing again; a different key on the same parent is refused (inspect
 the child attempt), including when that child is still `prepared`. This lookup never queues the child. Successful, active or prepared attempts cannot be retried directly. Consumers
 can deduplicate logical work by event ID + Hook ID + canonical repo identity +
-repo.subdirectory (empty for root), or use run ID to distinguish attempts. A retry
+repo.subdirectory (empty for root) + `configPath` (two integrations can use one Hook ID),
+or use run ID to distinguish attempts. A retry
 is a new attempt. Betty does not promise exactly-once effects.
 
 For unknown or undispatched prepared attempts, inspect processes/effects first.
