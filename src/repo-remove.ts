@@ -4,7 +4,7 @@ import { cliName } from './distribution.js';
 import { blockingError, validationError } from './errors.js';
 import { ensureDir, exists } from './fsutil.js';
 import { assertNoLiveRepoHooks } from './hooks-store.js';
-import { repoWorkingPath, writeManifest } from './manifest.js';
+import { repoEntryWithUnknownKeys, repoWorkingPath, writeManifest } from './manifest.js';
 import { rootStorage } from './paths.js';
 import { unlockAbandonedClaims } from './pool-store.js';
 import { spawnBackgroundReclaim } from './reclaim.js';
@@ -32,6 +32,7 @@ import {
   latestRestorePoint,
   newRestorePointId,
   removeStagingDirectories,
+  saveManifestEntry,
   saveRestorePoint,
   transitionRestorePoint,
   type RestorePoint
@@ -189,7 +190,11 @@ async function createPoint(root: string, taskRoot: string, manifest: Manifest, t
     trashPath: null
   };
   await removeStagingDirectories(taskRoot, target.name);
+  const entry = await repoEntryWithUnknownKeys(taskRoot, target.name);
   await createRestorePoint(taskRoot, point, async (directory) => {
+    if (entry !== null) {
+      await saveManifestEntry(directory, entry);
+    }
     const repoPath = repoWorkingPath(taskRoot, target.repo);
     if (plan.bundle) {
       const bundleFile = path.join(directory, 'repo.bundle');

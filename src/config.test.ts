@@ -60,12 +60,11 @@ describe('root config v2', () => {
     await expect(ensureConfig(root, 'worktree')).resolves.toEqual(defaultConfig());
   });
 
-  it('rejects v1, clone, unknown fields, and malformed v2 config instead of upgrading them', async () => {
+  it('rejects v1, clone, and malformed v2 config instead of upgrading them, and takes no unknown field over', async () => {
     const invalidConfigs = [
       'schema_version: 1\nworkspace:\n  repo_backend: worktree\n',
       'schema_version: 2\nworkspace:\n  repo_backend: clone\n',
       'schema_version: 2\nworkspace:\n  repo_backend: mirror\n',
-      'schema_version: 2\nworkspace:\n  repo_backend: worktree\n  clone_compat: true\n',
       'schema_version: 2\nworkspace: {}\n'
     ];
     for (const raw of invalidConfigs) {
@@ -80,12 +79,37 @@ describe('root config v2', () => {
     }
 
     const root = await makeTempDir('betty-config-write-invalid-');
+    await fs.mkdir(rootPaths(root).configDir, { recursive: true });
+    await fs.writeFile(rootPaths(root).config, 'schema_version: 2\nworkspace:\n  repo_backend: worktree\n  clone_compat: true\n');
+    expect(await readConfig(root)).toEqual({ schema_version: 2, workspace: { repo_backend: 'worktree' } });
     await expect(
       writeConfig(root, {
         schema_version: 2,
         workspace: { repo_backend: 'clone' }
       } as never)
     ).rejects.toMatchObject({ code: 'CONFIG_ERROR' });
+  });
+});
+
+describe('init --repo-backend', () => {
+  it('leaves the config of a newer version alone and says to upgrade, and replaces any other that cannot be used', async () => {
+    const root = await makeTempDir('betty-config-newer-');
+    await initRoot(root);
+    const file = rootPaths(root).config;
+    const newer = 'schema_version: 3\nworkspace:\n  repo_backend: worktree\n  layout: flat\n';
+    await fs.writeFile(file, newer);
+    const read = await readConfig(root).catch((error) => error);
+    for (const init of [() => initRoot(root, { repoBackend: 'worktree' }), () => initRoot(root)]) {
+      const error = await init().then(() => { throw new Error('expected a refusal'); }, (failure) => failure);
+      expect(error).toMatchObject({ code: 'CONFIG_ERROR', exitCode: 3, message: read.message, hint: read.hint, details: { filePath: file, subcode: 'unsupported-file-version', fileVersion: 3, supportedVersion: 2 } });
+      expect(error.hint).toContain('Leave the file as it is, upgrade with `betty update apply --json`');
+      expect(await fs.readFile(file, 'utf8')).toBe(newer);
+    }
+    for (const broken of ['schema_version: 1\nworkspace:\n  repo_backend: worktree\n', 'schema_version: "3"\n', 'schema_version: 2\nextra: 1\n', 'a: [\n', '- 1\n']) {
+      await fs.writeFile(file, broken);
+      await initRoot(root, { repoBackend: 'worktree' });
+      expect(await fs.readFile(file, 'utf8'), broken).toBe('schema_version: 2\nworkspace:\n  repo_backend: worktree\n');
+    }
   });
 });
 

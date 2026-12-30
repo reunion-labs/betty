@@ -1,6 +1,6 @@
 # Shapes of the `--json` results
 
-Read this file when you parse the output of a command with `jq` or a script and do not know whether `data` is an array or an object, or what a field is called. It lists the top-level fields and the places where a guess usually goes wrong; what a field means is in the reference of its command. The envelope (`ok`, `command`, `data`, `error`), the exit codes and `error.details.subcode` are in [SKILL.md](../SKILL.md#json-envelope-and-exit-codes).
+Read this file when you parse the output of a command with `jq` or a script and do not know whether `data` is an array or an object, or what a field is called. It lists the top-level fields and the places where a guess usually goes wrong; what a field means is in the reference of its command. The envelope (`ok`, `command`, `data`, `error`, sometimes `warnings`), the exit codes and `error.details.subcode` are in [SKILL.md](../SKILL.md#json-envelope-and-exit-codes).
 
 Look at the shape before you write a filter:
 
@@ -52,7 +52,7 @@ With the global `--brief`, a result with a doctor report also has `brief: true`.
 | --- | --- | --- | --- |
 | `locate` | `locate-result` | `schemaVersion`, `selector`, `platform`, `agentRoot`, `tasksRoot`, `taskRoot`, `taskName`, `task` | |
 | `status` | `status-result` | `task`, `repos`, `hooks` | |
-| `doctor` | `root-doctor-result` | `root`, `leftovers`, `withoutManifest`, `brokenManifests`, `notChecked` | |
+| `doctor` | `root-doctor-result` | `root`, `leftovers`, `withoutManifest`, `brokenManifests`, `notChecked` | `unknownKeys` |
 | `doctor <task>` | `doctor-result` | `ok`, `health`, `operational`, `summary`, `task`, `checks` | `before`, `repair`, `after` |
 | `child status` | `child-status-result` | `child`, `parent`, `repos` | |
 | `end --dry-run` | `end-result` | `dryRun`, `task`, `hasBlock`, `contextSize`, `requiresArchiveUntracked`, `requiresArchiveUnpushed`, `plan`, `hooks`, `hookOrder` | `children`, `childrenHint`, `unreadableManifests`, `unreadableManifestsHint`, `executeBlockers` |
@@ -74,7 +74,7 @@ With the global `--brief`, a result with a doctor report also has `brief: true`.
 
 - `status`: each repository has `path`, `logicalPath`, `branch`, `head`, `dirty`, `origin`, `source`, `materialization`, `sourceBranch`, `checkout`, `businesses`, `runtime`, `lastFetch` and `delivery`, which is `{ commits, unpushed }`, with `error` when Git failed (`command`) or branches cannot be read (`reason`, `branches`); both numbers can be `null`. `hooks.counts` has a number for each run status that occurs, over all runs; `hooks.runs` has the newest 20.
 - `child status`: each entry of `repos` has `baseSha`, `child`, `parent`, `ahead`, `behind`, `canFastForward` and `unpushed`, with `reason` when the middle three are `null`, and `error` when Git failed. `child` and `parent` there are `{ branch, head, hasUncommittedChanges }`; `parent` is `null` when the parent does not have the repo any more. At the top level they are the two tasks.
-- `doctor` without a task: `leftovers`, `withoutManifest` and `brokenManifests` are each `{ count, items, hint }`, without `hint` when `count` is 0. When they could not be looked for, `count` is `null` and `error` says why, so do not take a missing number for 0. Every item has `path` and `nextCommand`.
+- `doctor` without a task: `leftovers`, `withoutManifest` and `brokenManifests` are each `{ count, items, hint }`, without `hint` when `count` is 0. When they could not be looked for, `count` is `null` and `error` says why, so do not take a missing number for 0. Every item has `path` and `nextCommand`. `unknownKeys` has the same form and is there only when a file of the root has keys that this version ignores; its items have `filePath` and `unknownKeys`.
 - `doctor <task>`: a check has `check`, `ok`, `state` and `category`, with `repo` for a check of a repository, and `hint` or `repairAction` when there is something to do. `state` is `pass`, `drift`, `repairable` or `error`. `before`, `repair` and `after` come with `--repair`.
 - `end --dry-run`: every key of `plan` has `block`, `archive`, `delete`, `unpushed` and `errors`, as arrays. `contextSize` is `{ bytes, files, largest, unreadable, truncated }`. An entry of `children` is `{ id, slug, name, root }`, or `{ name, root, error }` for a child whose manifest cannot be read; `childrenHint` is there with the second kind. An entry of `unreadableManifests` is `{ name, code }`, with `subcode` when the error has one.
 - `hooks status`, `hooks wait` and `hooks plan` have no schema for the whole result: `hook-run` describes one run and `hook-plan` the array in `plan`.

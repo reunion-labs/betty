@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { misspelledKey, type MisspelledKey } from './guarded-keys.js';
 
 // Issues keep the vocabulary of the previous validator (codes, fields, wording, key order): it is what config and
 // protocol errors show, so it must not follow the validator's version. This is the only module that turns a
@@ -222,6 +223,102 @@ export function checkSchema<T>(schema: z.ZodType<T>, value: unknown): SchemaChec
   const result = schema.safeParse(value, PARSE_OPTIONS);
   if (result.success) return { success: true, data: result.data };
   return { success: false, issues: dropAfterTypeMismatch(result.error.issues.flatMap((issue) => convertIssue(issue as AnyIssue, []))) };
+}
+
+/** A key that a schema does not know, and where the object is that has it. */
+export interface UnknownKey {
+  path: Path;
+  key: string;
+}
+
+/** The unknown keys that are a mistake by themselves. */
+export interface RefusedKeys {
+  /** Another form of their entry has them. */
+  misplaced: UnknownKey[];
+  /** They look like a key that must not be missed (see guarded-keys.ts). */
+  misspelled: MisspelledKey[];
+}
+
+export type FailedFileCheck = { success: false; issues: SchemaIssue[] } & RefusedKeys;
+export type FileCheckResult<T> =
+  | { success: true; data: T; unknown: UnknownKey[]; /** The value without the unknown keys; what `data` was read from. */ known: unknown }
+  | FailedFileCheck;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** A copy of what a YAML or JSON file holds, with no object in two places, as an alias in YAML makes one. */
+export function copyContent(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(copyContent);
+  return isRecord(value) ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, copyContent(item)])) : value;
+}
+
+/** What is at a path of a file's content; undefined when nothing is. */
+export function contentAt(value: unknown, path: Path): unknown {
+  return path.reduce<unknown>((item, key) => (item as Record<string | number, unknown> | undefined)?.[key], value);
+}
+
+// The unknown keys when nothing else is wrong, or else null. Of a union the first form counts for which that is so, as a
+// value of that form is meant. What a plugin's zod 3 schema refuses stays refused: it does not tell what its forms know.
+function onlyUnknownKeys(issues: readonly AnyIssue[], base: Path): UnknownKey[] | null {
+  const found: UnknownKey[] = [];
+  for (const issue of issues) {
+    const path = [...base, ...(issue.path as Path)];
+    const keys = issue.code === 'unrecognized_keys' ? issue.keys.map((key) => ({ path, key }))
+      : issue.code === 'invalid_union' ? issue.errors.map((form) => onlyUnknownKeys(form, path)).find((form) => form !== null)
+        : null;
+    if (!keys) return null;
+    found.push(...keys);
+  }
+  return found;
+}
+
+// Every report of unknown keys in these issues, that of each form of a union included.
+function unknownReports(issues: readonly AnyIssue[], base: Path): Array<{ path: Path; keys: string[] }> {
+  return issues.flatMap((issue) => {
+    const path = [...base, ...(issue.path as Path)];
+    if (issue.code === 'unrecognized_keys') return [{ path, keys: issue.keys }];
+    if (issue.code === 'invalid_union') return issue.errors.flatMap((form) => unknownReports(form, path));
+    return isZod3Failure(issue) ? zod3Issues(issue, path).flatMap(({ code, keys, path: at }) => (code === 'unrecognized_keys' ? [{ path: at, keys: keys as string[] }] : [])) : [];
+  });
+}
+
+// No file has this key.
+const PROBE = '\0probe';
+
+// Those of the unknown keys that another form of their entry knows, such as `prompt_file` in a Hook that runs a script. A
+// form that refuses a key nobody knows, and not this one, knows it; one that takes any key says nothing.
+function misplacedKeys(forms: z.ZodType[], value: unknown, unknown: UnknownKey[]): UnknownKey[] {
+  const probed = copyContent(value);
+  for (const { path } of unknown) (contentAt(probed, path) as Record<string, unknown>)[PROBE] = true;
+  const reports = forms.flatMap((form) => unknownReports((form.safeParse(probed, PARSE_OPTIONS).error?.issues ?? []) as AnyIssue[], []));
+  return unknown.filter(({ path, key }) => reports.some((report) => report.keys.includes(PROBE) && !report.keys.includes(key) && report.path.join('\0') === path.join('\0')));
+}
+
+/**
+ * `checkSchema` for the content of a file: keys that no form of their entry knows are left out and named in `unknown`,
+ * because a newer version of the same `schema_version` can have written them. When anything else is wrong, the file fails
+ * as a whole with the issues that `checkSchema` gives. So it does for two kinds of unknown keys, which are mistakes: one
+ * that another form of the entry knows (`misplaced`), and one that looks like a guarded key which the object does not have
+ * (`misspelled`), because the default of that one could run what the file turns off. A schema with entries of several forms
+ * needs `forms`, a schema of the whole file for each of them: a union that finds the right form does not tell what the
+ * others know. Guarded keys belong to the schema (`guardKeys`), so they count for a file that is about to be written too.
+ */
+export function checkFileContent<T>(schema: z.ZodType<T>, value: unknown, forms: () => z.ZodType[] = () => []): FileCheckResult<T> {
+  const strict = checkSchema(schema, value);
+  if (strict.success) return { ...strict, unknown: [], known: value };
+  const issues = schema.safeParse(value, PARSE_OPTIONS).error!.issues as AnyIssue[];
+  const unknown = onlyUnknownKeys(issues, []);
+  const misplaced = unknown ? misplacedKeys(forms(), value, unknown) : [];
+  // Also next to another mistake, or its hint would say that all the unknown keys can stay.
+  const misspelled = (unknown ?? unknownReports(issues, []).flatMap(({ path, keys }) => keys.map((key) => ({ path, key }))))
+    .flatMap((key) => misspelledKey(schema, key, contentAt(value, key.path) as Record<string, unknown>) ?? []);
+  if (!unknown || misplaced.length > 0 || misspelled.length > 0) return { ...strict, misplaced, misspelled };
+  const known = copyContent(value);
+  for (const { path, key } of unknown) delete (contentAt(known, path) as Record<string, unknown>)[key];
+  const rest = checkSchema(schema, known);
+  return rest.success ? { ...rest, unknown, known } : { ...strict, misplaced, misspelled };
 }
 
 /** Thrown by `parseSchemaOrThrow`; `message` is the issue array as two-space indented JSON, like the old ZodError. */

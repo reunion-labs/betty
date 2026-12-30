@@ -4,9 +4,11 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import YAML, { type YAMLParseError } from 'yaml';
 import type { z } from 'zod';
-import { configError } from './errors.js';
+import { configError, type CliError } from './errors.js';
 import { fileSchemaDetails, fileSchemaHint } from './file-schema.js';
-import { checkSchema, type SchemaIssue } from './schema-check.js';
+import { noteUnknownKeys } from './file-warnings.js';
+import { checkFileContent, checkSchema, type FailedFileCheck, type SchemaIssue } from './schema-check.js';
+import { withFileKeys, type FileText } from './unknown-keys.js';
 
 export interface LockOwner {
   pid: number;
@@ -77,6 +79,8 @@ export interface YamlFile {
   label: string;
   hint?: string;
   schemaVersion?: number;
+  /** See checkFileContent. */
+  forms?: () => z.ZodType[];
 }
 
 function isErrno(error: unknown, ...codes: string[]): boolean {
@@ -125,20 +129,30 @@ export function schemaIssues(issues: SchemaIssue[]): Array<{ path: string; messa
   return issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message }));
 }
 
+/** The error of a file that was read and does not fit its schema. */
+function fileSchemaError(filePath: string, file: YamlFile, value: unknown, failed: FailedFileCheck): CliError {
+  const details = fileSchemaDetails(value, failed.issues, file.schemaVersion);
+  return configError(`${file.label} schema validation failed.`, fileSchemaHint(details, filePath, file.hint!, failed), { filePath, issues: schemaIssues(failed.issues), ...details });
+}
+
 /**
  * `value` as `schema` reads it, or CONFIG_ERROR `<label> schema validation failed.` with `details.filePath` and
- * `details.issues`; for a file that was read (it has a hint) also with what `fileSchemaDetails` makes of the failure.
+ * `details.issues`. In a file that was read (it has a hint), keys that this version does not know are left out and noted
+ * for a warning, and a failure has what `fileSchemaDetails` makes of it as well. A value to write has to be right.
  */
 export function parseSchema<S extends z.ZodTypeAny>(schema: S, value: unknown, filePath: string, file: YamlFile): z.output<S> {
-  const result = checkSchema(schema, value);
-  if (!result.success) {
-    const issues = schemaIssues(result.issues);
-    if (file.hint === undefined) {
-      throw configError(`${file.label} schema validation failed.`, undefined, { filePath, issues });
+  if (file.hint === undefined) {
+    const result = checkSchema(schema, value);
+    if (!result.success) {
+      throw configError(`${file.label} schema validation failed.`, undefined, { filePath, issues: schemaIssues(result.issues) });
     }
-    const details = fileSchemaDetails(value, result.issues, file.schemaVersion);
-    throw configError(`${file.label} schema validation failed.`, fileSchemaHint(details, filePath, file.hint), { filePath, issues, ...details });
+    return result.data as z.output<S>;
   }
+  const result = checkFileContent(schema, value, file.forms);
+  if (!result.success) {
+    throw fileSchemaError(filePath, file, value, result);
+  }
+  noteUnknownKeys(filePath, result.unknown);
   return result.data as z.output<S>;
 }
 
@@ -147,8 +161,35 @@ export async function readValidatedYaml<S extends z.ZodTypeAny>(filePath: string
   return parseSchema(schema, await readYaml<unknown>(filePath, fallback, file), filePath, file);
 }
 
+function assertNotNewer(filePath: string, schema: z.ZodTypeAny, text: string, file: YamlFile): void {
+  let value: unknown;
+  try {
+    value = YAML.parse(text, { logLevel: 'error' });
+  } catch {
+    return;
+  }
+  if (fileSchemaDetails(value, [], file.schemaVersion).subcode !== undefined) {
+    // No schema of this version takes a higher one.
+    throw fileSchemaError(filePath, file, value, checkFileContent(schema, value) as FailedFileCheck);
+  }
+}
+
 export async function writeYaml(filePath: string, value: unknown): Promise<void> {
   await atomicWrite(filePath, YAML.stringify(value, { lineWidth: 0 }));
+}
+
+/**
+ * Replaces a YAML file that `schema` describes by `value`, which has to be right, and keeps what the file has and `value`
+ * cannot have: the keys that this version does not know, and a `schema_version` that somebody wrote into a file that needs
+ * none. `restored` is content that comes back with parts of `value` which the file does not have now. A file that has got a
+ * higher `schema_version` since the command read it is refused as when it is read, and stays as it is.
+ */
+export async function writeFileContent<S extends z.ZodTypeAny>(filePath: string, schema: S, value: unknown, file: YamlFile, restored: FileText[] = []): Promise<void> {
+  const content = YAML.stringify(parseSchema(schema, value, filePath, { label: file.label }), { lineWidth: 0 });
+  // A file that is not there or cannot be read has nothing to keep.
+  const current = await fs.readFile(filePath, 'utf8').catch(() => '');
+  assertNotNewer(filePath, schema, current, file);
+  await atomicWrite(filePath, withFileKeys(content, schema, [{ path: [], text: current }, ...restored]));
 }
 
 // Calls sharing `seen` count a file with several hard links once.

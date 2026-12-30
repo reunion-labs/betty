@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Lifecycle Hook config v1 (runtime also validates scope, identity, paths, and resources)",
+  "description": "The keys that this version knows. It ignores any other key of a file with this schema_version and warns of it, but refuses one that belongs to the other type of Hook (docs/cli-contract.md#warnings).",
   "type": "object",
   "properties": {
     "schema_version": {

@@ -141,8 +141,8 @@ describe('configured plugins', () => {
     ['unparseable', ': : :\n  - ['],
     ['empty', ''],
     ['wrong schema_version', 'schema_version: 2\nplugins: []\n'],
-    ['unknown key', 'schema_version: 1\nextra: true\n'],
-    ['unknown entry key', 'schema_version: 1\nplugins:\n  - module: x\n    bogus: 1\n']
+    ['unknown key next to another mistake', 'schema_version: 1\nextra: true\nplugins: 1\n'],
+    ['unknown entry key instead of the right one', 'schema_version: 1\nplugins:\n  - modul: x\n']
   ])('reports an invalid plugins.yaml (%s) as one failed entry', async (_label, text) => {
     const root = temp();
     fs.mkdirSync(path.join(root, '.betty'));

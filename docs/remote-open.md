@@ -26,8 +26,9 @@ remains a manual-handoff case. See
 On the graphical client, configure user-global `launch.yaml` with
 `schema_version: 2`. All schema-v1 local fields and their defaults keep their
 meaning; v1 remains accepted and files are never automatically migrated. A higher
-version or an unknown key is refused with a [subcode](cli-contract.md#subcodes); for
-`remote_targets` or `remote_apps` in a v1 file the hint says to set the version to 2.
+version is refused with a [subcode](cli-contract.md#subcodes), an unknown key is ignored
+with a [warning](cli-contract.md#warnings); for `remote_targets` or `remote_apps` in a v1
+file, which is refused, the hint says to set the version to 2.
 There is no task/root override, remote default target or remote default App.
 
 ```bash

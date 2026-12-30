@@ -7,10 +7,12 @@ import { z } from 'zod';
 import { currentIdentity } from './distribution.js';
 import { configError } from './errors.js';
 import { fileSchemaDetails, fileSchemaHint } from './file-schema.js';
+import { noteUnknownKeys } from './file-warnings.js';
 import { schemaIssues } from './fsutil.js';
+import { guardKeys } from './guarded-keys.js';
 import { readEnvVar } from './identity.js';
-import { remoteAppSchema, remoteIdSchema, remoteTargetSchema } from './remote-config.js';
-import { checkSchema } from './schema-check.js';
+import { remoteAppForms, remoteAppSchema, remoteIdSchema, remoteTargetSchema } from './remote-config.js';
+import { checkFileContent } from './schema-check.js';
 
 // The launch configuration is a user-global file, deliberately separate from the
 // agent root config (`.<name>/config.yaml`, schema v2) and from any task
@@ -111,14 +113,13 @@ const launchConfigV1Schema = z
 // The highest version, of the two that are read, and the keys that only it has.
 const LAUNCH_SCHEMA_VERSION = 2;
 const LAUNCH_V2_KEYS = ['remote_targets', 'remote_apps'];
-const launchConfigSchema = z.discriminatedUnion('schema_version', [
-  launchConfigV1Schema,
-  launchConfigV1Schema.extend({
-    schema_version: z.literal(LAUNCH_SCHEMA_VERSION),
-    remote_targets: z.record(remoteIdSchema, remoteTargetSchema).optional(),
-    remote_apps: z.record(remoteIdSchema, remoteAppSchema).optional()
-  }).strict()
-]);
+const launchConfigV2Schema = launchConfigV1Schema.extend({
+  schema_version: z.literal(LAUNCH_SCHEMA_VERSION),
+  remote_targets: z.record(remoteIdSchema, remoteTargetSchema).optional(),
+  remote_apps: z.record(remoteIdSchema, remoteAppSchema).optional()
+}).strict();
+const launchConfigSchema = guardKeys(z.discriminatedUnion('schema_version', [launchConfigV1Schema, launchConfigV2Schema]), [{ path: ['custom_agents', '*'], key: 'args' }]);
+const launchConfigForms = () => [launchConfigV1Schema, ...remoteAppForms.map((app) => launchConfigV2Schema.extend({ remote_apps: z.record(remoteIdSchema, app).optional() }).strict())];
 
 export type LaunchConfig = z.infer<typeof launchConfigSchema>;
 export type CustomTerminalConfig = z.infer<typeof customTerminalSchema>;
@@ -129,15 +130,16 @@ export function defaultLaunchConfig(): LaunchConfig {
 }
 
 function validateLaunchConfig(value: unknown, filePath: string): LaunchConfig {
-  const result = checkSchema(launchConfigSchema, value);
+  const result = checkFileContent(launchConfigSchema, value, launchConfigForms);
   if (!result.success) {
     const details = fileSchemaDetails(value, result.issues, LAUNCH_SCHEMA_VERSION);
     // Only the schema of version 1 can call these keys unknown: they are neither misspelled nor from a newer version.
     const hint = details.unknownKeys?.every((key) => LAUNCH_V2_KEYS.includes(key))
       ? `Only schema_version ${LAUNCH_SCHEMA_VERSION} has ${details.unknownKeys.join(' and ')}. Change schema_version from 1 to ${LAUNCH_SCHEMA_VERSION} in ${filePath}; the other fields keep their meaning.`
-      : fileSchemaHint(details, filePath, 'Fix the launch.yaml fields or remove the file to use defaults.');
+      : fileSchemaHint(details, filePath, 'Fix the launch.yaml fields or remove the file to use defaults.', result);
     throw configError('Launch config schema validation failed.', hint, { filePath, issues: schemaIssues(result.issues), ...details });
   }
+  noteUnknownKeys(filePath, result.unknown);
   return result.data;
 }
 

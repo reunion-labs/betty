@@ -42,9 +42,9 @@ describe('pool.yaml', () => {
   });
 
   it.each([
-    ['an unknown top-level key', 'schema_version: 1\nrepos: {}\nextra: 1\n'],
+    ['an unknown top-level key next to another mistake', 'schema_version: 1\nrepos: 1\nextra: 1\n'],
     ['another schema version', 'schema_version: 2\nrepos: {}\n'],
-    ['an unknown repo key', 'schema_version: 1\nrepos:\n  a:\n    depth: 1\n    max_bytes: 5\n    surprise: true\n'],
+    ['an unknown repo key instead of a needed one', 'schema_version: 1\nrepos:\n  a:\n    depth: 1\n    max_byte: 5\n'],
     ['a depth above 0 without a disk cap', 'schema_version: 1\nrepos:\n  a:\n    depth: 1\n'],
     ['a depth beyond the limit', 'schema_version: 1\nrepos:\n  a:\n    depth: 9\n    max_bytes: 5\n'],
     ['a fractional depth', 'schema_version: 1\nrepos:\n  a:\n    depth: 1.5\n    max_bytes: 5\n'],
@@ -162,7 +162,7 @@ describe('setPoolRepo', () => {
   });
 
   it('refuses to change a file that does not validate', async () => {
-    await writeConfig('schema_version: 1\nrepos: {}\nextra: 1\n');
+    await writeConfig('schema_version: 1\nrepos: 1\nextra: 1\n');
     await expect(setPoolRepo(root, 'android', { depth: '0' })).rejects.toMatchObject({ code: 'CONFIG_ERROR' });
   });
 });

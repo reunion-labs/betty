@@ -5,11 +5,11 @@ import YAML, { isScalar } from 'yaml';
 import { z } from 'zod';
 import { checkoutProviders } from './checkout-providers.js';
 import { configError } from './errors.js';
-import { atomicWrite, exists, parseSchema, readYaml, writeYaml, type YamlFile } from './fsutil.js';
+import { atomicWrite, exists, parseSchema, readYaml, writeFileContent, type YamlFile } from './fsutil.js';
 import { materializationType, sourceMaterializationPath } from './materialization.js';
 import type { CheckoutProvider } from './plugin-api.js';
 import { isSafeRepoPathSegment } from './repo-layout.js';
-import { dynamicSchema } from './schema-check.js';
+import { checkFileContent, contentAt, dynamicSchema } from './schema-check.js';
 import type { Manifest, ManifestRepo } from './types.js';
 
 export const manifestRelativePath = path.join('context', 'manifest.yaml');
@@ -248,7 +248,7 @@ export function parseManifestHeader(text: string): Manifest['task'] | null {
   } catch {
     return null;
   }
-  const parsed = manifestHeaderSchema.safeParse(value);
+  const parsed = checkFileContent(manifestHeaderSchema, value);
   return parsed.success ? parsed.data.task : null;
 }
 
@@ -317,9 +317,28 @@ export function statesParent(text: string, parentId: string): boolean {
   return false;
 }
 
+// The entries that come back from a restore point with keys that this version does not know, as they were in the manifest.
+const returningEntries = new WeakMap<Manifest, Map<string, string>>();
+
+/** The next time that this manifest is written with the repo, its entry gets the unknown keys of `entry`, a YAML text. */
+export function returnRepoEntry(manifest: Manifest, repoName: string, entry: string): void {
+  returningEntries.set(manifest, (returningEntries.get(manifest) ?? new Map<string, string>()).set(repoName, entry));
+}
+
+/** The entry of a repo as it is in the manifest file, as a YAML text, or null when this version knows all that is in it. */
+export async function repoEntryWithUnknownKeys(taskRoot: string, repoName: string): Promise<string | null> {
+  const text = await fs.readFile(path.join(taskRoot, manifestRelativePath), 'utf8');
+  const read = checkFileContent(manifestSchema, YAML.parse(text, { logLevel: 'error' }));
+  return read.success && read.unknown.some(({ path: [top, name] }) => top === 'repos' && name === repoName)
+    ? YAML.stringify(contentAt(YAML.parse(text, { intAsBigInt: true, logLevel: 'error' }), ['repos', repoName]), { lineWidth: 0 })
+    : null;
+}
+
 export async function writeManifest(taskRoot: string, manifest: Manifest): Promise<void> {
   const filePath = path.join(taskRoot, manifestRelativePath);
-  await writeYaml(filePath, validateManifest(manifest, filePath));
+  const returning = [...returningEntries.get(manifest) ?? []].filter(([repoName]) => manifest.repos[repoName] !== undefined);
+  await writeFileContent(filePath, manifestSchema, validateManifest(manifest, filePath), MANIFEST_FILE,
+    returning.map(([repoName, text]) => ({ path: ['repos', repoName], text })));
 }
 
 /**
@@ -330,10 +349,14 @@ export async function writeManifest(taskRoot: string, manifest: Manifest): Promi
  */
 export async function preparePersonalPromptSnapshot(taskRoot: string, prompt: string): Promise<() => Promise<void>> {
   const filePath = path.join(taskRoot, manifestRelativePath);
-  const document = YAML.parseDocument(await fs.readFile(filePath, 'utf8'));
+  // A key that this version does not know can have a whole number that is too large for a number of JavaScript.
+  const document = YAML.parseDocument(await fs.readFile(filePath, 'utf8'), { intAsBigInt: true });
   document.setIn(['task', 'personal_prompt'], document.createNode(prompt || null));
   const text = document.toString({ lineWidth: 0 });
-  validateManifest(YAML.parse(text), filePath);
+  // The text keeps the keys that this version does not know, which are no reason to refuse it.
+  const content: unknown = YAML.parse(text);
+  const read = checkFileContent(manifestSchema, content);
+  validateManifest(read.success ? read.known : content, filePath);
   return () => atomicWrite(filePath, text);
 }
 

@@ -121,7 +121,7 @@ describe('end of a task with a child whose manifest cannot be read', () => {
     ['is no YAML', `${child}broken: [\n`, { code: 'CONFIG_ERROR', message: expect.stringContaining('Manifest YAML is invalid'), details: { line: expect.any(Number) } }],
     ['lacks a field', child.replace(/ {2}created_at: .*\n/, ''), { message: 'Manifest schema validation failed.', details: { issues: [{ path: 'task.created_at' }] } }],
     ['has the version of a newer CLI', child.replace('schema_version: 3', 'schema_version: 4'), { hint: expect.stringContaining('`betty update apply --json`'), details: { subcode: 'unsupported-file-version', fileVersion: 4 } }],
-    ['has a key that is not known', child.replace('  id:', '  color: red\n  id:'), { details: { subcode: 'unknown-key', unknownKeys: ['task.color'] } }]
+    ['has a key that is not known, and lacks a field', child.replace('  id:', '  color: red\n  id:').replace(/ {2}created_at: .*\n/, ''), { details: { subcode: 'unknown-key', unknownKeys: ['task.color'] } }]
   ];
 
   it.each(broken)('is refused when it %s, and nothing changes', async (_what, text, error) => {

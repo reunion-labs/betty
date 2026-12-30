@@ -11,6 +11,7 @@
         "ok": { "type": "boolean" },
         "state": { "enum": ["pass", "drift", "repairable", "error"] },
         "category": { "type": "string", "minLength": 1, "description": "The area a check belongs to. The category `plugins` covers plugin findings: the `plugin:<name>` checks (a failed bundled plugin or any configured plugin) and the `checkout-provider` check of a repo whose checkout type has no loaded provider. The checks a checkout provider contributes use the category that provider declares." },
+        "unknownKeys": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Only on the check `file:context/manifest.yaml`, which passes: the keys of the manifest that this version does not know and ignores, all of them." },
         "repo": { "type": "string", "minLength": 1 },
         "expected": {},
         "actual": {},

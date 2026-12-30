@@ -15,7 +15,7 @@ This guide is for tools that build on the CLI: a bot, a personal assistant, an o
 
 Run the commands with `--json` and read nothing but their output.
 
-- Success is `{ ok, command, data }` on stdout, failure `{ ok, command, error }` on stderr with an exit code other than 0 ([Output streams](cli-contract.md#output-streams)).
+- Success is `{ ok, command, data }` on stdout, failure `{ ok, command, error }` on stderr with an exit code other than 0 ([Output streams](cli-contract.md#output-streams)). Both can also have `warnings`, about keys in a file that this version does not know ([Warnings](cli-contract.md#warnings)): the command did its work without them, and the default of a misspelled key applies until it is corrected.
 - Decide on `error.code`, `error.details.subcode` and `error.details.retryable` ([Errors and exit codes](cli-contract.md#errors-and-exit-codes)). `error.message` and `error.hint` are for people: show them, do not parse them.
 - Name a task by its `id`. It stays the same for the whole life of the task and in the archive. The name that `start` takes (`slug`) can be used again after the task has ended.
 
@@ -88,6 +88,7 @@ About the Hook itself:
 - `BETTY_HOOK_CONTEXT` names a JSON file with the event, the task and its paths ([schema](json-schemas/hook-context.schema.json)). Take everything from there.
 - A synchronous Hook holds the command up, and one of a `before` event with the default `on_failure: "block"` also refuses the operation when it fails. Use that only for a check that has to stop the operation. For everything else set `on_failure: "warn"`, or `mode: "async"` when nobody has to wait for it.
 - `workspace.destroy.before` is the last event in which the files of the task are still in their place. After it, they are in the archive.
+- When your Hook file uses a key that a later version adds, an older one that knows `hooks.d/` ignores the key and names it in `warnings`; it does not refuse the file. So make sure that your Hook does no harm without that key. A higher `schema_version` is refused, and so is a key that looks like a misspelled `hooks`, `enabled` or `args`, when the right one is not there.
 - 0.4.0 and earlier do not know `hooks.d/`. They run none of its Hooks and do not say so. There, `betty hooks inspect --json` without a directory is an error, so an installer finds out at once.
 
 ## Files

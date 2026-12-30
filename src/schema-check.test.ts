@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { z as z3 } from 'zod/v3';
-import { adoptSchema, checkSchema, dynamicSchema, parseSchemaOrThrow, SchemaCheckError, type SchemaIssue } from './schema-check.js';
+import { guardKeys } from './guarded-keys.js';
+import { SchemaCheckError, adoptSchema, checkFileContent, checkSchema, dynamicSchema, parseSchemaOrThrow, type SchemaIssue } from './schema-check.js';
 
 // Expected values below are the actual zod 3 (0.2.0) output for the same schema and input, recorded once against
 // a real zod 3 install and kept here as literals so this test does not depend on zod 3 staying installed.
@@ -678,5 +679,48 @@ describe('inputs that differ from the previous validator (listed in the changelo
   it('ignores an entry named __proto__', () => {
     const result = checkSchema(z.record(z.string(), z.number()), JSON.parse('{"__proto__": "x", "a": 1}'));
     expect(result).toEqual({ success: true, data: { a: 1 } });
+  });
+});
+
+describe('checkFileContent', () => {
+  const full = z.object({ type: z.literal('full') }).strict();
+  const file = (plan: z.ZodType) => z.object({ plan }).strict();
+  const value = (plan: Record<string, unknown>) => ({ plan: { type: 'full', ...plan } });
+
+  it('leaves out what no form knows, and says where it was', () => {
+    const form = z.object({ type: z.literal('other'), depth: z.number() }).strict();
+    const schema = file(z.union([full, form]));
+    expect(checkFileContent(schema, value({ x: 1 }), () => [file(full), file(form)])).toEqual({ success: true, data: value({}), unknown: [{ path: ['plan'], key: 'x' }], known: value({}) });
+    expect(checkFileContent(schema, value({ x: 1, depth: 1 }), () => [file(full), file(form)])).toMatchObject({ success: false, misplaced: [{ path: ['plan'], key: 'depth' }] });
+  });
+
+  it('asks each kind that a form has inside, and a form of a plugin that is built with zod 3', () => {
+    const kinds = z.union([z.object({ type: z.string(), a: z.number() }).strict(), z.object({ type: z.string(), b: z.number() }).strict()]);
+    const old = adoptSchema(z3.object({ type: z3.literal('old'), c: z3.number() }).strict()) as z.ZodType;
+    // The last one takes anything, and does not say what it knows.
+    const forms = () => [file(full), file(kinds), file(old), file(z.looseObject({}))];
+    for (const known of ['a', 'b', 'c']) {
+      expect(checkFileContent(file(full), value({ x: 1, [known]: 'text' }), forms), known).toMatchObject({ success: false, issues: [{ code: 'unrecognized_keys' }], misplaced: [{ path: ['plan'], key: known }] });
+    }
+    expect(checkFileContent(file(full), value({ x: 1 }), forms)).toMatchObject({ success: true, unknown: [{ key: 'x' }] });
+    // What such a schema itself refuses stays refused.
+    expect(checkFileContent(file(old), { plan: { type: 'old', c: 1, x: 1 } })).toMatchObject({ success: false, misplaced: [] });
+  });
+
+  it('refuses a key that looks like a guarded one which the object does not have, also next to another mistake', () => {
+    const schema = guardKeys(z.object({ plans: z.array(z.object({ on: z.boolean(), guard: z.boolean().optional() }).strict()) }).strict(), [{ path: ['plans', '*'], key: 'guard' }]);
+    const misspelled = [{ path: ['plans', 1], key: 'gaurd', meant: 'guard', opposite: false }];
+    const plans = (...content: unknown[]) => ({ plans: content });
+    expect(checkFileContent(schema, plans({ on: true, gaurd: 1, guard: false }, { on: true, other: 1 }))).toMatchObject({ success: true, unknown: [{ key: 'gaurd' }, { key: 'other' }] });
+    expect(checkFileContent(schema, plans({ on: true }, { on: true, gaurd: 1 }))).toMatchObject({ success: false, issues: [{ code: 'unrecognized_keys', keys: ['gaurd'] }], misplaced: [], misspelled });
+    expect(checkFileContent(schema, plans({ on: true }, { on: 1, gaurd: 1, other: 1 }))).toMatchObject({ success: false, misplaced: [], misspelled });
+  });
+
+  it('refuses a value that is wrong without the unknown key, with the issues that it has as it is', () => {
+    const odd = z.unknown().superRefine((content, ctx) => {
+      if ('x' in (content as object)) ctx.addIssue({ code: 'unrecognized_keys', keys: ['x'] } as never);
+      else ctx.addIssue({ code: 'custom', message: 'It needs x.' });
+    });
+    expect(checkFileContent(odd, { x: 1 })).toMatchObject({ success: false, issues: [{ code: 'unrecognized_keys', keys: ['x'] }], misplaced: [] });
   });
 });

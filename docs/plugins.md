@@ -146,7 +146,7 @@ Plugin packages should also declare a `peerDependencies` range on the core for t
 
 ## Error model
 
-No new error codes. A load or validation failure is a `CONFIG_ERROR` (exit code 3) with `details: { plugin, module, reason }`, to which a `plugins.yaml` with a higher `schema_version` or with unknown keys adds the fields of its [subcode](cli-contract.md#subcodes) (`subcode`, `retryable`, and `fileVersion` and `supportedVersion`, or `unknownKeys`). In them `plugin` is the plugin name when known (else the module spec or `bundled[<index>]`, `null` for an invalid `plugins.yaml`), `module` is the package name or absolute path (`null` for bundled plugins, the file path for an invalid `plugins.yaml`) and `reason` is one of:
+No new error codes. A load or validation failure is a `CONFIG_ERROR` (exit code 3) with `details: { plugin, module, reason }`, to which a `plugins.yaml` with a higher `schema_version`, or with unknown keys next to another mistake or a misspelled `enabled`, adds the fields of its [subcode](cli-contract.md#subcodes) (`subcode`, `retryable`, and `fileVersion` and `supportedVersion`, or `unknownKeys`). In them `plugin` is the plugin name when known (else the module spec or `bundled[<index>]`, `null` for an invalid `plugins.yaml`), `module` is the package name or absolute path (`null` for bundled plugins, the file path for an invalid `plugins.yaml`) and `reason` is one of:
 
 | reason | meaning |
 | --- | --- |
@@ -197,7 +197,7 @@ interface CheckoutProvider {
   type: string;                   // --checkout value, checkout.type, and materialization.type of its repos
   runtimeKey: string;             // runtime[runtimeKey] in the manifest, and the field in `status`
   usesMirror: boolean;            // are its repos worktrees of the shared mirror (cache accounting)
-  registrySchema: ZodType<CheckoutPlan>;   // one arm of the business registry `checkout` union
+  registrySchema: ZodType<CheckoutPlan>;   // one arm of the business registry `checkout` union; a key that a strict one does not know is ignored and kept (cli-contract.md, "Warnings")
   normalize(plan): CheckoutPlan;
   merge(target, source): void;    // the same repo selected twice by one start
   equals(left, right): boolean;   // resume / add-repo compatibility

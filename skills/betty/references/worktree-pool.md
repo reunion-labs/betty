@@ -16,7 +16,7 @@ Without an explicit user request, do not run `pool set`, `pool prune` (especiall
 
 ## Configuration
 
-The configuration is in `<agent-root>/.betty/pool.yaml` (a separate strict file): per repo `depth` (0–8, 0 means off), `base_ref` (the baseline the pool follows, defaulting to the repo registry's `base_ref`, then `main`; `--base-ref default` restores it), `max_bytes` (required when `depth` is greater than 0, `--max-size 80g`, counts the apparent size of the entry files), `max_drift_percent` (`--max-drift`, 1–100, default 10). When `pool.yaml` is invalid, `pool` commands return `CONFIG_ERROR`, and `start`/`add-repo` do not fail but check out as usual and report `pool-config-invalid`; at that point there is no way to know which repos have a pool, so the result has one item for every worktree repo.
+The configuration is in `<agent-root>/.betty/pool.yaml` (a file of its own): per repo `depth` (0–8, 0 means off), `base_ref` (the baseline the pool follows, defaulting to the repo registry's `base_ref`, then `main`; `--base-ref default` restores it), `max_bytes` (required when `depth` is greater than 0, `--max-size 80g`, counts the apparent size of the entry files), `max_drift_percent` (`--max-drift`, 1–100, default 10). When `pool.yaml` is invalid, `pool` commands return `CONFIG_ERROR`, and `start`/`add-repo` do not fail but check out as usual and report `pool-config-invalid`; at that point there is no way to know which repos have a pool, so the result has one item for every worktree repo.
 
 ## Claiming
 

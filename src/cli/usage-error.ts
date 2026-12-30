@@ -2,7 +2,7 @@ import type { Command, CommanderError } from 'commander';
 import { cliName } from '../distribution.js';
 import { SUBCODES, subcodeDetails, type ErrorSubcode } from '../error-subcodes.js';
 import { CliError } from '../errors.js';
-import { errorEnvelope } from './action.js';
+import { errorEnvelope, printWarnings } from './action.js';
 import { safeWriteCommandLog } from './command-log.js';
 import type { CliRuntime } from './runtime.js';
 
@@ -68,5 +68,6 @@ export async function reportUsageError(program: Command, runtime: Required<CliRu
   const payload = errorEnvelope(error.command, error);
   await safeWriteCommandLog(program, runtime, error.command, payload, null);
   if (program.opts().json) runtime.stderr(JSON.stringify(payload, null, 2));
+  else printWarnings(runtime);
   runtime.setExitCode(error.exitCode);
 }

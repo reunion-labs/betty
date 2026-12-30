@@ -55,6 +55,9 @@ describe('business registry', () => {
 `
     );
 
+    // A key that no version is known to have is left out, and what this version needs has to be there.
+    expect(await readBusinessRegistry(root)).toEqual({ businesses: { webapp: { repos: { gateway_app: { checkout: { type: 'full' } } } } } });
+    await fs.writeFile(rootPaths(root).businesses, 'businesses:\n  webapp:\n    unexpected: true\n');
     await expect(readBusinessRegistry(root)).rejects.toMatchObject({
       code: 'CONFIG_ERROR',
       message: 'Business registry schema validation failed.'

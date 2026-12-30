@@ -104,6 +104,21 @@ What the CLI deliberately does not do is collected in [Boundaries](architecture.
 | `package.json`, `tsconfig.json`, `vitest.config.ts`, `AGENTS.md` | `docs/development.md`, `docs/acceptance.md` |
 | `scripts/sync-skill-version.mjs`, `scripts/validate-skill.mjs`, `scripts/check-changelog.mjs` | `docs/development.md`, `docs/acceptance.md` |
 
+## Adding a key to a file
+
+Several versions of the CLI can work on one root, and an automatic update reaches them at different times. So before you add a key to `context/manifest.yaml`, `repos.yaml`, `businesses.yaml`, `config.yaml`, `pool.yaml`, `plugins.yaml`, `launch.yaml` or a Hook file (`hooks.json`, `hooks.d/`), ask what a version does that does not know it. Since the version after 0.4.0 it ignores the key, warns, and keeps it when it writes the file ([Warnings](cli-contract.md#warnings)).
+
+- **Nothing bad happens when it is ignored**: add the key as an optional one and leave `schema_version` as it is. Examples are a display name, a hint for a person, or a setting whose absence only makes something slower.
+- **Something wrong happens when it is ignored**: raise `schema_version`, so that an older version refuses the file with `unsupported-file-version` and says to upgrade. That is so when the older version would protect less (delete or change what the key protects, run what it turns off), lose data, or read another key with a meaning that the new one changes.
+- When you are not sure, raise it: a file that is refused loses nothing.
+- Versions up to 0.4.0 refuse every key that they do not know, whatever it says, and then the whole file. As long as one of them may still read a file, write a new key only where somebody asks for it, as `task.instructions` does: a manifest without instructions does not have the key.
+- `repos.yaml` and `businesses.yaml` have an optional `schema_version`, which is 1 when it is absent. Do not write a 1: 0.4.0 would refuse the registry. Write the version when it becomes 2.
+- A key that only one form of an entry has (a kind of Hook, of remote app, a checkout type) is refused in the others. Give `checkFileContent` one schema for each form (`forms`), or the mistake is taken for a key of a newer version.
+- Do not give a new key a name that looks like a guarded one in the same object: `hooks` in an entry of `repos.yaml` and at the top of a Hook file, `enabled` in an entry of `plugins.yaml` and in a Hook, `args` in a Hook and in a custom agent of `launch.yaml` (`src/guarded-keys.ts` says what looks like them, for example `hook`, `argv` or `disabled`). Versions that do not know the new key take it for a misspelled one and refuse the whole file.
+- An unknown key in a list belongs to the item at that place, and goes when the item is no longer the same. Give the items of a new list that the CLI writes a name, as an object with names as keys, when their keys have to last.
+
+A plugin's schemas follow the same rule: a key that a strict `registrySchema` or `runtimeSchema` does not know is ignored and kept. A schema that was built with zod 3 refuses it as before.
+
 ## Renaming the product
 
 The product name lives in `DEFAULT_IDENTITY` (`src/identity.ts`) and nowhere else in the code; everything else follows it. To change the name in one step, run in the repository root:

@@ -15,6 +15,21 @@
     "command": {
       "const": "restore-repo"
     },
+    "warnings": {
+      "description": "The files that the command read and that have keys which this version does not know and ignores: see docs/cli-contract.md#warnings. Absent when there is none.",
+      "type": "array", "minItems": 1, "maxItems": 11,
+      "items": {
+        "type": "object", "required": ["code", "filePath", "unknownKeys", "message"], "additionalProperties": false,
+        "properties": {
+          "code": { "const": "unknown-key", "description": "Later versions can have other values: do not fail because of one that you do not know." },
+          "filePath": { "type": ["string", "null"], "description": "Null only in an eleventh entry, which counts the files that are not listed." },
+          "unknownKeys": { "type": "array", "maxItems": 20, "items": { "type": "string" }, "description": "In the notation of details.unknownKeys." },
+          "otherKeys": { "type": "integer", "minimum": 1, "description": "How many more unknown keys the file has than are listed." },
+          "otherFiles": { "type": "integer", "minimum": 1, "description": "How many other files of the same name have exactly these unknown keys, or, without filePath, how many files are not listed." },
+          "message": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
     "data": {
       "oneOf": [
         {
@@ -319,6 +334,7 @@
                         "minLength": 1,
                         "description": "The area a check belongs to. The category `plugins` covers plugin findings: the `plugin:<name>` checks (a failed bundled plugin or any configured plugin) and the `checkout-provider` check of a repo whose checkout type has no loaded provider. The checks a checkout provider contributes use the category that provider declares."
                       },
+                      "unknownKeys": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Only on the check `file:context/manifest.yaml`, which passes: the keys of the manifest that this version does not know and ignores, all of them." },
                       "repo": {
                         "type": "string",
                         "minLength": 1

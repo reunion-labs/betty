@@ -97,7 +97,7 @@ describe('user launch config location', () => {
     expect(parsed.config.custom_agents?.mycli.aliases).toEqual(['ma']);
   });
 
-  it('rejects unknown fields, wrong schema version, and raw shell strings via strict schema', async () => {
+  it('rejects wrong fields and a wrong schema version, and takes no raw shell string over', async () => {
     const dir = await makeTempDir('betty-launch-bad-');
     const env = envFor({ platform: 'linux', homedir: '/home/x', env: { BETTY_CONFIG_HOME: dir } });
     const filePath = path.join(dir, 'launch.yaml');
@@ -105,7 +105,6 @@ describe('user launch config location', () => {
     const invalids = [
       'schema_version: 3\n',
       'schema_version: 1\nterminal:\n  mode: split\n',
-      'schema_version: 1\nshell: "rm -rf /"\n',
       'schema_version: 1\ncustom_terminals:\n  t:\n    executable: t\n    window_args: "not-an-array"\n',
       'schema_version: 1\ncustom_terminals:\n  t:\n    window_args: []\n',
       'schema_version: 1\ncustom_agents:\n  a:\n    args: ["x"]\n'
@@ -118,6 +117,8 @@ describe('user launch config location', () => {
         details: { filePath }
       });
     }
+    await fs.writeFile(filePath, 'schema_version: 1\nshell: "rm -rf /"\n');
+    expect((await readLaunchConfig(env)).config).toEqual({ schema_version: 1 });
   });
 
   it('distinguishes a missing file, an empty file, unreadable files, and invalid YAML', async () => {

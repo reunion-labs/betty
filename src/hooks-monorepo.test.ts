@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { resetDistribution } from './distribution.js';
+import { unknownKeysFoundIn } from './file-warnings.js';
 import { fakeCheckoutProvider, fakePlugin, useDistribution, makeTempDir } from './testing/index.js';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { readHookConfig, readRepoHookConfigs, planHooks, type HookEvent } from './hooks-config.js';
@@ -109,13 +110,12 @@ it('limits an explicit checkout directory list to exact projects without recursi
   }
 });
 
-it('rejects obsolete subdirectory declarations in every scope and missing resources of discovered configs', async () => {
-  await config('', undefined, { subdirectories: [] });
-  await expect(readRepoHookConfigs(repoRoot)).rejects.toThrow();
-  await config(''); await config('a', [], { subdirectories: ['b'] });
-  await expect(readRepoHookConfigs(repoRoot)).rejects.toThrow();
+it('ignores obsolete subdirectory declarations in every scope and rejects missing resources of discovered configs', async () => {
+  await config('', undefined, { subdirectories: [] }); await config('a', [], { subdirectories: ['b'] });
+  expect(await unknownKeysFoundIn(() => readRepoHookConfigs(repoRoot))).toEqual(['', 'a'].map((directory) => ({ filePath: path.join(repoRoot, directory, '.betty/hooks.json'), unknownKeys: ['subdirectories'] })));
+  await config('');
   await fs.writeFile(path.join(configHome, 'hooks.json'), JSON.stringify({ schema_version: 1, subdirectories: [] }));
-  await expect(readHookConfig(configHome, 'global')).rejects.toThrow();
+  expect((await readHookConfig(configHome, 'global'))!.hooks).toEqual([]);
   await fs.rm(path.join(configHome, 'hooks.json')); await config('a', [hook()]); await fs.unlink(path.join(repoRoot, 'a/hook.mjs'));
   await expect(readRepoHookConfigs(repoRoot)).rejects.toMatchObject({ code: 'ENOENT' });
   await config('a', [hook()]); await fs.unlink(path.join(repoRoot, 'a/hook.mjs'));

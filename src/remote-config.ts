@@ -119,13 +119,15 @@ const appFields = {
   executable: remoteTextSchema,
   platforms: z.array(z.enum(['darwin', 'linux', 'win32'])).nonempty(),
 };
-export const remoteAppSchema = z.discriminatedUnion('kind', [
+/** One schema for each kind, for checkFileContent. */
+export const remoteAppForms = [
   z.object({ ...appFields, kind: z.literal('argv-v1'), open_args: z.array(z.string().max(16_384).refine(isSafeText)).max(128) }).strict(),
   z.object({
     ...appFields, kind: z.literal('exec-json-v1'),
     args: z.array(z.string().max(4096).refine((value) => isSafeText(value) && !value.includes('{{') && !value.includes('}}'))).max(32).optional(),
     driver_options: z.custom<Record<string, unknown>>(isBoundedDriverOptions, 'driver_options must be JSON literals within depth 8 and 16384 bytes.').optional()
   }).strict()
-]);
+] as const;
+export const remoteAppSchema = z.discriminatedUnion('kind', remoteAppForms);
 
 export type RemoteAppConfig = z.infer<typeof remoteAppSchema>;

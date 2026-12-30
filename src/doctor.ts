@@ -4,6 +4,7 @@ import { checkoutType, findCheckoutProvider } from './checkout-providers.js';
 import { cliName } from './distribution.js';
 import { SUBCODES } from './error-subcodes.js';
 import { CliError } from './errors.js';
+import { unknownKeysFoundIn } from './file-warnings.js';
 import { ensureDir, exists } from './fsutil.js';
 import { probeRepoGit } from './git-state.js';
 import { assertRepoPathsUsable, readManifest, repoWorkingPath } from './manifest.js';
@@ -213,9 +214,10 @@ function doctorAssessment(task: unknown, checks: Array<Record<string, unknown>>)
 }
 
 async function inspectTask(taskRoot: string): Promise<{ result: Record<string, unknown>; manifest: Manifest | null }> {
-  let manifest: Manifest;
+  let manifest!: Manifest;
+  let unknownKeys: string[] = [];
   try {
-    manifest = await readManifest(taskRoot);
+    unknownKeys = (await unknownKeysFoundIn(async () => { manifest = await readManifest(taskRoot); })).flatMap((file) => file.unknownKeys);
     assertRepoPathsUsable(taskRoot, Object.values(manifest.repos).map((repo) => repo.path));
   } catch (error) {
     const checks = [
@@ -230,7 +232,7 @@ async function inspectTask(taskRoot: string): Promise<{ result: Record<string, u
   }
 
   const checks: Array<Record<string, unknown>> = [
-    doctorCheck({ check: 'file:context/manifest.yaml' }, true, 'error', 'task-structure')
+    doctorCheck({ check: 'file:context/manifest.yaml', ...(unknownKeys.length > 0 ? { unknownKeys } : {}) }, true, 'error', 'task-structure')
   ];
   for (const [file, expected] of Object.entries(taskSurfaceContents(taskRoot, manifest))) {
     const actual = await fs.readFile(path.join(taskRoot, file), 'utf8').catch(() => null);

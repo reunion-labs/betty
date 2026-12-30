@@ -3,14 +3,16 @@ import { resolveAgentRunner, type AgentRunner } from './agent-runners.js';
 import fs from 'node:fs/promises';
 import { HOOK_EXECUTABLE_HINT, hookExecutableProblem } from './hooks-executable.js';
 import { forIntegration, HOOK_ID, integrationSource, listIntegrationHookFiles, type SkippedHookFile } from './hooks-integrations.js';
+import { guardKeys } from './guarded-keys.js';
 import { assertHookListOrder, hookStage, sortByStage, type HookStage } from './hooks-order.js';
 import path from 'node:path';
 import { z } from 'zod';
 import { configError } from './errors.js';
 import { fileSchemaDetails, fileSchemaHint } from './file-schema.js';
+import { noteUnknownKeys, withoutFileWarnings } from './file-warnings.js';
 import { assertRepoPathsUsable, repoWorkingPath } from './manifest.js';
 import { readRegistry } from './registry.js';
-import { checkSchema, parseSchemaOrThrow } from './schema-check.js';
+import { checkFileContent, parseSchemaOrThrow } from './schema-check.js';
 import { makeExecutableProbe, resolveExecutable } from './terminals.js';
 import { currentNames } from './distribution.js';
 import { defaultUserConfigEnv, userConfigDir } from './user-config.js';
@@ -55,10 +57,15 @@ export const hookDefinitionSchema = z.union([scriptHookSchema, promptHookSchema]
 export type HookExecutor = 'caller' | 'runner';
 
 const HOOK_SCHEMA_VERSION = 1;
-export const hookConfigSchema = z.object({
+export const hookConfigSchema = guardKeys(z.object({
   schema_version: z.literal(HOOK_SCHEMA_VERSION),
   hooks: z.array(hookDefinitionSchema).default([])
-}).strict();
+}).strict(), [
+  { path: [], key: 'hooks' },
+  { path: ['hooks', '*'], key: 'enabled' },
+  { path: ['hooks', '*'], key: 'args', when: (hook) => hook.type !== 'prompt' }
+]);
+const hookConfigForms = () => [scriptHookSchema, promptHookSchema].map((hook) => hookConfigSchema.extend({ hooks: z.array(hook) }).strict());
 export type HookDefinition = z.infer<typeof hookDefinitionSchema>;
 export interface HookFile { relativePath: string; contents: Buffer; mode: number }
 export interface HookConfig {
@@ -148,12 +155,13 @@ export async function readHookConfig(base: string, scope: 'global' | 'repo', sub
   let raw: unknown;
   try { raw = JSON.parse(configFile.contents.toString('utf8')); }
   catch (error) { throw configError('Invalid lifecycle Hook JSON.', `Fix ${configPath} (details.error says where).`, { configPath, error: (error as SyntaxError).message }); }
-  const parsed = checkSchema(hookConfigSchema, raw);
+  const parsed = checkFileContent(hookConfigSchema, raw, hookConfigForms);
   if (!parsed.success) {
     const details = fileSchemaDetails(raw, parsed.issues, HOOK_SCHEMA_VERSION);
-    const hint = fileSchemaHint(details, configPath, `Fix ${configPath} (details.issues says where).`);
+    const hint = fileSchemaHint(details, configPath, `Fix ${configPath} (details.issues says where).`, parsed);
     throw configError('Invalid lifecycle Hook configuration.', hint, { configPath, issues: parsed.issues, ...details });
   }
+  noteUnknownKeys(configPath, parsed.unknown);
   const ids = new Set<string>();
   const files = new Map<string, HookFile>([[relative, configFile]]);
   for (const hook of parsed.data.hooks) {
@@ -203,8 +211,9 @@ export async function readHookConfig(base: string, scope: 'global' | 'repo', sub
 }
 
 // The configuration that a run froze. A snapshot has the layout of its base, so the name of the file is that of `configPath`.
+// The keys in it that this version does not know were reported for the file itself, when the run was planned.
 export function readHookSnapshot(run: { snapshotRoot: string; scope: 'global' | 'repo'; repo: HookPlanEntry['repo']; configPath: string }): Promise<HookConfig | null> {
-  return readHookConfig(run.snapshotRoot, run.scope, run.repo?.subdirectory, path.basename(run.configPath));
+  return withoutFileWarnings(() => readHookConfig(run.snapshotRoot, run.scope, run.repo?.subdirectory, path.basename(run.configPath)));
 }
 
 export interface UserHookConfigs {

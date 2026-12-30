@@ -4,6 +4,7 @@
   "description": "Business registry defines repository checkout selections. It does not declare, filter or authorize lifecycle Hooks; Repo Hooks are read from included repository files after materialization.",
   "type": "object",
   "required": ["businesses"],
+  "$comment": "`schema_version` may be left out and is 1 then. The CLI never writes it, because versions up to 0.4.0 refuse a file that has it, and keeps one that is there. The properties are those that this version knows: it ignores others and warns of them.",
   "$defs": {
     "fullCheckout": {
       "type": "object",
@@ -31,6 +32,7 @@
     }
   },
   "properties": {
+    "schema_version": { "const": 1 },
     "businesses": {
       "type": "object",
       "propertyNames": {

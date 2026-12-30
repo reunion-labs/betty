@@ -1,7 +1,8 @@
 import os from 'node:os';
 import { z } from 'zod';
-import { validationError } from './errors.js';
-import { ensureDir, exists, parseSchema, readValidatedYaml, writeYaml, type YamlFile } from './fsutil.js';
+import { SUBCODES } from './error-subcodes.js';
+import { validationError, type CliError } from './errors.js';
+import { ensureDir, exists, readValidatedYaml, writeFileContent, type YamlFile } from './fsutil.js';
 import { rootPaths } from './paths.js';
 import { withRootFileLock } from './registry.js';
 import type { RootConfig, RepoBackend } from './types.js';
@@ -47,12 +48,10 @@ export function defaultConfig(): RootConfig {
   };
 }
 
-const CONFIG_LABEL = 'Agent task config';
-
 // What a reader of config.yaml says about a file it cannot use: the same hint for a syntax error and a schema error.
 function configFile(root: string): YamlFile {
   return {
-    label: CONFIG_LABEL,
+    label: 'Agent task config',
     schemaVersion: CONFIG_SCHEMA_VERSION,
     hint: `Fix <agent-root>/${rootPaths(root).storage.configDirName}/config.yaml (details.line and details.column, or details.issues, say where), or run \`${cliName()} init --repo-backend worktree --json\`, which replaces a config that does not parse or validate.`
   };
@@ -104,14 +103,20 @@ export async function readCheckoutWorkers(root: string): Promise<number> {
 export async function writeConfig(root: string, config: RootConfig): Promise<void> {
   const paths = rootPaths(root);
   await ensureDir(paths.configDir);
-  await writeYaml(paths.config, parseSchema(configSchema, config, paths.config, { label: CONFIG_LABEL }));
+  await writeFileContent(paths.config, configSchema, config, configFile(root));
 }
 
 // An explicit backend replaces an unreadable config but keeps the other
-// settings, such as checkout_workers, of a valid one.
+// settings, such as checkout_workers, of a valid one. Nothing is wrong with one
+// that a newer version wrote, and to replace it would lose what it says.
 async function configWithBackend(root: string, backend: RepoBackend): Promise<RootConfig> {
   const repoBackend = parseRepoBackend(backend);
-  const current = await readConfig(root).catch(() => defaultConfig());
+  const current = await readConfig(root).catch((error: CliError) => {
+    if (error.details?.subcode === SUBCODES.unsupportedFileVersion) {
+      throw error;
+    }
+    return defaultConfig();
+  });
   return { ...current, workspace: { ...current.workspace, repo_backend: repoBackend } };
 }
 

@@ -1,27 +1,45 @@
 import type { Command } from 'commander';
 import { asCliError, type CliError } from '../errors.js';
+import { fileWarnings, fileWarningText, withFileWarnings } from '../file-warnings.js';
 import { briefResult } from './brief.js';
 import { inferTaskRoot, safeWriteCommandLog } from './command-log.js';
 import type { CliRuntime } from './runtime.js';
+
+/** The field of the envelope that says what the command ignored in the files it read; none when there is nothing. */
+export function warningsField(): { warnings?: ReturnType<typeof fileWarnings> } {
+  const warnings = fileWarnings();
+  return warnings.length > 0 ? { warnings } : {};
+}
+
+/** The same without --json, on stderr behind everything else. */
+export function printWarnings(runtime: Required<CliRuntime>): void {
+  for (const warning of fileWarnings()) runtime.stderr(fileWarningText(warning));
+}
 
 // What the caller sees; the command log has the full data.
 function output(program: Command, runtime: Required<CliRuntime>, command: string, data: unknown): void {
   const opts = program.optsWithGlobals();
   const shown = opts.brief ? briefResult(data) : data;
   if (opts.json) {
-    runtime.stdout(JSON.stringify({ ok: true, command, data: shown }, null, 2));
+    runtime.stdout(JSON.stringify({ ok: true, command, data: shown, ...warningsField() }, null, 2));
     return;
   }
   runtime.stdout(JSON.stringify(shown, null, 2));
+  printWarnings(runtime);
 }
 
 // The failure envelope: on stderr under --json (with the details --brief shows), and in the command log.
 export function errorEnvelope(command: string, error: CliError, details: unknown = error.details): Record<string, unknown> {
-  return { ok: false, command, error: { code: error.code, message: error.message, hint: error.hint, details } };
+  return { ok: false, command, error: { code: error.code, message: error.message, hint: error.hint, details }, ...warningsField() };
 }
 
 export interface ActionContext {
   setTaskRoot: (root: string) => void;
+}
+
+interface ActionOptions {
+  implicitTaskLog?: boolean;
+  logDirInResult?: boolean;
 }
 
 export async function action(
@@ -29,7 +47,18 @@ export async function action(
   runtime: Required<CliRuntime>,
   name: string,
   fn: (ctx: ActionContext) => Promise<unknown>,
-  options: { implicitTaskLog?: boolean; logDirInResult?: boolean } = {}
+  options: ActionOptions = {}
+): Promise<void> {
+  // runCli has begun already, with the plugins; a program that is run without it begins here.
+  await withFileWarnings(() => runAction(program, runtime, name, fn, options));
+}
+
+async function runAction(
+  program: Command,
+  runtime: Required<CliRuntime>,
+  name: string,
+  fn: (ctx: ActionContext) => Promise<unknown>,
+  options: ActionOptions
 ): Promise<void> {
   // Commands that change a task persist their result under its context/runs
   // directory. Read-only commands (locate, open, status, doctor without repair
@@ -50,7 +79,7 @@ export async function action(
     const dryRun = data && typeof data === 'object' && 'dryRun' in data && data.dryRun === true;
     const taskRoot = implicitTaskLog && !dryRun ? (explicitTaskRoot ?? inferTaskRoot(data)) : null;
     const reportLogDir = options.logDirInResult === true && !dryRun;
-    const logDir = await safeWriteCommandLog(program, runtime, name, { ok: true, command: name, data }, taskRoot, startedAt, reportLogDir);
+    const logDir = await safeWriteCommandLog(program, runtime, name, { ok: true, command: name, data, ...warningsField() }, taskRoot, startedAt, reportLogDir);
     output(program, runtime, name, reportLogDir ? { ...(data as Record<string, unknown>), logDir } : data);
   } catch (error: unknown) {
     const taskError = asCliError(error);
@@ -73,6 +102,7 @@ export async function action(
       if (taskError.hint) {
         runtime.stderr(taskError.hint);
       }
+      printWarnings(runtime);
     }
     runtime.setExitCode(taskError.exitCode);
   }

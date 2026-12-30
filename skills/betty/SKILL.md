@@ -50,6 +50,8 @@ When you only need the verdict of a doctor report, add the global `--brief` (`be
 
 `error.details.subcode`, when present, says which failure it is without parsing `message`, and `error.details.retryable` whether the same command, run again unchanged a little later, may succeed. When `retryable` is `true`, wait and rerun it; when it is `false`, change something first; when it is absent, the CLI cannot tell (a Git or network failure, for example), so go by the hint. New values may appear: treat an unknown one as absent.
 
+`warnings`, next to `data` or `error`, is there when a file that the command read has keys which this version does not know. They were ignored, and the command did its work without them: `unknownKeys` names them and `filePath` the file. Look whether one is misspelled before you run the next command: it can be meant to turn something off or to limit it, and until it is corrected the default applies. Tell the user, and correct it only after that. (A misspelled `hooks`, `enabled` or `args`, whose default would run what the file turns off or drop what it guards, is not ignored: the file is refused with `unknown-key`.) Otherwise a newer version wrote it: leave it where it is, and suggest an upgrade. The CLI keeps such keys when it writes the file. An entry with `otherFiles` stands for that many more files as well. Without `--json` the same is a line on stderr that begins with `warning: `.
+
 `data` is an array for some commands and an object for others, and names such as `repos` and `hooks` do not have the same shape everywhere. Before you write a `jq` filter, look in [json-shapes.md](references/json-shapes.md), which also has filters for `ls`, `status`, `hooks status`, `doctor` and `end`.
 
 | `details.subcode` | What to do |
@@ -61,7 +63,7 @@ When you only need the verdict of a doctor report, add the global `--brief` (`be
 | `hook-running` | `retryable: true`: wait for the runs (`hooks wait --task <task>`), then rerun. `false`: at least one run has to be inspected and resolved first ([hooks.md](references/hooks.md)) |
 | `unknown-command`, `unknown-option` | Use a name from `details.suggestions` if one fits, else read the `--help` that the hint names |
 | `unsupported-file-version` | A newer version wrote the file (`details.fileVersion` against `details.supportedVersion`): do not edit it, upgrade the CLI |
-| `unknown-key` | Each path in `details.unknownKeys` is a misspelled key, which you correct, or one that a newer version wrote, for which you upgrade the CLI and leave the file alone. For `remote_targets` or `remote_apps` in a `launch.yaml` with `schema_version: 1`, set `schema_version` to 2 |
+| `unknown-key` | The file has another mistake (`details.issues`), and also keys that this version does not know (`details.unknownKeys`): a misspelled one is often the reason, so correct it; one that a newer version wrote can stay. Or this version has the key only in an entry of another kind, or the key looks like a misspelled `hooks`, `enabled` or `args`, as the hint then says: tell the user, and write the right key; for `disabled` or `disable`, also turn the value around. For `remote_targets` or `remote_apps` in a `launch.yaml` with `schema_version: 1`, set `schema_version` to 2 |
 
 ## Finding a task
 

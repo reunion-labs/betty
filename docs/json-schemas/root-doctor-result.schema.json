@@ -22,6 +22,14 @@
       "allOf": [{ "$ref": "#/$defs/findings" }],
       "properties": { "items": { "items": { "$ref": "#/$defs/brokenManifest" } } }
     },
+    "unknownKeys": {
+      "description": "The files of the root (`repos.yaml`, `businesses.yaml`, `config.yaml`, `pool.yaml`, `plugins.yaml`) with keys that this version does not know and ignores, all of them. Absent when there is none. Those of task manifests are only in `warnings` of the envelope.",
+      "allOf": [{ "$ref": "#/$defs/findings" }],
+      "properties": { "items": { "items": {
+        "type": "object", "additionalProperties": false, "required": ["filePath", "unknownKeys"],
+        "properties": { "filePath": { "type": "string", "minLength": 1 }, "unknownKeys": { "type": "array", "minItems": 1, "items": { "type": "string" } } }
+      } } }
+    },
     "notChecked": {
       "type": "array",
       "minItems": 1,

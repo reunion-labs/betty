@@ -3,7 +3,8 @@ import path from 'node:path';
 import { z } from 'zod';
 import { SUBCODES, subcodeDetails } from './error-subcodes.js';
 import { blockingError, configError, validationError, type CliError } from './errors.js';
-import { acquireDirLock, ensureDir, exists, isWritableDirectory, readValidatedYaml, parseSchema, schemaIssues, writeYaml, type YamlFile, type LockOwner } from './fsutil.js';
+import { acquireDirLock, ensureDir, exists, isWritableDirectory, readValidatedYaml, schemaIssues, writeFileContent, type YamlFile, type LockOwner } from './fsutil.js';
+import { guardKeys } from './guarded-keys.js';
 import { checkSchema } from './schema-check.js';
 import { rootPaths } from './paths.js';
 import { mirrorPath } from './cache.js';
@@ -26,18 +27,22 @@ const repoRegistryEntrySchema = z
     message: 'Repo registry entry must define local_path, git_url, or both.'
   });
 
-const repoRegistrySchema = z
+// The version may be left out and is 1 then. This CLI never writes it, because versions up to 0.4.0 refuse a registry that
+// has it; what is in the file already stays. Only a version 2 would have to be written.
+const REGISTRY_SCHEMA_VERSION = 1;
+const repoRegistrySchema = guardKeys(z
   .object({
+    schema_version: z.literal(REGISTRY_SCHEMA_VERSION).optional(),
     repos: z.record(z.string(), repoRegistryEntrySchema)
   })
-  .strict();
+  .strict()
+  .transform(({ repos }) => ({ repos })), [{ path: ['repos', '*'], key: 'hooks' }]);
 
 // What a reader of repos.yaml says about a file it cannot use: the same hint for a syntax error and a schema error.
-const REGISTRY_LABEL = 'Repo registry';
-
 function registryFile(root: string): YamlFile {
   return {
-    label: REGISTRY_LABEL,
+    label: 'Repo registry',
+    schemaVersion: REGISTRY_SCHEMA_VERSION,
     hint: `Fix <agent-root>/${rootPaths(root).storage.configDirName}/repos.yaml (details.line and details.column, or details.issues, say where), or move it away and register the repos again with \`${cliName()} repo scan <dir> --write --json\` or \`${cliName()} repo add <name> --local-path <path> --json\`.`
   };
 }
@@ -50,8 +55,7 @@ export async function readRegistry(root: string): Promise<RepoRegistry> {
 // with `updateRegistry`, or another process's change in between is lost.
 export async function writeRegistry(root: string, registry: RepoRegistry): Promise<void> {
   await ensureDir(rootPaths(root).configDir);
-  const filePath = rootPaths(root).registry;
-  await writeYaml(filePath, parseSchema(repoRegistrySchema, registry, filePath, { label: REGISTRY_LABEL }));
+  await writeFileContent(rootPaths(root).registry, repoRegistrySchema, registry, registryFile(root));
 }
 
 const REGISTRY_LOCK_TIMEOUT_MS = 10_000;

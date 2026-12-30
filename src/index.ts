@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { Command } from 'commander';
 import { CORE_FLAGS } from './reserved-names.js';
+import { withFileWarnings } from './file-warnings.js';
 import { unsupportedNodeError } from './node-version.js';
 import { cliName, getDistribution } from './distribution.js';
 import { firstPluginFailure, getPluginRegistry, loadPluginRegistry, setPluginRegistry } from './plugins.js';
@@ -79,6 +80,10 @@ export async function runCli(argv = process.argv, runtime: CliRuntime = {}): Pro
     reportEarlyError(argv.slice(2), runtimeWithDefaults(runtime), unsupported);
     return;
   }
+  await withFileWarnings(() => runProgram(argv, runtime));
+}
+
+async function runProgram(argv: string[], runtime: CliRuntime): Promise<void> {
   // Plugins load before command registration. A failed plugin fails every command closed except the ones that
   // report it (`plugins`, `doctor`) and `update`, whose recovery must stay reachable. The gate is Commander's own
   // `preAction` hook, so it decides from what Commander parsed: help (`--help`, `-h`, `help <command>`) and `--version`

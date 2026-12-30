@@ -46,6 +46,13 @@ describe('structured explicit update CLI contract', () => {
     expect(executeRollback).toHaveBeenLastCalledWith({ dryRun: undefined });
     await cli(['rollback', '--dry-run']);
     expect(executeRollback).toHaveBeenLastCalledWith({ dryRun: true });
+    // The plugins of the root are read for every command.
+    const root = makeTempDirSync('agent-launcher-root-'), plugins = path.join(root, '.betty/plugins.yaml');
+    fs.mkdirSync(path.dirname(plugins));
+    fs.writeFileSync(plugins, 'schema_version: 1\nextra: 1\n');
+    vi.stubEnv('BETTY_ROOT', root);
+    expect(JSON.parse((await cli(['rollback'])).stdout.join(''))).toMatchObject({ ok: true, data: { phase: 'rolled-back' }, warnings: [{ filePath: plugins, unknownKeys: ['extra'] }] });
+    vi.stubEnv('BETTY_ROOT', undefined);
     await cli(['config', 'enable', '--dry-run']);
     expect(configureUpdates).toHaveBeenLastCalledWith(true, { dryRun: true });
     await cli(['config', 'disable']);

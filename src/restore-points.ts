@@ -1,12 +1,13 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import YAML from 'yaml';
 import { z } from 'zod';
 import { cliName } from './distribution.js';
 import { configError } from './errors.js';
-import { ensureDir, removeTree, schemaIssues, writeJson } from './fsutil.js';
+import { atomicWrite, ensureDir, removeTree, schemaIssues, writeJson } from './fsutil.js';
 import { manifestRepoSchema } from './manifest.js';
-import { checkSchema } from './schema-check.js';
+import { checkFileContent, checkSchema } from './schema-check.js';
 import type { ManifestRepo } from './types.js';
 
 // A restore point is the record `remove-repo` leaves for a removed repository
@@ -15,6 +16,9 @@ import type { ManifestRepo } from './types.js';
 // together with the rest of context/.
 
 export const RESTORE_POINT_FILE = 'restore-point.json';
+// The entry of the repo as it was in the manifest, only when that had keys which this version does not know. It is a file of
+// its own, because no version reads a restore-point.json with more in it than it knows.
+const MANIFEST_ENTRY_FILE = 'manifest-entry.yaml';
 export const RESTORE_POINT_STAGING_PREFIX = '.staging-';
 
 const RESTORE_POINT_ID = /^\d{8}T\d{9}Z-[0-9a-f]{8}$/;
@@ -162,6 +166,29 @@ export async function readRestorePoint(taskRoot: string, repo: string, id: strin
     throw configError('Restore point does not match its directory.', 'Inspect the restore point file.', { file, id: point.id, repo: point.repo });
   }
   return point;
+}
+
+export async function saveManifestEntry(directory: string, entry: string): Promise<void> {
+  await atomicWrite(path.join(directory, MANIFEST_ENTRY_FILE), entry);
+}
+
+/** The text that `saveManifestEntry` put into the point, or null when it has none. */
+export async function readManifestEntry(taskRoot: string, { repo, id }: RestorePoint): Promise<string | null> {
+  const file = path.join(restorePointDirectory(taskRoot, repo, id), MANIFEST_ENTRY_FILE);
+  let problem: string;
+  try {
+    const text = await fs.readFile(file, 'utf8');
+    if (checkFileContent(manifestRepoSchema, YAML.parse(text)).success) {
+      return text;
+    }
+    problem = 'It is no entry of a manifest.';
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return null;
+    }
+    problem = (error as Error).message;
+  }
+  throw configError('The manifest entry in the restore point cannot be read.', `The file only keeps the keys of the entry that this version does not know. Repair it, or move it away to restore the repository without them.`, { file, error: problem });
 }
 
 // The newest point of a repository, or null when it never had one.

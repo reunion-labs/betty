@@ -219,6 +219,7 @@ describe('a broken file of an integration', () => {
   const broken: Array<[string, string, (file: string) => Promise<unknown>]> = [
     ['is no JSON', 'Invalid lifecycle Hook JSON.', (file) => fs.writeFile(file, '{')],
     ['has an unsupported version', 'Invalid lifecycle Hook configuration.', (file) => fs.writeFile(file, JSON.stringify({ schema_version: 2, hooks: [] }))],
+    ['has a key of the other type of Hook', 'Invalid lifecycle Hook configuration.', () => install('acme', script('acme', 'note', [CREATED, CREATING], '0', { prompt_file: 'acme/ask.md' }))],
     ['names a script that is gone', 'ENOENT', () => fs.rm(path.join(config, 'hooks.d/acme/run.sh'))],
     ['lists one ID twice', 'Duplicate Hook ID or event.', () => install('acme', script('acme', 'note'), script('acme', 'note'))],
     ['needs an interpreter that is not installed', 'Hook interpreter is unavailable.', () => install('acme', script('acme', 'note', [CREATED, CREATING], '0', { interpreter: 'no-such-interpreter' }))],
@@ -308,6 +309,54 @@ describe('a broken file of an integration', () => {
     await expect(listIntegrationHookFiles(path.join(base, 'file'))).rejects.toMatchObject({ code: 'ENOTDIR' });
     vi.stubEnv('BETTY_CONFIG_HOME', path.join(base, 'file'));
     await expect(readUserHookConfigs()).rejects.toMatchObject({ code: 'ENOTDIR' });
+  });
+});
+
+describe('a key that this version does not know in the file of an integration', () => {
+  const warning = (file: string, ...unknownKeys: string[]) => ({ code: 'unknown-key', filePath: file, unknownKeys, message: expect.stringContaining('newer version of Betty') });
+
+  it('is ignored, and each command that reads the file names it once, with the path of the file and not of a snapshot', async () => {
+    await install('acme', script('acme', 'note', [CREATED], '3'));
+    const known = (await ok('hooks', 'inspect')).configs[0].hooks;
+    const file = await install('acme', script('acme', 'note', [CREATED], '3', { retries: 2 }));
+    // Another one with the same key is not counted with it: the two have to be repaired apart.
+    const other = await install('bolt', script('bolt', 'note', [CREATED], '0', { retries: 2 }));
+    const warnings = [warning(file, 'hooks.0.retries'), warning(other, 'hooks.0.retries')];
+
+    const inspected = await cli('hooks', 'inspect');
+    expect(inspected).toMatchObject({ code: 0, envelope: { warnings } });
+    expect(inspected.data.configs[0].hooks).toEqual(known);
+    await valid('hook-inspect', inspected.data);
+    await valid('command-result', inspected.envelope);
+    const text = await run(false, 'hooks', 'inspect');
+    expect(JSON.parse(text.out)).toEqual(inspected.data);
+    expect(text.err.split('\n').map((line) => line.split(': ').slice(0, 2).join(': '))).toEqual([file, other].map((path) => `warning: unknown keys in ${path}`));
+
+    const started = await cli('start', 'demo');
+    expect(started).toMatchObject({ code: 0, envelope: { warnings } });
+    await valid('start-result', started.envelope);
+    expect(await ran()).toEqual(['acme:note', 'bolt:note']);
+    expect((await cli('hooks', 'plan', 'demo', '--event', CREATED)).envelope.warnings).toEqual(warnings);
+    const retried = await cli('hooks', 'retry', started.data.hooks.at(-1).runs[0].id, '--key', 'again');
+    expect(retried).toMatchObject({ code: 0, data: { status: 'failed', exitCode: 3 } });
+    expect(retried.envelope).not.toHaveProperty('warnings');
+  });
+
+  it('is no longer ignored in a file of a newer version, whose error says to upgrade', async () => {
+    const file = await install('acme', script('acme', 'note'));
+    await fs.writeFile(file, JSON.stringify({ schema_version: 2, hooks: [], retries: 2 }));
+    const { error, envelope } = await cli('start', 'demo');
+    expect(error).toMatchObject({ code: 'CONFIG_ERROR', message: `${file}: Invalid lifecycle Hook configuration.`, hint: expect.stringContaining(`A newer version of Betty wrote ${file}: `), details: { configPath: file, subcode: 'unsupported-file-version', fileVersion: 2, supportedVersion: 1 } });
+    expect(envelope).not.toHaveProperty('warnings');
+    expect(await fs.readdir(path.join(root, 'tasks'))).toEqual([]);
+  });
+
+  it('is refused when only the other type of Hook has it, and the error names file and key', async () => {
+    const file = await install('acme', script('acme', 'note', [CREATED], '0', { prompt_file: 'acme/ask.md', retries: 2 }));
+    expect((await cli('hooks', 'inspect')).error).toMatchObject({
+      message: `${file}: Invalid lifecycle Hook configuration.`, hint: expect.stringContaining('This version knows hooks.0.prompt_file, but in an entry of another kind: '),
+      details: { configPath: file, subcode: 'unknown-key', unknownKeys: ['hooks.0.prompt_file', 'hooks.0.retries'] }
+    });
   });
 });
 

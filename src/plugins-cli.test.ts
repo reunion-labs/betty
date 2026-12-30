@@ -132,10 +132,15 @@ export default { apiVersion: 1, name: '${name}', version: '1.0.0', checkoutProvi
       plugin: null, module: pluginsConfigPath(root), reason: 'invalid-config', subcode: 'unsupported-file-version', retryable: false, fileVersion: 7, supportedVersion: 1
     });
     expect(validate(envelope), JSON.stringify(validate.errors)).toBe(true);
-    await fs.writeFile(pluginsConfigPath(root), 'schema_version: 1\npluginz: []\n');
+    await fs.writeFile(pluginsConfigPath(root), 'schema_version: 1\npluginz: []\nplugins: {}\n');
     const unknown = JSON.parse((await runCli(['--root', root, '--json', 'plugins', 'list'])).stdout);
     expect(unknown.data.plugins[0].error.details).toMatchObject({ subcode: 'unknown-key', retryable: false, unknownKeys: ['pluginz'] });
     expect(validate(unknown), JSON.stringify(validate.errors)).toBe(true);
+    // Alone, such a key is no failure.
+    await fs.writeFile(pluginsConfigPath(root), 'schema_version: 1\npluginz: []\n');
+    const ignored = JSON.parse((await runCli(['--root', root, '--json', 'plugins', 'list'])).stdout);
+    expect(ignored).toMatchObject({ data: { plugins: [] }, warnings: [{ filePath: pluginsConfigPath(root), unknownKeys: ['pluginz'] }] });
+    expect(validate(ignored), JSON.stringify(validate.errors)).toBe(true);
   });
 
   it('validates the schema against both kinds of invalid output', async () => {

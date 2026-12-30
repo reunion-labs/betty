@@ -41,7 +41,7 @@ CI runs the same gate on Linux with Node 22, checks the packed file list, and sc
 - Keep modules in `src/` small; prefer a new module over growing a command file.
 - All subprocesses (Git and others) go through the command runner helpers. Do not call `child_process` directly.
 - Mutating lifecycle commands are idempotent or offer `--dry-run`.
-- Preserve compatibility by default: existing flags, JSON shapes, manifests, registries and generated files keep working. A breaking change needs an explicit maintainer decision, a CHANGELOG entry and a migration note.
+- Preserve compatibility by default: existing flags, JSON shapes, manifests, registries and generated files keep working. A breaking change needs an explicit maintainer decision, a CHANGELOG entry and a migration note. Before you add a key to the manifest or a configuration file, read [Adding a key to a file](docs/development.md#adding-a-key-to-a-file).
 - A behaviour change updates, in the same pull request: `docs/cli-contract.md`, the JSON schema in `docs/json-schemas/` for any new or changed output shape, and the bundled skill in `skills/betty/`. A new, renamed or removed top-level field of a result also goes into the tables of `skills/betty/references/json-shapes.md`; `src/json-shapes.test.ts` compares them with the schemas and with real output. Run `pnpm docs:check` and `pnpm skill:check`.
 - Tests use temporary roots and a temporary `HOME` and config directory. They must not read or write real user data.
 - Coverage stays at 100%. Add a `c8 ignore` directive only for a defensive path that cannot be reached from a test, with an inline comment saying why and a justification in the pull request description. Prefer a real test.

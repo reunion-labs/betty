@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { checkoutProviders, findCheckoutProvider } from './checkout-providers.js';
 import { configError, validationError } from './errors.js';
-import { ensureDir, parseSchema, readYaml, writeYaml, type YamlFile } from './fsutil.js';
+import { ensureDir, parseSchema, readYaml, writeFileContent, type YamlFile } from './fsutil.js';
 import { rootPaths } from './paths.js';
 import { readRegistry, requireRepo, withRootFileLock } from './registry.js';
 import { dynamicSchema } from './schema-check.js';
@@ -21,21 +21,24 @@ const fullCheckoutSchema = z
   })
   .strict();
 
+const knownCheckoutSchemas = () => [fullCheckoutSchema, ...checkoutProviders().map((provider) => provider.registrySchema)] as unknown as z.ZodTypeAny[];
+
 // Built on each parse: the arms depend on the checkout providers loaded now. A type
 // no loaded plugin provides is kept as is (generic arm); only start and add-repo need its provider.
 function checkoutSchema(): z.ZodTypeAny {
-  const providers = checkoutProviders();
-  const types = new Set(['full', ...providers.map((provider) => provider.type)]);
+  const types = new Set(['full', ...checkoutProviders().map((provider) => provider.type)]);
   const arms = [
-    fullCheckoutSchema,
-    ...providers.map((provider) => provider.registrySchema),
+    ...knownCheckoutSchemas(),
     z.object({ type: z.string().min(1).refine((type) => !types.has(type)) }).passthrough()
   ] as unknown as [z.ZodTypeAny, z.ZodTypeAny];
   return z.union(arms);
 }
 
-const businessRegistrySchema = z
+// As for repos.yaml: 1 when it is left out, and never written, because versions up to 0.4.0 refuse a file that has it.
+const BUSINESS_SCHEMA_VERSION = 1;
+const businessRegistryOf = (checkout: z.ZodTypeAny) => z
   .object({
+    schema_version: z.literal(BUSINESS_SCHEMA_VERSION).optional(),
     businesses: z.record(
       z.string(),
       z.object({
@@ -43,14 +46,16 @@ const businessRegistrySchema = z
           z.string(),
           z
             .object({
-              checkout: dynamicSchema(checkoutSchema)
+              checkout
             })
             .strict()
         )
       }).strict()
     )
   })
-  .strict();
+  .strict()
+  .transform(({ businesses }) => ({ businesses }));
+const businessRegistrySchema = businessRegistryOf(dynamicSchema(checkoutSchema));
 
 function assertSafeName(kind: 'business' | 'repo', value: string): void {
   if (!namePattern.test(value)) {
@@ -94,6 +99,8 @@ const BUSINESS_LABEL = 'Business registry';
 function businessFile(root: string): YamlFile {
   return {
     label: BUSINESS_LABEL,
+    schemaVersion: BUSINESS_SCHEMA_VERSION,
+    forms: () => knownCheckoutSchemas().map(businessRegistryOf),
     hint: `Fix <agent-root>/${rootPaths(root).storage.configDirName}/businesses.yaml (details.line and details.column, details.issues or the named business and repo say where), or move it away and register the business repos again with \`${cliName()} business add <business> --repo <repo> --checkout full --json\`.`
   };
 }
@@ -113,7 +120,7 @@ export async function readBusinessRegistry(root: string): Promise<BusinessRegist
 export async function writeBusinessRegistry(root: string, registry: BusinessRegistry): Promise<void> {
   await ensureDir(rootPaths(root).configDir);
   const filePath = rootPaths(root).businesses;
-  await writeYaml(filePath, validateRegistry(registry, filePath, { label: BUSINESS_LABEL }));
+  await writeFileContent(filePath, businessRegistrySchema, validateRegistry(registry, filePath, { label: BUSINESS_LABEL }), businessFile(root));
 }
 
 export async function addBusinessRepo(

@@ -73,8 +73,6 @@ describe('launch schema v2 remote configuration', () => {
 
   it.each([
     ['v1 remote fields', { schema_version: 1, remote_targets: { dev: target } }],
-    ['unknown top-level field', { schema_version: 2, remote: { default_target: 'dev' } }],
-    ['unknown target field', { schema_version: 2, remote_targets: { dev: { ...target, password: 'not-allowed' } } }],
     ['blank host', { schema_version: 2, remote_targets: { dev: { ...target, ssh_host: '' } } }],
     ['host with an option', { schema_version: 2, remote_targets: { dev: { ...target, ssh_host: '-oProxyCommand=bad' } } }],
     ['host with whitespace', { schema_version: 2, remote_targets: { dev: { ...target, ssh_host: 'dev --flag' } } }],
@@ -86,7 +84,6 @@ describe('launch schema v2 remote configuration', () => {
     ['zero connection timeout', { schema_version: 2, remote_targets: { dev: { ...target, connect_timeout_seconds: 0 } } }],
     ['fractional connection timeout', { schema_version: 2, remote_targets: { dev: { ...target, connect_timeout_seconds: 1.2 } } }],
     ['unknown app protocol', { schema_version: 2, remote_apps: { app: { ...argvApp, kind: 'shell-v1' } } }],
-    ['unknown app field', { schema_version: 2, remote_apps: { app: { ...argvApp, shell: 'sh -c bad' } } }],
     ['missing app executable', { schema_version: 2, remote_apps: { app: { kind: 'exec-json-v1', platforms: ['linux'] } } }],
     ['unknown app platform', { schema_version: 2, remote_apps: { app: { ...argvApp, platforms: ['other'] } } }],
     ['empty app platforms', { schema_version: 2, remote_apps: { app: { ...argvApp, platforms: [] } } }],
@@ -101,6 +98,14 @@ describe('launch schema v2 remote configuration', () => {
     ['driver options above depth limit', { schema_version: 2, remote_apps: { app: { ...driverApp, driver_options: { a: { b: { c: { d: { e: { f: { g: { h: { i: 1 } } } } } } } } } } } }]
   ])('rejects %s', async (_name, config) => {
     await expect(parse(config)).rejects.toMatchObject({ code: 'CONFIG_ERROR' });
+  });
+
+  it.each([
+    ['top-level field', { remote: { default_target: 'dev' } }, {}],
+    ['target field', { remote_targets: { dev: { ...target, password: 'not-used' } } }, { remote_targets: { dev: target } }],
+    ['app field', { remote_apps: { app: { ...argvApp, shell: 'sh -c bad' } } }, { remote_apps: { app: argvApp } }]
+  ])('leaves an unknown %s out', async (_name, config, known) => {
+    expect(await parse({ schema_version: 2, ...config })).toEqual(await parse({ schema_version: 2, ...known }));
   });
 
   it('tells an agent how to create the SSH Host alias when ssh_host is not an alias', async () => {

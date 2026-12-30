@@ -10,11 +10,13 @@ import { cmuxLauncher } from './cmux.js';
 import { CliError, configError, describeThrown, isCliError, unexpectedError } from './errors.js';
 import { corePackage, currentIdentity, bundledPlugins, distributionGeneration, getDistribution, isDistributionText } from './distribution.js';
 import { fileSchemaDetails, fileSchemaHint, type FileSchemaDetails } from './file-schema.js';
+import { noteUnknownKeys } from './file-warnings.js';
+import { guardKeys } from './guarded-keys.js';
 import { isProductIdentity } from './identity.js';
 import { resolveRoot, unguardedRootStorage } from './paths.js';
 import { PLUGIN_API_VERSION, type CheckoutProvider, type Plugin, type TerminalLauncher } from './plugin-api.js';
 import { RESERVED_CHECKOUT_TYPES, RESERVED_FLAG_CLAIMS, RESERVED_RUNTIME_KEYS, flagClaims } from './reserved-names.js';
-import { adoptSchema, checkSchema, SchemaCheckError } from './schema-check.js';
+import { adoptSchema, checkFileContent, SchemaCheckError, type RefusedKeys } from './schema-check.js';
 import { OPEN_RESULT_CORE_KEYS, builtinTerminalIds } from './terminals.js';
 
 export type PluginFailureReason =
@@ -62,14 +64,14 @@ export interface PluginsListResult {
 }
 
 const PLUGINS_SCHEMA_VERSION = 1;
-const pluginsConfigSchema = z.object({
+const pluginsConfigSchema = guardKeys(z.object({
   schema_version: z.literal(PLUGINS_SCHEMA_VERSION),
   plugins: z.array(z.object({
     module: z.string().min(1),
     enabled: z.boolean().default(true),
     config: z.record(z.string(), z.unknown()).default({})
   }).strict()).default([])
-}).strict();
+}).strict(), [{ path: ['plugins', '*'], key: 'enabled' }]);
 
 // Both are valid for one distribution context (see distributionGeneration).
 let explicit: { registry: PluginRegistry; generation: number } | undefined;
@@ -120,6 +122,9 @@ export function prescanRoot(args: string[]): string | undefined {
 
 // The failures this loader made. Plugin code cannot reach the set, so a thrown error that imitates a failure record is still the plugin's own error.
 const ownFailures = new WeakSet<CliError>();
+
+// What the hint of an invalid plugins.yaml says about its keys, by the details of the failure: those are public, and do not have it.
+const refusedKeys = new WeakMap<object, RefusedKeys>();
 
 function failure(reason: PluginFailureReason, message: string, plugin: string | null, module: string | null, file: FileSchemaDetails = {}): CliError {
   const created = configError(message, 'Run `plugins list --json` for the load status of every plugin.', { plugin, module, reason, ...file });
@@ -377,7 +382,7 @@ async function importExport(spec: string, config: Record<string, unknown>): Prom
   }
 }
 
-function readConfig(root: string): { module: string; config: Record<string, unknown> }[] {
+export function readPluginsConfig(root: string): { module: string; config: Record<string, unknown> }[] {
   const file = pluginsConfigPath(root);
   if (!fs.existsSync(file)) return [];
   const invalid = (error: unknown, details?: FileSchemaDetails) =>
@@ -388,10 +393,13 @@ function readConfig(root: string): { module: string; config: Record<string, unkn
   } catch (error) {
     throw invalid(error);
   }
-  const parsed = checkSchema(pluginsConfigSchema, value);
+  const parsed = checkFileContent(pluginsConfigSchema, value);
   if (!parsed.success) {
-    throw invalid(new SchemaCheckError(parsed.issues), fileSchemaDetails(value, parsed.issues, PLUGINS_SCHEMA_VERSION));
+    const error = invalid(new SchemaCheckError(parsed.issues), fileSchemaDetails(value, parsed.issues, PLUGINS_SCHEMA_VERSION));
+    refusedKeys.set(error.details!, parsed);
+    throw error;
   }
+  noteUnknownKeys(file, parsed.unknown);
   return parsed.data.plugins.filter((entry) => entry.enabled).map(({ module, config }) => ({ module, config }));
 }
 
@@ -495,7 +503,7 @@ export async function loadPlugins(input: { root: string; bundled?: readonly Plug
 
   let entries: { module: string; config: Record<string, unknown> }[] = [];
   try {
-    entries = readConfig(input.root);
+    entries = readPluginsConfig(input.root);
   } catch (error) {
     records.push(failedRecord(error, 'config', 'plugins.yaml', pluginsConfigPath(input.root)));
   }
@@ -520,7 +528,7 @@ export function firstPluginFailure(value: PluginRegistry): CliError | null {
   if (!failed?.error) return null;
   const { message, details } = failed.error;
   // Only an invalid plugins.yaml changes the hint; its path is then details.module.
-  return configError(message, fileSchemaHint(details, details.module as string, 'Fix or disable the plugin, then retry; `plugins list --json` shows every plugin.'), details);
+  return configError(message, fileSchemaHint(details, details.module as string, 'Fix or disable the plugin, then retry; `plugins list --json` shows every plugin.', refusedKeys.get(details)), details);
 }
 
 /** Wraps an exception thrown by plugin code; core errors pass through unchanged. */

@@ -3,7 +3,7 @@ import { cliName } from './distribution.js';
 import { asCliError, blockingError, CliError, configError, describeThrown, validationError } from './errors.js';
 import { exists } from './fsutil.js';
 import { assertNoLiveRepoHooks } from './hooks-store.js';
-import { ensureRepoParentDirectories, resolveRepoPath, writeManifest } from './manifest.js';
+import { ensureRepoParentDirectories, resolveRepoPath, returnRepoEntry, writeManifest } from './manifest.js';
 import {
   assertDoctorAllows,
   assertMatchesPoint,
@@ -25,6 +25,7 @@ import { discardCreatedCheckout, materializeClone, materializeWorktree } from '.
 import {
   isRestorePointId,
   latestRestorePoint,
+  readManifestEntry,
   readRestorePoint,
   restorePointDirectory,
   saveRestorePoint,
@@ -118,6 +119,10 @@ async function prepareRestore(root: string, taskRoot: string, names: string[], r
     }
     // A clone is recreated by its provider; one that cannot is refused here, before anything changes.
     const provider = isClone(point.backend) ? providerOf(name, point.backend).provider : null;
+    const unknownKeysOf = await readManifestEntry(taskRoot, point);
+    if (unknownKeysOf !== null) {
+      returnRepoEntry(manifest, name, unknownKeysOf);
+    }
     targets.push({ name, point, inManifest, resume, provider });
   }
   return { manifest, targets, alreadyRestored };

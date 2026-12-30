@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { cliName } from './distribution.js';
 import { configError, validationError } from './errors.js';
-import { readValidatedYaml, writeYaml } from './fsutil.js';
+import { readValidatedYaml, writeFileContent, type YamlFile } from './fsutil.js';
 import { rootPaths } from './paths.js';
 import { withRootFileLock } from './registry.js';
 import type { RepoRegistryEntry } from './types.js';
@@ -56,16 +56,20 @@ export function assertPoolRepoName(name: string): void {
   }
 }
 
-export async function readPoolConfig(root: string): Promise<PoolConfig> {
-  return readValidatedYaml(rootPaths(root).poolConfig, poolConfigSchema, { schema_version: POOL_SCHEMA_VERSION, repos: {} }, {
+function poolFile(root: string): YamlFile {
+  return {
     label: 'Pool config',
     schemaVersion: POOL_SCHEMA_VERSION,
     hint: `Fix or delete <agent-root>/${rootPaths(root).storage.configDirName}/pool.yaml (details.line and details.column, or details.issues, say where).`
-  });
+  };
+}
+
+export async function readPoolConfig(root: string): Promise<PoolConfig> {
+  return readValidatedYaml(rootPaths(root).poolConfig, poolConfigSchema, { schema_version: POOL_SCHEMA_VERSION, repos: {} }, poolFile(root));
 }
 
 async function writePoolConfig(root: string, config: PoolConfig): Promise<void> {
-  await writeYaml(rootPaths(root).poolConfig, poolConfigSchema.parse(config));
+  await writeFileContent(rootPaths(root).poolConfig, poolConfigSchema, poolConfigSchema.parse(config), poolFile(root));
 }
 
 // The followed base defaults to the registry's base ref, and that to `main`.

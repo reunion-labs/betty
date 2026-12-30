@@ -30,7 +30,7 @@ beforeEach(async () => {
 afterEach(async () => { vi.restoreAllMocks(); vi.unstubAllEnvs(); await fs.rm(base, { recursive: true, force: true }); });
 
 describe('strict two-scope Hook configuration', () => {
-  it('has no config defaults, applies safe field defaults, and rejects unknown configuration fields', async () => {
+  it('has no config defaults, applies safe field defaults, takes no unknown field over, and rejects wrong ones', async () => {
     expect(await readHookConfig(repoRoot, 'repo')).toBeNull();
     expect(await reposWithHooksOff(root)).toEqual(new Set());
     await config([{ id: 'one', events: ['workspace.create.after'], script: 'scripts/run.sh', interpreter: '/bin/sh' }]);
@@ -39,10 +39,12 @@ describe('strict two-scope Hook configuration', () => {
     expect((await planHooks(root, taskRoot, manifest, 'workspace.create.after'))[0].reason).toBe('disabled');
     expect(await planHooks(root, taskRoot, manifest, 'workspace.create.before')).toEqual([]);
     expect(await planHooks(root, taskRoot, manifest, 'workspace.repos.added', { repos: [] })).toEqual([]);
-    await config([hook], { filters: ['*'] });
-    await expect(readHookConfig(repoRoot, 'repo')).rejects.toThrow('Invalid lifecycle');
+    await config([hook]);
+    const { hooks: known } = (await readHookConfig(repoRoot, 'repo'))!;
+    await config([{ ...hook, unknown: true }], { filters: ['*'] });
+    expect((await readHookConfig(repoRoot, 'repo'))!.hooks).toEqual(known);
     for (const definition of [
-      { ...hook, unknown: true }, { ...hook, script: '../outside' }, { ...hook, script: '/outside' },
+      { ...hook, script: '../outside' }, { ...hook, script: '/outside' },
       { ...hook, script: 'C:escape' }, { ...hook, script: 'scripts//run.sh' }, { ...hook, script: 'scripts/./run.sh' },
       { ...hook, script: 'scripts\\run.sh' }, { ...hook, args: 'shell string' }, { ...hook, args: ['NUL\0'] },
       { ...hook, events: ['http'] }, { ...hook, events: [] }, { ...hook, timeout_ms: 0 }, { ...hook, timeout_ms: 86_400_001 },

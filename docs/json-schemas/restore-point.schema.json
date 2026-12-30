@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "BettyRestorePoint",
-  "description": "context/restore-points/<repo>/<id>/restore-point.json, written by remove-repo and read by restore-repo. Not meant to be edited by hand. A point is built in .staging-<id> and renamed into place, so a readable point is complete. The newest point (largest id) of a repo is the one commands act on.",
+  "description": "context/restore-points/<repo>/<id>/restore-point.json, written by remove-repo and read by restore-repo. Not meant to be edited by hand. A point is built in .staging-<id> and renamed into place, so a readable point is complete. The newest point (largest id) of a repo is the one commands act on. This file has only what this version knows of the manifest entry: keys that it does not know are in manifest-entry.yaml next to it.",
   "type": "object",
   "required": [
     "schemaVersion",

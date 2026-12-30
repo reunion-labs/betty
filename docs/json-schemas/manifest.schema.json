@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "BettyManifest",
+  "description": "The keys that this version knows and writes. It ignores any other key of a file with this schema_version, warns of it and keeps it (docs/cli-contract.md#warnings).",
   "type": "object",
   "required": ["schema_version", "task", "defaults", "repos"],
   "properties": {

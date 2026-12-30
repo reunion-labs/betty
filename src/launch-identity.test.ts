@@ -105,9 +105,11 @@ describe('launch.yaml v2 remote target keys', () => {
       expect(remoteKeys()).toEqual({ root: 'task_root', executable: 'executable', named: false });
       expect(await issues(remote({ executable: 'x' }))).toEqual([{ path: 'remote_targets.dev.task_root', message: 'Required' }]);
       expect(await issues(remote({ task_root: 'relative' }))).toEqual([{ path: 'remote_targets.dev.task_root', message: 'Use a normalized absolute Linux path.' }]);
-      const unknown = await issues(remote({ task_root: '/a', old_tool_root: '/a' }));
-      expect(unknown).toHaveLength(1);
-      expect(unknown[0].message).toContain('old_tool_root');
+      // One is ignored like any other key that is not known, and does not stand for the root.
+      expect(await target(remote({ task_root: '/a', old_tool_root: '/b' }))).toEqual(await target(remote({ task_root: '/a' })));
+      const missing = await issues(remote({ old_tool_root: '/b' }));
+      expect(missing.map(({ message }) => message).join()).toContain('old_tool_root');
+      expect(missing).toContainEqual({ path: 'remote_targets.dev.task_root', message: 'Required' });
     });
   });
 

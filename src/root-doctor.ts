@@ -2,13 +2,19 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { cliName } from './distribution.js';
 import { SUBCODES } from './error-subcodes.js';
+import { readBusinessRegistry } from './business.js';
+import { readConfig } from './config.js';
 import { asCliError, configError } from './errors.js';
+import { unknownKeysFoundIn, type UnknownKeysOfFile } from './file-warnings.js';
 import { exists } from './fsutil.js';
 import { listHookLocks } from './hooks-lock.js';
 import { recorderAlive } from './hooks-process.js';
 import { manifestRelativePath } from './manifest.js';
 import { rootPaths } from './paths.js';
+import { readPluginsConfig } from './plugins.js';
+import { readPoolConfig } from './pool-config.js';
 import { PROTECTED_STAGING, isTerminatingName, previewTerminating, skippedHint, type TerminatingSentinel } from './reclaim.js';
+import { readRegistry } from './registry.js';
 import { shellWord } from './shell.js';
 import { scanTasks } from './task-query.js';
 
@@ -56,6 +62,8 @@ export interface RootDoctorResult {
   leftovers: RootFindings<LeftoverItem>;
   withoutManifest: RootFindings<NoManifestItem>;
   brokenManifests: RootFindings<BrokenManifestItem>;
+  /** The files of the root itself with keys that this version ignores; absent when there is none. */
+  unknownKeys?: RootFindings<UnknownKeysOfFile>;
   /** What this command does not look at, with the command that does. */
   notChecked: Array<{ what: string; nextCommand: string }>;
 }
@@ -196,6 +204,15 @@ async function brokenManifests(root: string): Promise<{ items: BrokenManifestIte
   };
 }
 
+// A file that cannot be used is no finding here: every command that reads it fails and says what is wrong.
+async function unknownKeys(root: string): Promise<UnknownKeysOfFile[]> {
+  return unknownKeysFoundIn(async () => {
+    for (const read of [readRegistry, readBusinessRegistry, readConfig, readPoolConfig, async (at: string) => readPluginsConfig(at)]) {
+      await read(root).catch(() => undefined);
+    }
+  });
+}
+
 export async function doctorRoot(root: string): Promise<RootDoctorResult> {
   try {
     // `.` in it can only be looked up when what is in the root can be: otherwise nothing would be found, and all look well.
@@ -203,11 +220,16 @@ export async function doctorRoot(root: string): Promise<RootDoctorResult> {
   } catch (error) {
     throw configError('The agent root cannot be read.', `Pass the right one with \`--root <agent-root>\`, or create it with \`${cliName()} init --json\`.`, { root, reason: (error as Error).message });
   }
+  const ignored = await unknownKeys(root);
   return {
     root,
     leftovers: await findings(() => leftovers(root)),
     withoutManifest: await findings(() => withoutManifest(root)),
     brokenManifests: await findings(() => brokenManifests(root)),
+    ...(ignored.length === 0 ? {} : { unknownKeys: {
+      count: ignored.length, items: ignored,
+      hint: 'This version ignores these keys of the files of the agent root. Each is either misspelled, which you correct, or was written by a newer version, and works after an upgrade.'
+    } }),
     notChecked: [
       { what: 'Locks of running or interrupted commands and Hooks', nextCommand: `${cliName()} hooks locks --json${rootOption(root)}` },
       { what: 'Hook records of ended tasks that can be deleted (a preview)', nextCommand: `${cliName()} hooks prune --json${rootOption(root)}` }

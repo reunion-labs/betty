@@ -323,7 +323,8 @@ describe('manifest and registry boundaries', () => {
     const manifestWithRemote = structuredClone(manifest) as unknown as Record<string, unknown>;
     ((manifestWithRemote.repos as Record<string, Record<string, unknown>>)['repo-a']).remote = '/tmp/legacy-repo-a';
     await fs.writeFile(path.join(taskRoot, 'context', 'manifest.yaml'), YAML.stringify(manifestWithRemote));
-    await expect(readManifest(taskRoot)).rejects.toMatchObject({ code: 'CONFIG_ERROR' });
+    // An unknown key is left out.
+    expect(await readManifest(taskRoot)).toEqual(manifest);
     await writeManifest(taskRoot, manifest);
     expect(resolveRepoPath(taskRoot, 'repos/repo-a')).toBe(path.join(taskRoot, 'repos', 'repo-a'));
     expect(() => resolveRepoPath(taskRoot, '../outside')).toThrowError(expect.objectContaining({ code: 'CONFIG_ERROR' }));

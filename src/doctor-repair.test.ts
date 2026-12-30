@@ -306,12 +306,12 @@ describe('doctor classifications and repair', () => {
     expect(newer).toMatchObject({ ok: false, checks: [{ check: 'file:context/manifest.yaml', state: 'error', hint: listed[0]!.error.hint }] });
     expect(listed[0]!.error.hint).toMatch(/its schema_version is 4, .* Leave the file as it is, upgrade with `betty update apply --json`/);
     await expectDoctorSchemaValid(newer);
-    // A key that is not known can be from a newer version or misspelled. The hint of ls names the details of its error, which has them.
-    await fs.writeFile(file, `${text.replace('  id:', '  color: red\n  id:')}extra: 1\n`);
+    // A key that is not known is no failure by itself. The hint of ls names the details of its error, which has the keys.
+    await fs.writeFile(file, `${text.replace('  id:', '  color: red\n  id:')}extra: 1\n`.replace(/ {2}created_at: .*\n/, ''));
     const unknown = await doctorTask(taskRoot);
     const { error } = (JSON.parse((await runCli(['--root', root, '--json', 'ls'])).stdout).data as Array<{ error: { hint: string; details: { unknownKeys: string[] } } }>)[0]!;
     expect(error.details.unknownKeys.sort()).toEqual(['extra', 'task.color']);
-    expect(error.hint).toMatch(/is either misspelled or was written by a newer version of Betty: .* leave the file as it is and upgrade with `betty update apply --json`\.$/);
+    expect(error.hint).toMatch(/are no error by themselves: .* One that was written by a newer version of Betty can stay: upgrade with `betty update apply --json` to use it\.$/);
     expect(unknown).toMatchObject({ ok: false, checks: [{ check: 'file:context/manifest.yaml', state: 'error', hint: expect.stringMatching(/ Not known here: (?:extra, task\.color|task\.color, extra)\.$/) }] });
     expect(checks(unknown)[0]!.hint).toContain(`${error.hint} Not known here: `);
     await expectDoctorSchemaValid(unknown);
