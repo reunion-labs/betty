@@ -4,7 +4,7 @@ import { cliName, readProductEnv } from './distribution.js';
 import { blockingError, CliError, isCliError, validationError } from './errors.js';
 import { SUBCODES, subcodeDetails } from './error-subcodes.js';
 import { runBounded } from './shell.js';
-import { isRollback, keepPrevious, loggedDigests, previousGeneration, wentBack } from './update-previous.js';
+import { isRollback, keepPrevious, loggedDigests, loggedSwitch, previousGeneration, updatesOffNotice, wentBack } from './update-previous.js';
 import { activeVersion, atomicJson, bundledRuntimeDigest, digestTree, linkAtomic, readJson, runtimeDigest, selectedRoot, updatePaths, verifyManagedSkills, type Installation } from './update-store.js';
 import { acquireUpdateLock, event, failedState, updateChildEnv, updateLockMayEnd, updateStatus, UPDATE_TIMEOUT_MS, verifyGenerationSkills, verifyVersion, type UpdateOptions, type UpdateState } from './update.js';
 
@@ -18,6 +18,8 @@ interface RollbackPlan {
   /** The managed Skills with the digests they have in `from` and in `to`. */
   skills: Installation['skills']; nextSkills: Installation['skills'];
   runtimeVerified: boolean;
+  /** The state of the switch to `from`, null when nothing has it. */
+  switchState: UpdateState | null;
 }
 
 // The way that is always left: a version from the registry, with updates off first so that it stays.
@@ -34,7 +36,9 @@ function planRollback(installation: Installation, state: UpdateState | null): Ro
   // The pointer was switched, but the receipt does not say so yet.
   const interrupted = state && (state.phase === 'ready' || state.phase === 'failed') && state.nextRoot === from ? state : undefined;
   if (interrupted && isRollback(interrupted)) throw refuse(`A rollback was interrupted after its switch: ${now}.`, `Run \`${cliName()} update recover --json\` to finish it.`);
-  const previous = previousGeneration(root, from, state);
+  // `update recover` of an earlier bootstrap writes state.json anew and records nothing else, but the event log has the switch.
+  const switchState = state?.nextRoot === from ? state : loggedSwitch(root, from);
+  const previous = previousGeneration(root, from, switchState);
   if (!previous) {
     throw refuse(wentBack(root, from) ? `This installation already went back from its last update: ${now}, and a rollback goes back only once.` : `No earlier version is recorded on this disk: ${now}.`);
   }
@@ -50,23 +54,38 @@ function planRollback(installation: Installation, state: UpdateState | null): Ro
     || (recorded.bundledRuntimeDigest && recorded.bundledRuntimeDigest !== bundledRuntimeDigest(previous.root))) throw new Error(`The files of ${toVersion} have changed since it was in use.`);
   verifyGenerationSkills(previous.root, nextSkills);
   verifyManagedSkills({ ...installation, skills }, from);
-  return { from, fromVersion, to: previous.root, toVersion, skills, nextSkills, runtimeVerified: Boolean(recorded.runtimeDigest) };
+  return { from, fromVersion, to: previous.root, toVersion, skills, nextSkills, runtimeVerified: Boolean(recorded.runtimeDigest), switchState };
 }
 
 function outcome(plan: RollbackPlan, dryRun: boolean) {
-  const enable = `Turn them on again with \`${cliName()} update config enable --json\`.`;
   return { rollback: { fromVersion: plan.fromVersion ?? null, toVersion: plan.toVersion, runtimeVerified: plan.runtimeVerified,
     notice: dryRun
-      ? `The rollback also turns automatic updates off, because the next command would install the newer version again. ${enable}`
-      : `Automatic updates are off, because the next command would install the newer version again. ${enable}` } };
+      ? `The rollback also turns automatic updates off, because the next command would install the newer version again. Turn them on again with \`${cliName()} update config enable --json\`.`
+      : updatesOffNotice() } };
 }
 
-async function executeLockedRollback(options: UpdateOptions) {
+/** What was selected before the wait for the lock. */
+interface Selection { root: string; version?: string }
+
+// Another command selected another version during the wait. It may be the one with the fix, and the user asked to leave the
+// one before it: going back would lead there again. So this is no lock to wait for, and nothing that a retry should decide.
+function selectionChanged(before: Selection, installation: Installation, state: UpdateState | null): CliError {
+  const version = activeVersion(selectedRoot(installation.root)), name = version ?? 'a version that cannot be read';
+  let again: string;
+  try { again = `To leave ${name} as well, run \`${cliName()} update rollback --json\` again: it then goes back to ${planRollback(installation, state).toVersion}.`; }
+  catch (error) { again = `A rollback from there is not possible: ${(error as Error).message}`; }
+  return blockingError(`Another command switched from ${before.version ?? 'a version that cannot be read'} to ${name} while this one waited for the lock. Nothing was changed.`,
+    `See first whether ${name} works. ${again}`, { activeVersionBefore: before.version ?? null, activeVersion: version ?? null });
+}
+
+async function executeLockedRollback(options: UpdateOptions, before: Selection) {
   // The lock is the boundary, as in an update: nothing read before it counts.
   const status = updateStatus(options), installation = status.installation;
   if (!installation) return status;
   const { root } = installation, paths = updatePaths(root), now = options.now || Date.now;
-  const state = readJson<UpdateState>(paths.state), plan = planRollback(installation, state);
+  const state = readJson<UpdateState>(paths.state);
+  if (selectedRoot(root) !== before.root) throw selectionChanged(before, installation, state);
+  const plan = planRollback(installation, state);
   const { from, to, toVersion, skills, nextSkills } = plan;
   const probe = await (options.runner || runBounded)(process.execPath, [path.join(to, 'dist', 'index.js'), '--version'],
     { cwd: installation.prefix, env: updateChildEnv(installation), timeoutMs: options.timeoutMs ?? UPDATE_TIMEOUT_MS, allowFailure: true });
@@ -83,7 +102,7 @@ async function executeLockedRollback(options: UpdateOptions) {
     rollback: { nextRoot: to, fromVersion: plan.fromVersion }
   };
   // The journal takes the place of the state that may be the only one to name the earlier version.
-  keepPrevious(root, from, state);
+  keepPrevious(root, from, plan.switchState);
   let switched = false;
   try {
     // First of all: wherever this stops, no automatic update can undo a rollback that was made.
@@ -134,13 +153,14 @@ function rollbackFailed(error: unknown, options: UpdateOptions): unknown {
 /**
  * `update rollback`: selects the generation that was in use before the last update, which is still on this disk, and turns
  * automatic updates off. Uses no network. Unlike `apply`, it waits for another update that holds the lock, and fails when
- * that takes too long.
+ * that takes too long or has selected another version.
  */
 export async function executeRollback(options: RollbackOptions = {}) {
   options = { ...options, dryRun: options.dryRun || readProductEnv('READ_ONLY') === '1' };
   const status = updateStatus(options);
   if (!status.installation) return status;
-  const { root } = status.installation, paths = updatePaths(root);
+  const { root } = status.installation, paths = updatePaths(root), selected = selectedRoot(root);
+  const before: Selection = { root: selected, version: activeVersion(selected) };
   if (options.dryRun) {
     try { return { ...status, phase: 'planned', ...outcome(planRollback(status.installation, readJson<UpdateState>(paths.state)), true) }; }
     catch (error) { throw rollbackFailed(error, options); }
@@ -154,8 +174,16 @@ export async function executeRollback(options: RollbackOptions = {}) {
         : `The lock does not say who holds it. \`${cliName()} update recover --json\` takes it over once it is five minutes old; then run the command again.`,
       { lockDir: paths.lock, ...subcodeDetails(SUBCODES.lockHeld, retryable) });
   }
+  // Kept aside, so that it hides neither a rollback that was made nor the reason of one that was not.
+  let unreleased: Error | undefined;
   try {
-    const result = await executeLockedRollback(options).finally(release);
-    return { ...result, locked: fs.existsSync(paths.lock) };
+    const result: Awaited<ReturnType<typeof executeLockedRollback>> & Partial<ReturnType<typeof outcome>> = await executeLockedRollback(options, before)
+      .finally(() => { try { release(); } catch (error) { unreleased = error as Error; } });
+    const locked = fs.existsSync(paths.lock);
+    if (!unreleased) return { ...result, locked };
+    if (!result.rollback) throw unreleased;
+    // `update recover` is no advice here: it would install the newest version.
+    const notice = `${result.rollback.notice} The rollback is complete, but its lock could not be released: ${unreleased.message}. Resolve that. A later update command takes the lock over when it can; if one returns \`busy\` although no update runs, delete ${paths.lock}.`;
+    return { ...result, locked, rollback: { ...result.rollback, notice } };
   } catch (error) { throw rollbackFailed(error, options); }
 }

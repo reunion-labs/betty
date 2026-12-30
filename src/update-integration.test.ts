@@ -131,7 +131,7 @@ export async function installSkill(name = 'betty') {
 const beforeRollback: Record<string, RegExp[]> = {
   launch: [/(?<='recover'), 'rollback'/],
   'cli/commands/installation': [/^import \{ executeRollback \}.*\n/m, /^ {2}update\.command\('rollback'\)[\s\S]*?executeRollback\(.*\n/m],
-  update: [/^import \{.*\} from '\.\/update-previous\.js';\n/m, /^ *keepPrevious\(.*\n/m, /^ *recordSwitch\(.*\n/m, /^ {4}if \(options\.recover [^\n]*isRollback\([\s\S]*?^ {4}\}\n/m]
+  update: [/^import \{.*\} from '\.\/update-previous\.js';\n/m, /^ *keepPrevious\(.*\n/m, /^ *recordSwitch\(.*\n/m, /^ {4}if \(options\.recover [^\n]*isRollback\([\s\S]*?^ {4}\}\n/m, /^ {8}if \(isRollback\([\s\S]*?^ {8}\}\n/m]
 };
 const rollbackModules = ['update-rollback', 'update-previous'];
 

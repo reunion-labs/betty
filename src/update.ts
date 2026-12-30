@@ -9,7 +9,7 @@ import { unsupportedNodeError } from './node-version.js';
 import { currentBootId, currentPidNamespace, localOwner } from './process-identity.js';
 import { cliName, currentNames, installationEnv, productEnv, readInstallationEnv, readProductEnv } from './distribution.js';
 import { activeVersion, atomicJson, digestTree, bundledRuntimeDigest, runtimeDigest, discoverInstallation, linkAtomic, packageRoot, readJson, selectedRoot, updatePackage, updatePaths, updateRoot, verifyManagedSkills, type Installation, topLevelCommand } from './update-store.js';
-import { isRollback, keepPrevious, recordSwitch } from './update-previous.js';
+import { isRollback, keepPrevious, recordSwitch, updatesOffNotice } from './update-previous.js';
 
 export const UPDATE_TIMEOUT_MS = 5 * 60 * 1000;
 export interface UpdateState {
@@ -317,6 +317,12 @@ async function executeLockedUpdate(options: UpdateOptions) {
       if (!options.version) {
         state = { ...interrupted, phase: 'updated', failures: 0, retryAfter: 0 };
         event(installation.root, state);
+        if (isRollback(interrupted)) {
+          // The user may not think of that rollback any more. Updates can have been turned on since its switch.
+          const off = readJson<{ enabled: boolean }>(paths.config)?.enabled === false;
+          return { ...updateStatus(options), phase: 'updated', rollback: {
+            fromVersion: interrupted.rollback.fromVersion ?? null, toVersion: interrupted.targetVersion, ...(off ? { notice: updatesOffNotice() } : {}) } };
+        }
         return { ...updateStatus(options), phase: 'updated' };
       }
     }
@@ -392,6 +398,9 @@ async function executeLockedUpdate(options: UpdateOptions) {
     return { ...updateStatus(options), phase: 'updated', ...choice };
   } catch (error) {
     if (switched) { linkAtomic(oldRoot, paths.current); atomicJson(paths.receipt, installation); }
+    // While the state still names the generation of an earlier attempt, it keeps the version of that generation:
+    // `update recover` verifies the two together.
+    if (interrupted && state.nextRoot === interrupted.nextRoot) state.targetVersion = interrupted.targetVersion;
     state = failedState(state, error, now());
     event(installation.root, state);
     return { ...updateStatus(options), phase: 'failed' };

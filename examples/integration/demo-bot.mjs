@@ -36,10 +36,16 @@ function uninstall() {
 // A real integration installs its Hook once, and removes it when it is uninstalled itself.
 install();
 try {
-  // Create a task. When there is one with this name, `start` goes on with it. It may be the work of somebody else, which
-  // the end below would move to the archive, so stop here.
-  const { taskRoot, task, resumed } = betty('start', taskName, '--repo', repo);
-  if (resumed) throw new Error(`The task "${taskName}" exists already, in ${taskRoot}, so this example does not end it. Choose another name.`);
+  // Create a task. When there is one with this name, `start` goes on with it and repairs its checkouts. It may be the work
+  // of somebody else, which the end below would move to the archive. So ask with a dry run, which changes nothing, and
+  // look again at the result, because the task can have been created in between.
+  const start = (...options) => {
+    const result = betty('start', taskName, '--repo', repo, ...options);
+    if (result.resumed) throw new Error(`The task "${taskName}" exists already, in ${result.taskRoot}, so this example does not end it. Choose another name.`);
+    return result;
+  };
+  start('--dry-run');
+  const { taskRoot, task } = start();
 
   // The integration keeps what it has to remember about the task in context/demo-bot/ of the task.
   const ledger = path.join(taskRoot, 'context', NAME, 'session.json');

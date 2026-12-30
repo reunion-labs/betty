@@ -9,7 +9,7 @@ This guide is for tools that build on the CLI: a bot, a personal assistant, an o
 | [Events](#events) | what has to happen when a task is created or ended | [Lifecycle Hooks](lifecycle-hooks.md) |
 | [Files](#files) | what the tool itself has to remember | [Context files](context.md#record-keeping) |
 
-[`examples/integration/`](../examples/integration/README.md) is a complete integration in some 60 lines that uses all four. A test runs it, so it works with this version.
+[`examples/integration/`](../examples/integration/README.md) is a complete integration in some 70 lines that uses all four. A test runs it, so it works with this version.
 
 ## Commands
 
@@ -32,7 +32,7 @@ Run the commands with `--json` and read nothing but their output.
 
 `end --execute` refuses what it would lose. Pass `--archive-untracked` and `--archive-unpushed` when the preview says so, and leave `--force` to the user.
 
-**What can change.** By default, the commands, their options, the error codes and the fields in the [JSON Schemas](json-schemas/) stay compatible. Betty is pre-1.0, though: until 1.0, a minor version may still change them. Such a change needs a decision of the maintainers, an entry in the [changelog](../CHANGELOG.md) and a migration note. Read the changelog before you update; a global npm installation [updates itself](auto-update.md) by default. New fields and new values can come with every version, so ignore what you do not know. For the same reason, do not check output against a schema that came with another version.
+**What can change.** By default, the commands, their options, the error codes and the fields in the [JSON Schemas](json-schemas/) stay compatible. Betty is pre-1.0, though: until 1.0, a minor version may still change them. Such a change needs a decision of the maintainers, an entry in the [changelog](../CHANGELOG.md) and a migration note. Read the changelog before you update; a global npm installation [updates itself](auto-update.md) by default, until `betty update config disable`. New fields and new values can come with every version, so ignore what you do not know. For the same reason, do not check output against a schema that came with another version.
 
 ## State
 

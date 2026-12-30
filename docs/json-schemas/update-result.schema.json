@@ -44,13 +44,13 @@
         "skippedVersions": { "$ref": "#/$defs/skippedVersions" },
         "rollback": {
           "type": "object", "additionalProperties": false,
-          "required": ["fromVersion", "toVersion", "runtimeVerified", "notice"],
-          "description": "update rollback only: what it did, or would do with --dry-run.",
+          "required": ["fromVersion", "toVersion"],
+          "description": "update rollback: what it did, or would do with --dry-run, always with runtimeVerified and notice. update recover: only when it finished an interrupted rollback.",
           "properties": {
             "fromVersion": { "type": ["string", "null"], "description": "The version that was selected; null when its package.json is missing or malformed." },
             "toVersion": { "type": "string" },
-            "runtimeVerified": { "type": "boolean", "description": "Whether the files of toVersion were compared with a digest recorded while it was in use. false when nothing recorded one: then its package identity, version, Skills and, without --dry-run, its CLI were checked, but not every file." },
-            "notice": { "type": "string", "description": "Says that automatic updates are off, or will be, and which command turns them on again." }
+            "runtimeVerified": { "type": "boolean", "description": "Whether the files of toVersion were compared with a digest recorded while it was in use. false when nothing recorded one: then its package identity, version, Skills and, without --dry-run, its CLI were checked, but not every file. Absent from update recover, which compares the files with the digest that the rollback recorded." },
+            "notice": { "type": "string", "description": "Says that automatic updates are off, or will be, and which command turns them on again. After a rollback whose lock could not be released, also says that and what to do. Absent from update recover when updates have been turned on since the interrupted rollback." }
           }
         },
         "bootstrapVersion": { "type": "string" },

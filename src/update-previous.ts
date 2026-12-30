@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { cliName } from './distribution.js';
 import { activeVersion, atomicJson, bundledRuntimeDigest, readJson, runtimeDigest, updatePaths, type Installation } from './update-store.js';
 import type { UpdateState } from './update.js';
 
@@ -22,7 +23,7 @@ function readRecord(root: string): PreviousRecord | null {
 }
 
 /** A state that `update rollback` wrote; see the field `rollback`. */
-export function isRollback(state: UpdateState): boolean {
+export function isRollback(state: UpdateState): state is UpdateState & Required<Pick<UpdateState, 'rollback'>> {
   return state.rollback !== undefined && state.rollback.nextRoot === state.nextRoot;
 }
 
@@ -32,6 +33,11 @@ function replaced(record: PreviousRecord | null, version: string | undefined, ol
   const oldVersion = activeVersion(old.root);
   if (fs.existsSync(old.root) && (oldVersion === undefined || oldVersion === version)) return record?.active === old.root ? record.generation : null;
   return { root: old.root, version: oldVersion ?? '', skills: old.skills };
+}
+
+/** What a completed rollback says of automatic updates, also when `update recover` completes it. */
+export function updatesOffNotice(): string {
+  return `Automatic updates are off, because the next command would install the newer version again. Turn them on again with \`${cliName()} update config enable --json\`.`;
 }
 
 /** What `update rollback` goes back to from `active`: its record, else what the state of the switch to it says. */
@@ -74,19 +80,23 @@ export function recordSwitch(root: string, next: { active: string; version: stri
 }
 
 /**
- * The digests that the event log has of a generation, for one that an earlier release recorded nowhere else: those in the
- * last state that names it as `nextRoot`, which is of the switch to it. The generation that npm installed has none.
+ * The last state in the event log that names a generation as `nextRoot`, which is of the switch to it, for what an earlier
+ * release recorded nowhere else. A rollback to the generation is such a switch too, see `isRollback`.
  */
-export function loggedDigests(root: string, generation: string): { runtimeDigest?: string; bundledRuntimeDigest?: string } {
+export function loggedSwitch(root: string, generation: string): UpdateState | null {
   const log = updatePaths(root).log;
   for (const line of fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').reverse() : []) {
     if (!line.includes(JSON.stringify(generation))) continue;
     let state: UpdateState;
     // A crash can leave a line that is cut off.
     try { state = JSON.parse(line) as UpdateState; } catch { continue; }
-    if (state.nextRoot !== generation) continue;
-    const bundled = state.bundledRuntimeDigest;
-    return { runtimeDigest: state.runtimeDigest, bundledRuntimeDigest: bundled?.nextRoot === generation ? bundled.digest : undefined };
+    if (state.nextRoot === generation) return state;
   }
-  return {};
+  return null;
+}
+
+/** The digests that the event log has of a generation. The one that npm installed has none. */
+export function loggedDigests(root: string, generation: string): { runtimeDigest?: string; bundledRuntimeDigest?: string } {
+  const state = loggedSwitch(root, generation), bundled = state?.bundledRuntimeDigest;
+  return { runtimeDigest: state?.runtimeDigest, bundledRuntimeDigest: bundled?.nextRoot === generation ? bundled.digest : undefined };
 }

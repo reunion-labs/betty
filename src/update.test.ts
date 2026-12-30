@@ -709,6 +709,25 @@ describe('update failures, environment compatibility, backoff and recovery', () 
     expect(runner.mock.calls.filter(([, args]) => args[1] === 'install')).toHaveLength(1);
   });
 
+  it('recovers a committed generation also after recover --target failed on the way to another version', async () => {
+    const f = fixture();
+    const next = path.join(f.paths.generations, 'committed/node_modules/@reunion-labs/betty');
+    payload(next, '2.4.0');
+    atomicJson(f.paths.state, recoveryJournal(f, next));
+    linkAtomic(next, f.paths.current);
+    const incompatible = fakeRunner(f, { versions: ['2.4.0', '2.5.0'], metadata: { os: ['plan9'] } });
+    expect((await executeUpdate({ ...options(f), runner: incompatible, recover: true, version: '2.5.0' })).phase).toBe('failed');
+    expect(state(f)).toMatchObject({ error: 'Candidate package OS/CPU is incompatible.', nextRoot: next, targetVersion: '2.4.0' });
+    const result = await executeUpdate({ ...options(f), runner: fakeRunner(f), recover: true });
+    expect(result).toMatchObject({ phase: 'updated', activeVersion: '2.4.0' });
+    expect(result).not.toHaveProperty('rollback');
+    // A failed attempt that has staged a generation of its own names that one, and so its own version.
+    for (const version of ['2.5.0', '2.6.0']) {
+      expect((await executeUpdate({ ...options(f), runner: fakeRunner(f, { versions: [version], executionVersion: 'broken' }) })).phase).toBe('failed');
+      expect(state(f).targetVersion).toBe(version);
+    }
+  });
+
   it.each(['missing', 'malformed'])('recovers an exact target without reading a valid current version from a %s selected package.json', async (failure) => {
     const f = fixture();
     const runner = fakeRunner(f);

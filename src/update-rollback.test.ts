@@ -45,6 +45,10 @@ function snapshot(f: Fixture): string {
     return `${entry} ${stat.isSymbolicLink() ? fs.readlinkSync(file) : stat.isFile() ? fs.readFileSync(file, 'utf8') : ''}`;
   }).join('\n');
 }
+function valid(command: string, data: unknown): void {
+  const schema = readJson(path.join(store.packageRoot(), 'docs/json-schemas/update-result.schema.json'))!, validate = new Ajv2020({ allErrors: true }).compile(schema);
+  expect(validate(JSON.parse(JSON.stringify({ ok: true, command, data }))), JSON.stringify(validate.errors)).toBe(true);
+}
 function expectWentBack(f: Fixture, version: string, root: string): void {
   expect(selectedRoot(f.root)).toBe(root);
   expect(enabled(f)).toBe(false);
@@ -71,10 +75,8 @@ describe('update rollback', () => {
     expect(calls).toEqual([[path.join(f.root, 'dist/index.js'), '--version']]);
     expectWentBack(f, '2.3.0', f.root);
     expect(fs.existsSync(updated)).toBe(true);
-    const schema = readJson(path.join(store.packageRoot(), 'docs/json-schemas/update-result.schema.json'))!, validate = new Ajv2020({ allErrors: true }).compile(schema);
-    for (const [command, data] of [['update rollback', result], ['update status', updateStatus(options(f))]]) {
-      expect(validate(JSON.parse(JSON.stringify({ ok: true, command, data }))), JSON.stringify(validate.errors)).toBe(true);
-    }
+    valid('update rollback', result);
+    valid('update status', updateStatus(options(f)));
   });
 
   it('goes back one version, not to the first one, and runs the CLI of that version itself', async () => {
@@ -182,6 +184,41 @@ describe('update rollback of what earlier releases left', () => {
     await update(f, '2.4.0');
     atomicJson(f.paths.state, { phase: 'current', checkedAt: 1, failures: 0, retryAfter: 0 });
     expect(await executeRollback(options(f))).toMatchObject({ activeVersion: '2.3.0' });
+  });
+
+  it('finds the switch in the event log when update recover of an earlier bootstrap wrote the state anew before a check of this release', async () => {
+    const f = fixture();
+    const middle = await update(f, '2.4.0');
+    const forget = () => { asEarlierRelease(f); atomicJson(f.paths.state, { phase: 'current', checkedAt: 1, failures: 0, retryAfter: 0 }); };
+    forget();
+    // A failed update to another generation, which is logged after the switch, is not the switch.
+    expect(await executeUpdate({ ...options(f), runner: fakeRunner(f, { versions: ['2.5.0'], executionVersion: 'broken' }) })).toMatchObject({ phase: 'failed' });
+    fs.rmSync(f.paths.previous, { force: true });
+    expect(await executeRollback({ ...options(f), dryRun: true })).toMatchObject({ rollback: { fromVersion: '2.4.0', toVersion: '2.3.0', runtimeVerified: false } });
+    expect(await executeRollback(options(f))).toMatchObject({ phase: 'rolled-back', activeVersion: '2.3.0' });
+    expectWentBack(f, '2.3.0', f.root);
+    expect(await refusal(executeRollback(options(f)))).toMatchObject({ message: expect.stringContaining('already went back') });
+
+    // The rollback to a version is the last switch to it, so the update to it before does not count: it goes back only once.
+    configureUpdates(true, options(f));
+    const again = await update(f, '2.4.0');
+    await update(f, '2.5.0');
+    expect(await executeRollback(options(f))).toMatchObject({ activeVersion: '2.4.0', executionRoot: again });
+    forget();
+    expect(await refusal(executeRollback(options(f)))).toMatchObject({ code: 'VALIDATION_ERROR', message: 'No earlier version is recorded on this disk: betty is at 2.4.0.' });
+    expect(again).not.toBe(middle);
+  });
+
+  it('does not go to a version that only the event log still has', async () => {
+    const f = fixture();
+    const middle = await update(f, '2.4.0'), active = await update(f, '2.5.0');
+    asEarlierRelease(f);
+    atomicJson(f.paths.state, { phase: 'current', checkedAt: 1, failures: 0, retryAfter: 0 });
+    fs.rmSync(middle, { recursive: true });
+    expect(await refusal(executeRollback(options(f)))).toMatchObject({ code: 'VALIDATION_ERROR', message: `The version before the last update is no longer on this disk (${middle}): betty is at 2.5.0.` });
+    fs.rmSync(f.paths.log);
+    expect(await refusal(executeRollback(options(f)))).toMatchObject({ message: 'No earlier version is recorded on this disk: betty is at 2.5.0.' });
+    expect(selectedRoot(f.root)).toBe(active);
   });
 
   it('takes the digests of an earlier generation from the event log', async () => {
@@ -323,19 +360,97 @@ describe('the lock of update rollback', () => {
     expectWentBack(f, '2.3.0', f.root);
   });
 
-  it('goes back from what the other update installed in the meantime to the version that this replaced', async () => {
-    const f = fixture();
-    const middle = await update(f, '2.4.0');
+  /** Starts a rollback while an update to 2.5.0 holds the lock, and lets that one finish. */
+  async function duringUpdate(f: Fixture, settings: FakeRegistry = {}) {
     let installing!: () => void, resume!: () => void;
     const started = new Promise<void>((resolve) => { installing = resolve; }), gate = new Promise<void>((resolve) => { resume = resolve; });
-    const other = executeUpdate({ ...options(f), automatic: true, runner: fakeRunner(f, { versions: ['2.5.0'], before: async (args) => { if (args[1] === 'install') { installing(); await gate; } } }) });
+    const other = executeUpdate({ ...options(f), automatic: true, runner: fakeRunner(f, { versions: ['2.5.0'], before: async (args) => { if (args[1] === 'install') { installing(); await gate; } }, ...settings }) });
     await started;
-    expect(await executeRollback({ ...options(f), dryRun: true })).toMatchObject({ rollback: { fromVersion: '2.4.0', toVersion: '2.3.0' } });
-    const rollback = executeRollback(options(f));
+    const runner = fakeRunner(f), rollback = executeRollback({ ...options(f), runner }).then((value) => ({ value }), (error: CliError) => ({ error }));
     resume();
-    expect(await other).toMatchObject({ phase: 'updated', activeVersion: '2.5.0' });
-    expect(await rollback).toMatchObject({ phase: 'rolled-back', activeVersion: '2.4.0', rollback: { fromVersion: '2.5.0', toVersion: '2.4.0' } });
+    return { other: await other, rollback: await rollback as { value?: unknown; error?: CliError }, runner };
+  }
+
+  it('stops when the other update selected another version meanwhile, and a second rollback leaves that one', async () => {
+    const f = fixture();
+    const middle = await update(f, '2.4.0');
+    // What the other update leaves is what counts: after it there is not one more write.
+    let left = '';
+    const release = fs.rmSync;
+    vi.spyOn(fs, 'rmSync').mockImplementation((file, settings) => { release(file, settings); if (file === f.paths.lock) left ||= snapshot(f); });
+    const { other, rollback, runner } = await duringUpdate(f);
+    vi.restoreAllMocks();
+    expect(other).toMatchObject({ phase: 'updated', activeVersion: '2.5.0' });
+    expect(rollback.error).toMatchObject({ code: 'BLOCKING_STATE', exitCode: 2,
+      message: 'Another command switched from 2.4.0 to 2.5.0 while this one waited for the lock. Nothing was changed.',
+      hint: 'See first whether 2.5.0 works. To leave 2.5.0 as well, run `betty update rollback --json` again: it then goes back to 2.4.0.' });
+    // Neither a lock to wait for nor something to retry: a caller that retries by itself would remove the version with the fix.
+    expect(rollback.error!.details).toEqual({ activeVersionBefore: '2.4.0', activeVersion: '2.5.0' });
+    expect(runner).not.toHaveBeenCalled();
+    expect(snapshot(f)).toBe(left);
+    expect(enabled(f)).toBe(true);
+    expect(fs.existsSync(f.paths.lock)).toBe(false);
+    expect(await executeRollback(options(f))).toMatchObject({ phase: 'rolled-back', activeVersion: '2.4.0', rollback: { fromVersion: '2.5.0', toVersion: '2.4.0' } });
     expectWentBack(f, '2.4.0', middle);
+  });
+
+  it('goes back as asked when the other update failed and selected nothing', async () => {
+    const f = fixture();
+    await update(f, '2.4.0');
+    const { other, rollback } = await duringUpdate(f, { executionVersion: 'broken' });
+    expect(other).toMatchObject({ phase: 'failed', activeVersion: '2.4.0' });
+    expect(rollback.value).toMatchObject({ phase: 'rolled-back', activeVersion: '2.3.0' });
+    expectWentBack(f, '2.3.0', f.root);
+  });
+
+  it('says why a second rollback would not work when the other command was a rollback, and names no version that cannot be read', async () => {
+    const f = fixture();
+    await update(f, '2.4.0');
+    const both = await Promise.allSettled([executeRollback(options(f)), executeRollback(options(f))]);
+    expect(both[0]).toMatchObject({ status: 'fulfilled', value: { phase: 'rolled-back' } });
+    expect(both[1]).toMatchObject({ status: 'rejected', reason: { code: 'BLOCKING_STATE', message: expect.stringContaining('switched from 2.4.0 to 2.3.0'),
+      hint: expect.stringMatching(/^See first whether 2\.3\.0 works\. A rollback from there is not possible: This installation already went back/), details: { activeVersionBefore: '2.4.0', activeVersion: '2.3.0' } } });
+
+    const other = fixture();
+    const active = await update(other, '2.4.0'), broken = path.join(other.paths.generations, `x/${installRoot}`);
+    for (const root of [active, broken]) write(path.join(root, 'package.json'), '{');
+    const release = acquireUpdateLock(other.root)!, rollback = refusal(executeRollback(options(other)));
+    linkAtomic(broken, other.paths.current);
+    release();
+    expect(await rollback).toMatchObject({ message: expect.stringContaining('from a version that cannot be read to a version that cannot be read'), details: { activeVersionBefore: null, activeVersion: null } });
+  });
+
+  it('hides neither a rollback that was made nor the reason of a failed one when it cannot be released', async () => {
+    const stuck = (f: Fixture) => {
+      const remove = fs.rmSync;
+      vi.spyOn(fs, 'rmSync').mockImplementation((file, settings) => { if (file === f.paths.lock) throw new Error('EACCES: permission denied'); remove(file, settings); });
+    };
+    const f = fixture();
+    await update(f, '2.4.0');
+    stuck(f);
+    const result = await executeRollback(options(f));
+    vi.restoreAllMocks();
+    expect(result).toMatchObject({ phase: 'rolled-back', activeVersion: '2.3.0', enabled: false, locked: true, rollback: { fromVersion: '2.4.0', toVersion: '2.3.0', runtimeVerified: true,
+      notice: expect.stringMatching(/^Automatic updates are off, .* The rollback is complete, but its lock could not be released: EACCES: permission denied\. Resolve that\. .* delete .*lock\.$/) } });
+    valid('update rollback', result);
+    fs.rmSync(f.paths.lock, { recursive: true });
+    expectWentBack(f, '2.3.0', f.root);
+
+    const failed = fixture();
+    await update(failed, '2.4.0');
+    write(path.join(failed.root, 'skills/betty/references/detail.md'), 'edited\n');
+    stuck(failed);
+    expect(await refusal(executeRollback(options(failed)))).toMatchObject({ code: 'UPDATE_FAILED', message: expect.stringContaining('Modified Skill content'), details: { result: { activeVersion: '2.4.0', locked: true, enabled: true } } });
+    vi.restoreAllMocks();
+
+    // The installation is not managed any more when the lock is got: nothing was done that the error could hide.
+    const gone = fixture();
+    await update(gone, '2.4.0');
+    const release = acquireUpdateLock(gone.root)!, rollback = refusal(executeRollback(options(gone)));
+    fs.rmSync(gone.paths.receipt);
+    release();
+    stuck(gone);
+    expect(await rollback).toMatchObject({ code: 'UPDATE_FAILED', message: 'The rollback did not complete: EACCES: permission denied' });
   });
 
   it('ends the wait after 15 seconds', async () => {
@@ -470,9 +585,48 @@ describe('an update rollback that does not get to its end', () => {
   it('turns updates off again when recover finishes a rollback after they were turned on', async () => {
     const { f } = await stoppedBeforeSwitch();
     configureUpdates(true, options(f));
-    expect(await executeUpdate({ ...options(f), runner: fakeRunner(f), recover: true })).toMatchObject({ phase: 'updated', activeVersion: '2.3.0', enabled: false });
+    const result = await executeUpdate({ ...options(f), runner: fakeRunner(f), recover: true });
+    // The user may have run it for another reason, so it says what it did, and that updates are off.
+    expect(result).toMatchObject({ phase: 'updated', activeVersion: '2.3.0', enabled: false });
+    expect(result).toHaveProperty('rollback', { fromVersion: '2.4.0', toVersion: '2.3.0', notice: 'Automatic updates are off, because the next command would install the newer version again. Turn them on again with `betty update config enable --json`.' });
+    valid('update recover', result);
     expectWentBack(f, '2.3.0', f.root);
     expect(await refusal(executeRollback(options(f)))).toMatchObject({ message: expect.stringContaining('already went back') });
+  });
+
+  it('is finished by recover also after an automatic update that chose a newer version failed', async () => {
+    const { f, active } = await stoppedBeforeSwitch();
+    const later = { ...options(f), now: () => Date.now() + 60_000 };
+    expect(await executeUpdate({ ...later, automatic: true, runner: fakeRunner(f, { versions: ['2.5.0'], metadata: { os: ['plan9'] } }) })).toMatchObject({ phase: 'failed', activeVersion: '2.4.0' });
+    // The state still names the generation to go back to, and so its version and not 2.5.0.
+    expect(state(f)).toMatchObject({ phase: 'failed', error: 'Candidate package OS/CPU is incompatible.', failures: 2, previousRoot: active, nextRoot: f.root, targetVersion: '2.3.0' });
+    expect(await executeUpdate({ ...later, recover: true, runner: fakeRunner(f) })).toMatchObject({ phase: 'updated', activeVersion: '2.3.0', rollback: { toVersion: '2.3.0' } });
+    expectWentBack(f, '2.3.0', f.root);
+  });
+
+  it('is not said to have turned updates off when they were turned on after its switch', async () => {
+    const f = fixture();
+    write(path.join(await update(f, '2.4.0'), 'package.json'), '{');
+    const link = store.linkAtomic, json = store.atomicJson;
+    let links = 0;
+    vi.spyOn(store, 'linkAtomic').mockImplementation((target, file) => { if (++links > 1) throw new Error('disk failure'); link(target, file); });
+    vi.spyOn(store, 'atomicJson').mockImplementation((file, value) => { if (file === f.paths.receipt) throw new Error('receipt cannot be written'); json(file, value); });
+    await refusal(executeRollback(options(f)));
+    vi.restoreAllMocks();
+    configureUpdates(true, options(f));
+    const result = await executeUpdate({ ...options(f), runner: fakeRunner(f), recover: true });
+    expect(result).toMatchObject({ phase: 'updated', activeVersion: '2.3.0', enabled: true });
+    expect(result).toHaveProperty('rollback', { fromVersion: null, toVersion: '2.3.0' });
+    valid('update recover', result);
+  });
+
+  it('does not count for the update after it, although an earlier release copies its mark into the state of that one', async () => {
+    const { f, active } = await stoppedBeforeSwitch();
+    const mark = state(f).rollback;
+    await update(f, '2.5.0');
+    asEarlierRelease(f);
+    atomicJson(f.paths.state, { ...state(f), rollback: mark });
+    expect(await executeRollback(options(f))).toMatchObject({ phase: 'rolled-back', activeVersion: '2.4.0', executionRoot: active, rollback: { fromVersion: '2.5.0' } });
   });
 
   it.each([

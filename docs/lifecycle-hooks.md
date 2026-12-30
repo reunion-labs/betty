@@ -88,7 +88,9 @@ Betty repository is the guide for the authors of such tools.
   integration, in the order of the characters (`Beta`, `a`, `a-b`).
 - **A broken config stops the command**, like a broken `hooks.json`: one of its `before`
   Hooks may be there to protect something, so it is never passed over. The message of
-  the error begins with the path of the file. Fix the file (put a regular file in the
+  the error begins with the path of the file. `add-repo` plans its Hooks only after its
+  work: the repositories are added, no Hook runs, and the error is in the `hooks` of the
+  result. Fix the file (put a regular file in the
   place of anything else), or remove it when the integration is not used any more. For
   this reason, write the scripts before the config when you install an integration, and
   delete the config first when you remove it.
@@ -626,8 +628,11 @@ once. It stops the Hook and finishes in the ordinary way:
   result, and `hooks` has the interrupted run. During a failure event, it prints the
   original error.
 - The operation is recorded as `failed` or `succeeded`, and its locks are released.
-  The same command can be run again at once: there is nothing to abandon, resolve
-  or unlock.
+  There is nothing to abandon, resolve or unlock.
+- After an interrupted before event, run the same command again; that can be at once.
+  After an interrupted after event, do not: `start` would only resume the task, without
+  a Hook, and `end` would not find it any more. Run the Hooks that are `failed` with
+  `hooks retry`.
 - When all output is written, the command ends itself with the signal it received,
   so its caller sees a process that was ended by that signal, not an exit code.
 

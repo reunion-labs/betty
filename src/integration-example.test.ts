@@ -97,6 +97,36 @@ describe('the example integration', () => {
     expect(await work()).toEqual(before);
   });
 
+  it('does not even move a checkout of such a task that is on another branch', { timeout: externalTimeout(60_000) }, async () => {
+    const { task, taskRoot } = betty('start', 'my work', '--repo', 'web');
+    betty('hooks', 'wait', '--task', task.id);
+    const checkout: string = betty('status', task.id).repos.web.path;
+    git(['switch', '-c', 'experiment'], checkout);
+    await fs.writeFile(path.join(checkout, 'new.txt'), 'not committed\n');
+    const files = async () => (await fs.readdir(taskRoot, { recursive: true })).sort();
+    const before = await files();
+
+    expect(demoBot('my work', 'web')).toMatchObject({ status: 1, stdout: '', stderr: expect.stringContaining('The task "my work" exists already, in ') });
+    expect(git(['branch', '--show-current'], checkout).stdout).toBe('experiment\n');
+    expect(await fs.readFile(path.join(checkout, 'new.txt'), 'utf8')).toBe('not committed\n');
+    // Nothing went to quarantine/ of the root, and nothing in the task was written.
+    expect(await fs.readdir(path.join(base, 'root/quarantine')).catch(() => [])).toEqual([]);
+    expect(await files()).toEqual(before);
+  });
+
+  it('does not end a task that somebody else created after its dry run', { timeout: externalTimeout(60_000) }, async () => {
+    const bin = path.join(base, 'between');
+    await fs.mkdir(bin);
+    await writeExecutable(bin, 'betty', `#!/bin/sh\nPATH=\${PATH#*:}\nbetty "$@" || exit\ncase "$*" in *--dry-run*) betty start 'my work' --repo web --json > /dev/null;; esac\n`);
+    env.PATH = `${bin}${path.delimiter}${env.PATH}`;
+    expect(demoBot('my work', 'web')).toMatchObject({ status: 1, stdout: '', stderr: expect.stringContaining('The task "my work" exists already, in ') });
+    env.PATH = env.PATH!.slice(bin.length + 1);
+    const [task] = betty('ls');
+    expect(task).toMatchObject({ slug: 'my-work' });
+    expect(await fs.readdir(path.join(task.root, 'context'))).not.toContain('demo-bot');
+    expect(await fs.readdir(path.join(config, 'hooks.d'))).toEqual([]);
+  });
+
   it('removes its Hook file also when a command fails, with the reason of the CLI', { timeout: externalTimeout(60_000) }, async () => {
     const result = demoBot('Fix login', 'unknown');
     expect(result.status).toBe(1);
