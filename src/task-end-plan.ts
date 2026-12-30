@@ -237,10 +237,15 @@ function planCloneLosses(repoPlan: RepoEndPlan, name: string, repoPath: string):
   const stashes = stash.entries.length;
   if (stashes > 0) {
     repoPlan.block.push('<stash-entries>');
+    // Git writes the log anew when an entry is popped or dropped, without the damaged lines. Then nothing shows any more that
+    // others are missing, and end would delete them.
+    const advice = unreadable
+      ? 'Leave them alone for now: first do what the hint of unreadable-stash says, then run the command again, which says how to deal with them. Taking one out before that can remove what shows that others are missing, and end would then delete those with the clone.'
+      : `For each one, newest first, apply it and commit or push the result (\`git -C ${target} stash pop\`), or drop it if nobody needs it (\`git -C ${target} stash drop\`); \`git -C ${target} stash list\` lists them.`;
     repoPlan.errors.push({
       reason: 'stash-entries',
       count: stashes,
-      hint: `end deletes the clone of ${name} with its ${stashes === 1 ? '1 stash entry' : `${stashes} stash entries`}. For each one, newest first, apply it and commit or push the result (\`git -C ${target} stash pop\`), or drop it if nobody needs it (\`git -C ${target} stash drop\`); \`git -C ${target} stash list\` lists them.`
+      hint: `end deletes the clone of ${name} with its ${stashes === 1 ? '1 stash entry' : `${stashes} stash entries`}. ${advice}`
     });
   }
   return stash.error !== null || unreadable !== null || stashes > 0;

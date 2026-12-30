@@ -294,7 +294,7 @@ describe('doctor classifications and repair', () => {
     );
   });
 
-  it('says of the manifest of a newer version what ls says, and not to change it back', async () => {
+  it('says of a manifest that a newer version may have written what ls says, and not only to change it back', async () => {
     const root = await makeTempDir('betty-doctor-newer-');
     await initRoot(root);
     const { taskRoot } = (await startTask(root, 'newer', [], {}, { deps: 'off' })) as { taskRoot: string };
@@ -306,6 +306,15 @@ describe('doctor classifications and repair', () => {
     expect(newer).toMatchObject({ ok: false, checks: [{ check: 'file:context/manifest.yaml', state: 'error', hint: listed[0]!.error.hint }] });
     expect(listed[0]!.error.hint).toMatch(/its schema_version is 4, .* Leave the file as it is, upgrade with `betty update apply --json`/);
     await expectDoctorSchemaValid(newer);
+    // A key that is not known can be from a newer version or misspelled. The hint of ls names the details of its error, which has them.
+    await fs.writeFile(file, `${text.replace('  id:', '  color: red\n  id:')}extra: 1\n`);
+    const unknown = await doctorTask(taskRoot);
+    const { error } = (JSON.parse((await runCli(['--root', root, '--json', 'ls'])).stdout).data as Array<{ error: { hint: string; details: { unknownKeys: string[] } } }>)[0]!;
+    expect(error.details.unknownKeys.sort()).toEqual(['extra', 'task.color']);
+    expect(error.hint).toMatch(/is either misspelled or was written by a newer version of Betty: .* leave the file as it is and upgrade with `betty update apply --json`\.$/);
+    expect(unknown).toMatchObject({ ok: false, checks: [{ check: 'file:context/manifest.yaml', state: 'error', hint: expect.stringMatching(/ Not known here: (?:extra, task\.color|task\.color, extra)\.$/) }] });
+    expect(checks(unknown)[0]!.hint).toContain(`${error.hint} Not known here: `);
+    await expectDoctorSchemaValid(unknown);
     // Any other error of the same kind is still one to repair.
     await fs.writeFile(file, text.replace(/ {2}created_at: .*\n/, ''));
     expect(checks(await doctorTask(taskRoot))[0]!.hint).toContain('undo the edit that broke');

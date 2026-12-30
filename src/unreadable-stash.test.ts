@@ -111,36 +111,68 @@ function follow(hint: string, start: string, values: Record<string, string> = {}
 
 const MORE = 'There can be more entries that the log does not tell of. Look for them before you go on, ';
 /** The commands of a hint that bring entries back, in their order, without those that look or need something filled in. */
-const steps = (hint: string) => [...hint.slice(0, hint.indexOf('When nobody needs')).matchAll(/`([^`]+)`/g)].map((match) => match[1]!).filter((command) => !/^cat |<commit>|fsck$|stash drop$/.test(command));
+const steps = (hint: string) => [...hint.slice(0, hint.indexOf('When nobody needs')).matchAll(/`([^`]+)`/g)].map((match) => match[1]!).filter((command) => !/^cat |<commit>| fsck | stash list |stash drop$/.test(command));
+
+/** The single commands in one that is printed, in their order. It can stop after each of them, and in a loop after each round. */
+const singles = (command: string) => command.replace(/ \|\| \{ .*$/, '').split(' && ').flatMap((one) => {
+  const [, shas, body] = /^\(for commit in ([^;]+); do (.*) \|\| exit; done\)$/.exec(one) ?? [];
+  return shas === undefined ? [one] : shas.split(' ').map((sha) => body!.replace('$commit', sha));
+});
+
+/** Runs a printed command in its single ones, with `check` after each before the last, and then once more as it is printed. */
+async function runInParts(command: string, check: (part: string) => unknown): Promise<void> {
+  const parts = singles(command);
+  if (parts.length > 1) {
+    const [git, before] = [path.join(clone, '.git'), path.join(base, 'before')];
+    cpSync(git, before, { recursive: true, verbatimSymlinks: true });
+    for (const part of parts.slice(0, -1)) {
+      run('sh', ['-c', part]);
+      await check(part);
+    }
+    rmSync(git, { recursive: true });
+    renameSync(before, git);
+  }
+  run('sh', ['-c', command]);
+}
 
 /** Does what the hint says, one command after another. Whoever stops before the last is still refused, and then nothing is. */
 async function mend(hint: string, count: number): Promise<void> {
   const commands = steps(hint);
   expect(commands, hint).not.toEqual([]);
+  const refused = async (command: string) => expect((await plan()).errors, command).toContainEqual(expect.objectContaining({ reason: 'unreadable-stash' }));
   for (const [index, command] of commands.entries()) {
-    run('sh', ['-c', command]);
-    const { errors } = await plan();
-    if (index < commands.length - 1) expect(errors, command).toContainEqual(expect.objectContaining({ reason: 'unreadable-stash' }));
-    else expect(errors, command).toEqual([expect.objectContaining({ reason: 'stash-entries', count })]);
+    await runInParts(command, refused);
+    if (index < commands.length - 1) await refused(command);
+    else expect((await plan()).errors, command).toEqual([expect.objectContaining({ reason: 'stash-entries', count })]);
   }
+}
+
+/** What the two commands of the hint that look for entries find together: commits that no ref names and Git does not list. */
+function found(hint: string): string[] {
+  const listed = follow(hint, 'stash list ').split('\n').map((text) => text.split(' ')[0]!);
+  return follow(hint, 'fsck ').split('\n').flatMap((text) => /^dangling commit (.*)$/.exec(text)?.[1] ?? []).filter((sha) => !listed.includes(sha));
 }
 
 /**
  * Does all that the hints say, in their order, until nothing is refused: also looks, and stores each one of `all` that it finds.
- * After every command either the clone is still refused, or nothing is missing.
+ * After every command, and after every single one in it, either the clone is still refused, or nothing is missing.
  */
 async function recover(all: string[]): Promise<void> {
-  const complete = () => expect([...new Set(commits())].sort()).toEqual([...all].sort());
+  const complete = (command?: string) => expect([...new Set(commits())].sort(), command).toEqual([...all].sort());
+  const check = (command: string) => {
+    if (!unreadableStash(clone, listStashEntries(clone))) complete(command);
+  };
   for (let round = 0; round < 5; round += 1) {
-    const found = unreadableOf(await plan());
-    if (!found) break;
-    const hint: string = found.hint;
-    let dangling: string[] = [];
+    const error = unreadableOf(await plan());
+    if (!error) break;
+    const hint: string = error.hint;
     for (const [, command] of hint.slice(0, hint.indexOf('When nobody needs')).matchAll(/`([^`]+)`/g)) {
-      if (command!.endsWith('fsck')) dangling = follow(hint, 'fsck').split('\n').map((text) => text.split(' ').at(-1)!).filter((sha) => all.includes(sha));
-      else if (command!.includes('<message>')) dangling.forEach((sha) => follow(hint, 'stash store -m <message>', { '<message>': 'found', '<commit>': sha }));
-      else if (!/^cat |<commit>|stash drop$/.test(command!)) run('sh', ['-c', command!]);
-      if (!unreadableStash(clone, listStashEntries(clone))) complete();
+      if (command!.includes('<message>')) {
+        found(hint).filter((sha) => all.includes(sha)).forEach((sha) => follow(hint, 'stash store -m <message>', { '<message>': 'found', '<commit>': sha }));
+      } else if (steps(hint).includes(command!)) {
+        await runInParts(command!, check);
+      }
+      check(command!);
     }
   }
   expect((await plan()).block).toEqual(['<stash-entries>']);
@@ -206,8 +238,7 @@ describe('a stash that Git does not list', () => {
     const [newest, second, first] = stash('one', 'two', 'three');
     damage();
     const hint = await expectRefused({ listed: 0, logged: null, entries: [part('logs/refs/stash', 'log', newest!)] });
-    const dangling = follow(hint, 'fsck').split('\n').filter((line) => line.startsWith('dangling commit ')).map((line) => line.split(' ')[2]!);
-    expect(new Set(dangling)).toEqual(new Set([first, second]));
+    expect(new Set(found(hint))).toEqual(new Set([first, second]));
     expect(follow(hint, 'show --no-patch', { '<commit>': first! })).toContain('On task/stashed/');
     // The newest comes first, so that it is seen again whatever is done after that. Whoever stops here is told of the others again.
     run('sh', ['-c', steps(hint)[0]!]);
@@ -314,7 +345,7 @@ describe('a log of the stash that lacks an entry', () => {
     // stops there is told to look again.
     writeFileSync(log, kept.subarray(0, -3));
     let hint = await expectRefused({ listed: 2, logged: 3, entries: [part('logs/refs/stash', 'log', third!)] });
-    expect(steps(hint)).toEqual([`echo >> ${log} && echo >> ${log}`, expect.stringMatching(/^LC_ALL=C tr /)]);
+    expect(steps(hint)).toEqual([`printf '\\n\\n' >> ${log}`, expect.stringMatching(/^LC_ALL=C tr /)]);
     expect(hint).toContain(MORE);
     run('sh', ['-c', steps(hint)[0]!]);
     expect(unreadableOf(await plan()).hint).toContain(MORE);
@@ -326,7 +357,8 @@ describe('a log of the stash that lacks an entry', () => {
     logLines((lines) => `${lines.slice(0, 2).join('\n')}\n`);
     hint = await expectRefused({ listed: 2, logged: 3, entries: [part('logs/refs/stash', 'log', third!)] });
     expect(hint).toContain('the log lacks the entry that refs/stash names as the newest');
-    expect(steps(hint)).toHaveLength(1);
+    // Only the ref names that entry, so the log gets a mark before the ref is changed.
+    expect(steps(hint)).toEqual([`echo >> ${log}`, `echo ${second} > ${ref} && git -C ${clone} stash store -m recovered ${third}`, expect.stringMatching(/^LC_ALL=C tr /)]);
     await mend(hint, 3);
     expect(held()).toEqual(holds('three', 'two', 'one'));
 
@@ -433,9 +465,10 @@ describe('a log of the stash that lacks an entry', () => {
     logLines((lines) => `${lines.slice(0, 2).join('\n')}\n`);
     // Git lists all that is in the log.
     const hint = await expectRefused({ listed: 2, logged: 2, entries: [part('refs/stash', 'file', two!)] });
-    expect(hint).toContain(`refs/stash: it names ${one}, but the last entry in the log is ${two}. ${MORE}`);
-    // Nothing else is wrong: when nothing is found, it is enough to name that one again.
-    expect(steps(hint)).toEqual([`echo ${two} > ${ref}`]);
+    expect(hint).toContain(`refs/stash: it names ${one}, but the last entry in the log is ${two}. First mark the log with `);
+    expect(hint).toContain(MORE);
+    // Nothing else is wrong: when nothing is found, it is enough to name that one again and to take out the mark.
+    expect(steps(hint)).toEqual([`echo >> ${log}`, `echo ${two} > ${ref}`, expect.stringMatching(/^LC_ALL=C tr /)]);
     await recover([one!, two!, three!, four!]);
   }, externalTimeout(60_000));
 
@@ -650,8 +683,8 @@ describe('a log of the stash that lacks an entry', () => {
     expect([named.length, named.at(-1)]).toEqual([10, all[0]]);
     expect(hint).toContain('These are 10 of 12: the command names the others when it is run again. ');
     expect(hint.length).toBeLessThan(5120);
-    // The damaged lines stay until nothing is lost with them.
-    expect(steps(hint)).toHaveLength(1);
+    // The damaged lines stay until nothing is lost with them, and so does the mark.
+    expect(steps(hint)).toEqual([`echo >> ${log}`, expect.stringMatching(/^echo .* && \(for commit in /)]);
     follow(hint, 'echo ');
     await mend(unreadableOf(await plan()).hint, 24);
     expect(commits().sort()).toEqual([...all].sort());
@@ -675,6 +708,118 @@ describe('a log of the stash that lacks an entry', () => {
     expect(unreadableStash(repo, listStashEntries(repo))).toBeNull();
     expect(listStashEntries(repo).entries.map(({ sha }) => sha)).toEqual([shas[1], shas[2], shas[0]]);
   });
+});
+
+describe('a hint that is not followed to its end', () => {
+  /** Runs what the hint says until something fails, as somebody does who stops there. Returns what failed. */
+  function untilFailure(hint: string): string | undefined {
+    return steps(hint).find((command) => run('sh', ['-c', command], { allowFailure: true }).status !== 0);
+  }
+
+  it.each([
+    ['the last line is gone, and only refs/stash names its entry', ([one, two, three]: string[]) => `${one}\n${two}\n${three}\n`, null],
+    // Once refs/stash is changed, the lines around the damaged one prove that nothing else is missing between them.
+    ['the last line is gone, and another one is damaged', ([one, two, three]: string[]) => `${one}\n${two!.replace('Fixture', 'Fix\0\0re')}\n${three}\n`, null],
+    ['the first line is gone, and refs/stash went back', ([, ...rest]: string[]) => rest.join('\n'), 1]
+  ])('refuses the clone when Git cannot store an entry, and gets all back after that: %s', async (_name, change, back) => {
+    const all = stash('one', 'two', 'three', 'four');
+    logLines(change);
+    if (back !== null) writeFileSync(ref, `${all[back]}\n`);
+    writeFileSync(`${ref}.lock`, '');
+    const failed = untilFailure(unreadableOf(await plan()).hint);
+    expect(failed).toMatch(/^echo [0-9a-f]{40} > .* && .*stash store -m recovered (?:[0-9a-f]{40}|\$commit \|\| exit; done\))$/);
+    expect(unreadableOf(await plan()).hint).toContain(MORE);
+    expect(await caught(removeReposFromTask(root, taskRoot, ['app'], { force: true }))).toMatchObject({ code: 'BLOCKING_STATE' });
+    rmSync(`${ref}.lock`);
+    await recover(all);
+  }, externalTimeout(60_000));
+
+  it('refuses the clone until the last step, also when an entry that the log still names is stored by hand first', async () => {
+    const all = stash('one', 'two', 'three', 'four');
+    // Two lines together are gone, and only the later entry is named.
+    logLines(([one, , , four]) => `${one}\n${four}\n`);
+    const { hint } = unreadableOf(await plan());
+    run('sh', ['-c', steps(hint)[0]!]);
+    expect(found(hint).sort()).toEqual([all[1]!, all[2]!].sort());
+    // The one that the log names is stored by the next command, and is among those that Git finds.
+    expect(hint).toContain('<message> <commit>`, but not what the next command stores. Store again what it lacks with ');
+    follow(hint, 'stash store -m <message>', { '<message>': 'three', '<commit>': all[1]! });
+    expect(unreadableOf(await plan()).hint).toContain(MORE);
+    await recover(all);
+  }, externalTimeout(60_000));
+
+  it('stops at the first of several entries that Git cannot store', async () => {
+    const all = stash('one', 'two', 'three', 'four');
+    logLines(([, two, , four]) => `x\n${two}\ny\n${four}\n`);
+    const { hint } = unreadableOf(await plan());
+    // Only the first one fails. Were it passed over, the last command would take away the line that still names it.
+    lose(all[3]!);
+    expect(untilFailure(hint)).toMatch(/^\(for commit in /);
+    expect(commits()).toHaveLength(2);
+    renameSync(path.join(base, all[3]!), objectFile(all[3]!));
+    await recover(all);
+  }, externalTimeout(60_000));
+
+  it.each([
+    ['both files are damaged', () => (writeFileSync(ref, 'x\n'), writeFileSync(log, 'x\n'))],
+    ['refs/stash is empty and the log is gone', () => writeFileSync(ref, '')],
+    ['refs/stash is a directory and the log is damaged', () => (mkdirSync(ref), writeFileSync(path.join(ref, 'x'), 'x'), writeFileSync(log, 'x\n'))],
+    ['refs/stash is damaged and the log is a directory', () => (writeFileSync(ref, 'x\n'), mkdirSync(log), writeFileSync(path.join(log, 'x'), 'x'))],
+    ['refs/stash names what is no entry, and the log is empty', () => (writeFileSync(ref, `${revision('HEAD')}\n`), writeFileSync(log, ''))]
+  ])('can be followed to its end when nothing is found: %s', async (_name, damage) => {
+    damage();
+    const { hint } = unreadableOf(await plan());
+    expect(found(hint)).toEqual([]);
+    const [ready, clean] = steps(hint);
+    run('sh', ['-c', ready!]);
+    expect((await plan()).block).toEqual(['<unreadable-stash>']);
+    expect(run('sh', ['-c', clean!], { allowFailure: true }).status).toBe(1);
+    expect(existsSync(`${log}.new`)).toBe(false);
+    expect(hint).toContain(`\`${clean}\`. When nothing was found, no line is left and it fails: then delete the stash with the next command. When nobody needs any of them, `);
+    run('sh', ['-c', /it is enough to delete what is left with `([^`]+)`/.exec(hint)![1]!]);
+    expect([existsSync(ref), existsSync(log), (await plan()).errors]).toEqual([false, false, []]);
+  }, externalTimeout(60_000));
+
+  it('warns of the commands that take away what shows the damage, and says to deal with the listed entries after it', async () => {
+    const [, two] = stash('one', 'two', 'three');
+    const kept = readFileSync(log);
+    logLines((lines) => ['x', ...lines.slice(1)].join('\n'));
+    const damaged = readFileSync(log);
+    const { errors, block } = await plan();
+    expect(block).toEqual(['<unreadable-stash>', '<stash-entries>']);
+    const [unreadable, listed] = errors;
+    expect(unreadable.hint).toContain(' Until this is mended, take out no entry except as said here, and do not run git gc: ');
+    expect(listed).toEqual({
+      reason: 'stash-entries', count: 2,
+      hint: 'end deletes the clone of app with its 2 stash entries. Leave them alone for now: first do what the hint of unreadable-stash says, then run the command again, which says how to deal with them. Taking one out before that can remove what shows that others are missing, and end would then delete those with the clone.'
+    });
+    // This is why. The other commands that the operations guide names do the same.
+    for (const args of [['stash', 'drop', '-q'], ['stash', 'pop', '-q'], ['gc', '-q'], ['maintenance', 'run', '--quiet'], ['reflog', 'expire', '--expire=never', 'refs/stash']]) {
+      git(args, clone);
+      git(['checkout', '-q', '.'], clone);
+      git(['clean', '-fdq'], clone);
+      expect((await plan()).block, args.join(' ')).toEqual(['<stash-entries>']);
+      writeFileSync(log, damaged);
+      writeFileSync(ref, `${kept.toString().trim().split('\n').at(-1)!.slice(41, 81)}\n`);
+    }
+    // remove-repo has no hint for the entries, and none that says to take one out.
+    const refused = await caught(removeReposFromTask(root, taskRoot, ['app']));
+    expect(refused.details.plan.app.blockers).toEqual([expect.objectContaining({ reason: 'unreadable-stash' }), { reason: 'stash-entries', forceable: true, count: 2 }]);
+    expect(refused.hint).not.toMatch(/stash (?:pop|drop)/);
+    await mend(unreadable.hint, 3);
+    expect((await plan()).errors[0].hint).toMatch(/^end deletes the clone of app with its 3 stash entries\. For each one, newest first, apply it and commit or push the result \(`git -C \S+ stash pop`\), or drop it /);
+    expect(commits()).toContain(two);
+  }, externalTimeout(60_000));
+
+  it('finds with its commands what only the log of the stash still names', async () => {
+    const all = stash('one', 'two', 'three');
+    logLines(([, two, three]) => `x\n${two}\n${three}\n`);
+    const { hint } = unreadableOf(await plan());
+    // Git takes the damaged line out, and the next one still names the entry.
+    git(['gc', '-q'], clone);
+    expect(git(['fsck'], clone).stdout).not.toContain('dangling commit');
+    expect(found(hint)).toEqual([all[2]]);
+  }, externalTimeout(60_000));
 });
 
 describe('something else where the files of the stash should be', () => {
@@ -703,7 +848,7 @@ describe('something else where the files of the stash should be', () => {
 
     rmSync(ref);
     mkdirSync(ref);
-    follow(unreadableOf(await plan()).hint, 'mv ', {}, -1);
+    follow(unreadableOf(await plan()).hint, '[ ! -d ');
     expect((await plan()).errors).toEqual([]);
   }, externalTimeout(60_000));
 
@@ -764,7 +909,7 @@ describe('something else where the files of the stash should be', () => {
     const { hint, entries } = unreadableOf(await plan());
     expect(entries).toEqual([part('refs/stash', 'file', kept[1]!.slice(41, 81), IGNORED)]);
     expect(hint).toContain(MORE);
-    follow(hint, 'echo ');
+    run('sh', ['-c', steps(hint)[0]!]);
     expect(unreadableOf(await plan()).hint).toContain(MORE);
   }, externalTimeout(60_000));
 });
@@ -784,7 +929,7 @@ describe('an entry that is not complete', () => {
     expect(held()).toEqual(holds(...names));
     expect((await plan()).block).toEqual(['<stash-entries>']);
     rmSync(objectFile(lost), { force: true });
-    expect(follow(hint, 'fsck')).toContain('dangling tree ');
+    expect(follow(hint, 'fsck --no-reflogs')).toContain('dangling tree ');
     follow(hint, 'reflog delete ');
     expect(held()).toEqual(holds(...names.filter((_one, index) => index !== number)));
     expect((await plan()).block).toEqual(['<stash-entries>']);
@@ -956,7 +1101,7 @@ describe('a stash that becomes unreadable after the plan', () => {
       expect(await caught(testing.removeReposFromTask(root, taskRoot, ['app'], { force: true }))).toMatchObject({
         code: 'BLOCKING_STATE',
         message: 'The stash became unreadable before it was saved.',
-        hint: expect.stringMatching(/^The stash of app cannot be read completely: Git lists 3 of 3 entries\. The checkout was not removed\. stash@\{1\}: /),
+        hint: expect.stringMatching(/^The stash of app cannot be read completely: Git lists 3 of 3 entries\. The checkout was not removed\. Until this is mended, .* stash@\{1\}: /),
         details: { repo: 'app', stash: { listed: 3, logged: 3, entries: [expect.objectContaining({ entry: 'stash@{1}', cause: 'content' })] } }
       });
     } finally {

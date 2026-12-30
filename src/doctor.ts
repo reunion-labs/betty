@@ -115,8 +115,16 @@ const MANIFEST_HINT =
   'No repair rewrites the manifest. `actual` says what is wrong: undo the edit that broke `context/manifest.yaml`, or make it valid manifest schema v3 again, then run doctor again.';
 
 // Nothing is wrong with a manifest that a newer version wrote, and to make it one of this version again would break the task.
-// The error itself says what to do then, as `ls` shows it.
-const manifestHint = (error: unknown) => (error instanceof CliError && error.details?.subcode === SUBCODES.unsupportedFileVersion ? error.hint! : MANIFEST_HINT);
+// The error itself says what to do then, as `ls` shows it. That one names details of the error, which doctor does not report.
+function manifestHint(error: unknown): string {
+  if (error instanceof CliError && error.details?.subcode === SUBCODES.unsupportedFileVersion) {
+    return error.hint!;
+  }
+  if (error instanceof CliError && error.details?.subcode === SUBCODES.unknownKey) {
+    return `${error.hint} Not known here: ${(error.details.unknownKeys as string[]).join(', ')}.`;
+  }
+  return MANIFEST_HINT;
+}
 
 // What to do about a failing check that no repair action fixes, keyed by `<check>/<state>` (every `plugin:<name>`
 // check as `plugin/error`); a check of a checkout provider gets none. The advice depends on the kind of task: a

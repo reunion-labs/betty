@@ -4,9 +4,16 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## Unreleased
 
+### Fixed
+
+- When the stash of a standalone clone cannot be read completely (`<unreadable-stash>`), the clone now stays refused until the last command of the hint, also when a command fails halfway. Before, `end` or `remove-repo --force` could delete an entry with the clone after such a failure, for example when Git could not store it because a `refs/stash.lock` was left.
+- When a clone has such a stash and also entries that Git lists (`<stash-entries>`), the hint of `end` no longer says to pop or drop those, but to mend the stash first. To take one out first removed the traces of the damage, and `end` then deleted the entries that were missing. The hint and the operations guide also warn of `git gc`, which does the same.
+- The hint for such a stash looks for entries with `git fsck --no-reflogs`, which also finds one that only the log still names, and says how to tell what is missing from what is not. It also says what to do when nothing is found.
+- `doctor <task>` says of a manifest with a key that it does not know what `ls` says: it is misspelled, or a newer version wrote it. Before, it only advised to undo the edit.
+
 ## 0.4.0 — Instructions for one task, searchable archives and safer teardown
 
-This version changes the generated text of a task. `doctor` reports `AGENTS.md` of every existing task as `repairable`, and a plain `doctor` exits with `VALIDATION_ERROR`, until `betty doctor <task> --repair --execute`, `add-repo` or a resumed `start` regenerates it. `context/current-task.md` stays as it is.
+This version changes the generated text of a task. `doctor` reports `AGENTS.md` of every existing task as `repairable`, and a plain `doctor <task>` exits with `VALIDATION_ERROR`, until `betty doctor <task> --repair --execute`, `add-repo` or a resumed `start` regenerates it. `context/current-task.md` stays as it is.
 
 ### Added
 
