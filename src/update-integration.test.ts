@@ -151,7 +151,7 @@ async function buildPackage(payload: string, version: string, fullPackage: boole
   // Every production module: neither the tests nor the test support, which the build leaves out too.
   const modules = fullPackage
     ? (fs.readdirSync(path.join(repo, 'src'), { recursive: true }) as string[]).filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts') && !file.startsWith(`test-support${path.sep}`)).map((file) => file.slice(0, -3))
-    : ['launcher', 'launch', 'compile-cache', 'postinstall', 'update', 'worker-command', 'update-store', 'shell', 'errors', 'node-version', 'distribution', 'identity'];
+    : ['launcher', 'launch', 'compile-cache', 'postinstall', 'update', 'worker-command', 'update-store', 'shell', 'errors', 'node-version', 'process-identity', 'distribution', 'identity'];
   write(path.join(payload, 'package.json'), JSON.stringify(manifest));
   for (const module of modules) {
     const source = fs.readFileSync(path.join(repo, 'src', `${module}.ts`), 'utf8');

@@ -1,13 +1,17 @@
+import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { acquireHookWorkspaceLock, listHookLocks, unlockHookWorkspace } from './hooks-lock.js';
 import { beginHookOperation } from './hooks-operation.js';
 import { assertHookOperationAvailable, publishHookOperation, readHookOperation, saveHookOperation, type HookOperation } from './hooks-operation-store.js';
-import { assertNoLiveRepoHooks, hookStore, newHookId, recordPath, saveRun, type HookRun } from './hooks-store.js';
+import { remainingHookProcesses } from './hooks-process.js';
+import { assertNoLiveRepoHooks, hookStore, listHookRuns, newHookId, readRun, recordPath, saveRun, type HookRun } from './hooks-store.js';
 import { prepareHookEvent } from './hooks.js';
+import { processIdentity, type ProcessIdentity } from './process-identity.js';
 import type { Manifest } from './types.js';
+import { externalTimeout } from './testing/external-timeout.js';
 import { makeTempDir } from './testing/index.js';
 
 let base: string, root: string, taskRoot: string, manifest: Manifest;
@@ -609,4 +613,87 @@ it('keeps the recovered lock when hooks unlock removes the reaper\'s claim betwe
   await expect(fs.stat(claim)).rejects.toMatchObject({ code: 'ENOENT' });
   await release();
   expect(await fs.readdir(path.join(hookStore(root), 'lock-claims'))).toEqual([]);
+});
+
+// A process that has the PID of a record now, but is not the one that wrote it. Linux only: elsewhere the PID alone counts.
+describe.runIf(process.platform === 'linux')('a PID that another process has got since', () => {
+  const own = (): ProcessIdentity => processIdentity(process.pid)!;
+  const reused = (): ProcessIdentity => ({ ...own(), startTicks: '1' });
+
+  // A lock that this live process holds, with another identity in its record.
+  async function lockOf(identity: ProcessIdentity | undefined, taskId = 'operation:fixture') {
+    const { target, owner } = await deadLock(taskId);
+    const record = { ...owner, pid: process.pid, processIdentity: identity };
+    await fs.writeFile(target, JSON.stringify(record));
+    return record;
+  }
+
+  it('does not keep an operation lock: the next command recovers it', async () => {
+    const owner = await lockOf(reused());
+    const release = await acquireHookWorkspaceLock(root, 'operation:fixture', taskRoot);
+    expect((await listHookLocks(root)).map((lock) => [lock.id === owner.id, lock.processIdentity])).toEqual([[false, own()]]);
+    const evidence = JSON.parse(await fs.readFile(path.join(hookStore(root), 'lock-resolutions', owner.id + '.json'), 'utf8'));
+    expect(evidence.owner).toEqual(owner);
+    await release();
+  });
+
+  it('does not keep a workspace lock from a teardown or from hooks unlock, and a plain acquisition says that waiting does not help', async () => {
+    await lockOf(reused(), 'recovery-task');
+    await expect(acquireHookWorkspaceLock(root, 'recovery-task', taskRoot)).rejects.toMatchObject({ code: 'BLOCKING_STATE', details: { subcode: 'lock-held', retryable: false } });
+    await (await acquireHookWorkspaceLock(root, 'recovery-task', taskRoot, null, { recoverTeardown: true }))();
+    const { id } = await lockOf(reused(), 'recovery-task');
+    expect(await unlockHookWorkspace(root, 'recovery-task', id, 'the owner is gone', true)).toMatchObject({ removed: true });
+    expect(await listHookLocks(root)).toEqual([]);
+  });
+
+  it.each<[string, () => ProcessIdentity | undefined]>([['the same process', own], ['another host', () => ({ ...reused(), host: 'other-host' })], ['another PID namespace', () => ({ ...reused(), pidNamespace: 'pid:[1]' })],
+    ['an earlier version', () => undefined]])('keeps the lock of a live PID recorded by %s', async (_, identity) => {
+    const { id } = await lockOf(identity());
+    await expect(acquireHookWorkspaceLock(root, 'operation:fixture', taskRoot)).rejects.toMatchObject({ code: 'BLOCKING_STATE', details: { subcode: 'lock-held', retryable: true } });
+    await expect(unlockHookWorkspace(root, 'operation:fixture', id, 'look', true)).rejects.toThrow('owner is still alive');
+    expect((await listHookLocks(root))[0]!.id).toBe(id);
+  });
+
+  it('makes a running operation unknown, and one without Hook runs is abandoned by the next command', async () => {
+    const old = await interrupted({}, 'running', process.pid);
+    expect((await readHookOperation(root, old.id)).status).toBe('running');
+    await saveHookOperation(root, { ...old, processIdentity: reused() });
+    expect((await readHookOperation(root, old.id)).status).toBe('unknown');
+    expect(await beginHookOperation(root, taskRoot, manifest, 'create', {}, async () => ({ done: true }))).toEqual({ done: true });
+    expect((await readHookOperation(root, old.id)).status).toBe('abandoned');
+  });
+
+  it('makes a running Hook run unknown', async () => {
+    const run = { id: newHookId(), taskId: 'recovery-task', status: 'running', pid: process.pid, processIdentity: own(), hook: { timeout_ms: 1000 }, createdAt: new Date().toISOString(), heartbeatAt: new Date().toISOString() } as HookRun;
+    await saveRun(root, run);
+    expect((await readRun(root, run.id)).status).toBe('running');
+    await saveRun(root, { ...run, processIdentity: reused() });
+    const read = await readRun(root, run.id);
+    expect(read).toMatchObject({ status: 'unknown', error: expect.stringMatching(/^Supervisor disappeared .* is required\.$/) });
+    expect(await listHookRuns(root)).toEqual([read]);
+  });
+
+  it('is not called the Hook of an unknown run, and what cannot be told is said with care', async () => {
+    // The Hook has a process group with a process of its own in it.
+    const hook = spawn('/bin/sh', ['-c', 'sleep 60 & echo up; read line'], { detached: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    let left = true;
+    try {
+      await new Promise((resolve) => hook.stdout.once('data', resolve));
+      const hookPid = hook.pid!, hookProcessIdentity = processIdentity(hookPid)!;
+      const careful = ` Something of the Hook may still run: there is a process group ${hookPid}, which was its own. Check what is in it before you stop it.`;
+      expect(remainingHookProcesses({ hookPid, hookProcessIdentity })).toBe(` The Hook still runs: its PID, which is also its process group, is ${hookPid}.`);
+      expect(remainingHookProcesses({ hookPid })).toBe(careful);
+      expect(remainingHookProcesses({ hookPid, hookProcessIdentity: { ...hookProcessIdentity, startTicks: '1' } })).toBe('');
+      expect(remainingHookProcesses({ hookPid, hookProcessIdentity: { ...hookProcessIdentity, host: 'other-host' } })).toBe('');
+      expect(remainingHookProcesses({})).toBe('');
+      // The shell ends, and its sleep goes on.
+      const ended = new Promise((resolve) => hook.once('exit', resolve));
+      hook.stdin.end('\n');
+      await ended;
+      expect(remainingHookProcesses({ hookPid, hookProcessIdentity })).toBe(careful);
+      process.kill(-hookPid, 'SIGKILL');
+      await vi.waitFor(() => expect(remainingHookProcesses({ hookPid, hookProcessIdentity })).toBe(''), { timeout: externalTimeout(20_000) });
+      left = false;
+    } finally { if (left) { try { process.kill(-hook.pid!, 'SIGKILL'); } catch { /* the group is gone */ } } }
+  });
 });

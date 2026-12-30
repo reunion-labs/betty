@@ -15,8 +15,10 @@ export async function runWorker(args: string[]): Promise<void> {
   const kind = args[0] as WorkerKind | undefined;
   if (kind === 'update') await (await import('./update.js')).executeUpdate({ automatic: true });
   else if (kind === 'pool') await (await import('./pool-dispatch.js')).runPoolFillWorker(args[1], args[2]);
-  else if (kind === 'hooks') await (await import('./hooks.js')).executeHookRun(args[1], args[2]);
-  else if (kind === 'describe') {
+  else if (kind === 'hooks') {
+    await (await import('./hooks.js')).executeHookRun(args[1], args[2]);
+    await (await import('./hooks-interrupt.js')).endInterrupted();
+  } else if (kind === 'describe') {
     const { identity, packageRoot, version } = getDistribution();
     process.stdout.write(`${JSON.stringify({ identity, packageRoot, version, plugins: bundledPlugins().map((plugin) => plugin.name) })}\n`);
   } else {

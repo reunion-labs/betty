@@ -7,8 +7,10 @@ import { acquireHookWorkspaceLock } from './hooks-lock.js';
 import { assertHookOperationAvailable, recoverEmptyHookOperation, publishHookOperation, readHookOperation, saveHookOperation, type HookOperation } from './hooks-operation-store.js';
 import type { AgentHookRequest } from './hooks-prompt.js';
 import { dispatchHookEvent, pendingHookResult, prepareHookEvent, type HookOptions, type HookSummary } from './hooks.js';
+import { interruptedBy } from './hooks-interrupt.js';
 import { listHookRuns, newHookId, readRun, recordPath, runEndsByItself, type HookContext, type HookEventRecord, type HookRun } from './hooks-store.js';
 import type { HookEvent } from './hooks-config.js';
+import { processIdentity } from './process-identity.js';
 import { shellWord } from './shell.js';
 import type { Manifest } from './types.js';
 
@@ -129,6 +131,8 @@ export async function failHookOperation(root: string, taskRoot: string, manifest
   let notification: HookSummary | { notificationError: string };
   let followUps: CallerFollowUp[] = [];
   try {
+    const signal = interruptedBy();
+    if (signal) throw new Error(`No failure Hook was started: the command received ${signal}.`);
     notification = await lifecycleHooks(root, operation.taskRoot, operation.manifest, 'workspace.operation.failed', options,
       { ...pendingHookResult, status: 'failed', error: operation.failure.message });
     followUps = await callerFollowUps(root, notification);
@@ -182,7 +186,7 @@ export async function beginHookOperation(root: string, taskRoot: string, manifes
     const now = new Date().toISOString();
     operation = { schemaVersion: 1, id: newHookId(), kind, taskRoot, manifest: structuredClone(manifest), input,
       status: 'running', phase: 'before', events: {}, result: null, failure: null,
-      pid: process.pid, createdAt: now, updatedAt: now };
+      pid: process.pid, processIdentity: processIdentity(process.pid), createdAt: now, updatedAt: now };
     await publishHookOperation(root, operation);
     return result = await executeOperation(root, operation, work);
   } finally { await releaseOperationLock(root, operation, release, result); }

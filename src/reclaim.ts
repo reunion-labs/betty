@@ -137,8 +137,8 @@ async function classifyTerminating(root: string, options: GcOptions): Promise<Te
   // The locks are read after the listing: an end --execute holds its task's workspace lock from before it creates its
   // staging until it has renamed it, so a staging listed while its end runs is marked, however soon that end started.
   // The protected files are looked for after the locks: an unlocked staging has no end left to move files into it.
-  const [{ listHookLocks }, { processAlive }] = await Promise.all([import('./hooks-lock.js'), import('./hooks-process.js')]);
-  const locked = new Set((await listHookLocks(root)).filter((owner) => owner.runId === null && processAlive(owner.pid)).map((owner) => owner.taskId));
+  const [{ listHookLocks }, { recorderAlive }] = await Promise.all([import('./hooks-lock.js'), import('./hooks-process.js')]);
+  const locked = new Set((await listHookLocks(root)).filter((owner) => owner.runId === null && recorderAlive(owner)).map((owner) => owner.taskId));
   const sentinels: TerminatingSentinel[] = [];
   for (const { target, entry, kind } of entries) {
     if (kind !== 'archive-staging') {

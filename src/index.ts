@@ -6,6 +6,7 @@ import { CORE_FLAGS } from './reserved-names.js';
 import { unsupportedNodeError } from './node-version.js';
 import { cliName, getDistribution } from './distribution.js';
 import { firstPluginFailure, getPluginRegistry, loadPluginRegistry, setPluginRegistry } from './plugins.js';
+import { endInterrupted } from './hooks-interrupt.js';
 import { registerAcceptance } from './cli/commands/acceptance.js';
 import { registerArchive } from './cli/commands/archive.js';
 import { registerCacheAndPool } from './cli/commands/cache.js';
@@ -102,6 +103,7 @@ export async function runCli(argv = process.argv, runtime: CliRuntime = {}): Pro
     if (blocked === null || error !== blocked) throw error;
     reportEarlyError(options, runtimeWithDefaults(runtime), blocked);
   }
+  await endInterrupted();
 }
 
 /* c8 ignore next 4 - shebang entrypoint runs only when the installed bin is invoked directly. Tests exercise runCli() through the in-process API. */

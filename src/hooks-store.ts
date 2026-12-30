@@ -10,7 +10,8 @@ import { CliError, asCliError, blockingError, isCliError, validationError } from
 import { ensureDir, readJson, writeJson } from './fsutil.js';
 import { rootStorage } from './paths.js';
 import { acquireHookWorkspaceLock } from './hooks-lock.js';
-import { processAlive } from './hooks-process.js';
+import { recorderAlive, remainingHookProcesses } from './hooks-process.js';
+import type { ProcessIdentity } from './process-identity.js';
 import type { HookDefinition, HookEvent, HookPlanEntry } from './hooks-config.js';
 import type { Manifest } from './types.js';
 
@@ -51,7 +52,12 @@ export interface HookRun {
   snapshotDigest: string;
   context: HookContext;
   status: HookStatus;
+  /** The process that supervises the Hook: the command itself, or the worker of an async one. */
   pid: number | null;
+  processIdentity?: ProcessIdentity;
+  /** The process of the Hook itself, which on POSIX is also its process group. */
+  hookPid?: number;
+  hookProcessIdentity?: ProcessIdentity;
   createdAt: string;
   startedAt: string | null;
   endedAt: string | null;
@@ -127,9 +133,9 @@ function observedRun(id: string, run: HookRun | null): HookRun {
   const active = run.status === 'queued' || run.status === 'running';
   // A stale queued record or a disappeared supervisor has an unknown outcome.
   // Observation never restarts a process or asserts whether its effects happened.
-  if (active && ((run.pid !== null && !processAlive(run.pid)) ||
+  if (active && ((run.pid !== null && !recorderAlive(run)) ||
     Date.now() - Date.parse(run.heartbeatAt ?? run.createdAt) > Math.max(run.hook.timeout_ms + 30_000, 60_000))) {
-    return { ...run, status: 'unknown', error: 'Supervisor disappeared or its lease expired; effects may have happened. Explicit retry with --ack-unknown is required.' };
+    return { ...run, status: 'unknown', error: 'Supervisor disappeared or its lease expired; effects may have happened. Explicit retry with --ack-unknown is required.' + remainingHookProcesses(run) };
   }
   return run;
 }

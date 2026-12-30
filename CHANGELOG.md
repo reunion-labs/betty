@@ -4,12 +4,22 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## Unreleased
 
+### Added
+
+- On Linux, Hook runs, operations and locks record in `processIdentity` which process their `pid` meant: the host, the boot, the PID namespace and the start time. A run also has the process of the Hook itself, in `hookPid` and `hookProcessIdentity`. The fields are optional, and records of earlier versions are read as before.
+- The `error` of an `unknown` Hook run says when the Hook still runs, or something may still run in its process group, and names the process. Nothing is stopped.
+
+### Changed
+
+- Ctrl-C (SIGINT), SIGTERM and SIGHUP while `start`, `child create`, `add-repo`, `end` or `hooks retry` runs a synchronous Hook stop the Hook with everything in its process group, SIGTERM first and SIGKILL after two seconds. Before, the Hook went on without a supervisor, and the operation stayed `unknown` and blocked the task until `hooks abandon`. Now the run is recorded as `failed`, later Hooks are not started, the locks are released, and the command prints its complete result or error before it ends by the same signal. The same command can be run again at once. During a before event the operation does not start, also with `on_failure: warn`, and the error has `details.signal`. A second signal more than 100 milliseconds later ends the command at once. While no synchronous Hook runs, signals work as before. A Hook worker that receives such a signal stops its Hook in the same way. See [A signal during a Hook](docs/lifecycle-hooks.md#a-signal-during-a-hook).
+
 ### Fixed
 
 - When the stash of a standalone clone cannot be read completely (`<unreadable-stash>`), the clone now stays refused until the last command of the hint, also when a command fails halfway. Before, `end` or `remove-repo --force` could delete an entry with the clone after such a failure, for example when Git could not store it because a `refs/stash.lock` was left.
 - When a clone has such a stash and also entries that Git lists (`<stash-entries>`), the hint of `end` no longer says to pop or drop those, but to mend the stash first. To take one out first removed the traces of the damage, and `end` then deleted the entries that were missing. The hint and the operations guide also warn of `git gc`, which does the same.
 - The hint for such a stash looks for entries with `git fsck --no-reflogs`, which also finds one that only the log still names, and says how to tell what is missing from what is not. It also says what to do when nothing is found.
 - `doctor <task>` says of a manifest with a key that it does not know what `ls` says: it is misspelled, or a newer version wrote it. Before, it only advised to undo the edit.
+- On Linux, a Hook lock, an operation or a run whose process has exited is no longer taken for a live one because another process has got its PID. The lock is recovered and the run is `unknown`, as for any other process that has exited.
 
 ## 0.4.0 — Instructions for one task, searchable archives and safer teardown
 

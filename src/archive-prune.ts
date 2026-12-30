@@ -9,7 +9,7 @@ import { CliError, asCliError, blockingError, validationError } from './errors.j
 import { removeTree } from './fsutil.js';
 import { acquireHookWorkspaceLock, listHookLocks, unfinishedRuns } from './hooks-lock.js';
 import { latestHookOperation } from './hooks-operation-store.js';
-import { processAlive } from './hooks-process.js';
+import { recorderAlive } from './hooks-process.js';
 import { runEndsByItself } from './hooks-store.js';
 import { manifestRelativePath, readManifestIf } from './manifest.js';
 import { rootPaths } from './paths.js';
@@ -182,7 +182,7 @@ async function directoryProblem(root: string, { id, archiveRoot, manifest, error
 async function endingProcess(root: string, id: string, slug: string): Promise<number | null> {
   const operation = await latestHookOperation(root, slug);
   const recent = operation?.manifest.task.id === id && Date.now() - Date.parse(operation.updatedAt) < END_LOG_MS;
-  return recent && operation.pid !== process.pid && processAlive(operation.pid) ? operation.pid : null;
+  return recent && operation.pid !== process.pid && recorderAlive(operation) ? operation.pid : null;
 }
 
 // What keeps the archive from being deleted now. `end` goes on writing into it after its commit point, under these two
@@ -193,7 +193,7 @@ async function activityProblems(root: string, id: string, slug: string, ownLocks
   if (taskRoot !== null) {
     problems.push({ id, reason: 'task-active', message: `There is still an active task with this id, ${taskRoot}, so the archive may hold the only copy of files that an interrupted end moved out of it.`, taskRoot });
   }
-  const owner = ownLocks ? undefined : (await listHookLocks(root)).find((lock) => [id, `operation:${slug}`].includes(lock.taskId) && processAlive(lock.pid));
+  const owner = ownLocks ? undefined : (await listHookLocks(root)).find((lock) => [id, `operation:${slug}`].includes(lock.taskId) && recorderAlive(lock));
   const pid = owner?.pid ?? await endingProcess(root, id, slug);
   if (pid !== null) {
     problems.push({ id, reason: 'lock-held', message: `A running process (PID ${pid}) works on the task, such as the end that wrote this archive. Run the command again once it has finished.`, pid, ...subcodeDetails(SUBCODES.lockHeld, true) });

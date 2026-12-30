@@ -357,7 +357,7 @@ Operation records and logical workspace reservations live outside the task in
 `<agent-root>/hook-runs`. While an operation runs, conflicting start/child create/add/end and
 unrelated repo-cwd retries are blocked. The short process lock is released when
 the CLI returns. An operation:<slug> lock with a dead owner PID is automatically recovered
-on acquisition, with evidence in hook-runs/lock-resolutions. A live/reused PID
+on acquisition, with evidence in hook-runs/lock-resolutions. A live PID
 continues to block; inspect before manual exact-ID unlock. Ordinary workspace/run
 execution locks remain manual; end has the narrow teardown exception below.
 Under the operation lock a new lifecycle command automatically marks an unknown
@@ -378,7 +378,7 @@ run left after a veto) can never start. A prepared run without an operation ID
 (a retry attempt), or whose operation record is missing, cannot be read or is not
 finished, still blocks. This differs from operation abandonment, which requires
 zero runs. Recovery checks runs before claiming the stale lock and again after
-re-reading the owner; it records evidence before removal. Live/reused owners,
+re-reading the owner; it records evidence before removal. Live owners,
 unfinished runs and ordinary workspace/run lock acquisition still block. When
 unfinished runs keep a dead owner's lock, the `BLOCKING_STATE` `Workspace Hook
 execution or teardown is locked.` also carries `details.recovery` with
@@ -396,7 +396,9 @@ Implicit CLI logs do not create the directory of a refused start or a reclaimed
 task.
 
 An operation whose owner disappears becomes `unknown`: the CLI cannot tell which
-of its effects happened. Inspect them before explicitly abandoning it:
+of its effects happened. A command that is interrupted while a synchronous Hook
+runs does not leave one (see [A signal during a Hook](#a-signal-during-a-hook)).
+Inspect the effects before explicitly abandoning the operation:
 
 ```bash
 betty hooks operation <operation-id> --json
@@ -532,6 +534,44 @@ kills the script process group with SIGKILL, including children that ignore
 SIGTERM; Windows terminates the direct process, without a process-tree guarantee.
 Scripts must not detach descendants and keep using a live repo after completion.
 
+### A signal during a Hook
+
+While `start`, `child create`, `add-repo`, `end` or `hooks retry` starts and runs
+synchronous Hooks, SIGINT (Ctrl-C), SIGTERM and SIGHUP do not end the command at
+once. It stops the Hook and finishes in the ordinary way:
+
+- The process group of the running Hook gets SIGTERM, and SIGKILL after 2 seconds
+  if anything of it is left, also when the Hook itself has ended and only a process
+  that it started goes on. On Windows only the direct process is stopped.
+- That run is recorded as `failed` with `error: "Interrupted: the command that ran
+  this Hook received <signal>."`, whatever its exit code. The later Hooks of the
+  event are not started, asynchronous ones included: they are `failed` with
+  `error: "Not started: the command received <signal>."` and no exit code.
+- During a before event, the operation does not start, also when the Hook has
+  `on_failure: warn`. The error is `BLOCKING_STATE` with `details.signal`,
+  `details.hooks` and `mainOperation: "not-completed"`. No
+  `workspace.operation.failed` Hook is started; `details.failureHooks` has a
+  `notificationError` that says so.
+- During an after event, the operation has succeeded. The command prints its normal
+  result, and `hooks` has the interrupted run. During a failure event, it prints the
+  original error.
+- The operation is recorded as `failed` or `succeeded`, and its locks are released.
+  The same command can be run again at once: there is nothing to abandon, resolve
+  or unlock.
+- When all output is written, the command ends itself with the signal it received,
+  so its caller sees a process that was ended by that signal, not an exit code.
+
+Repeats within 100 milliseconds count as the same interruption, because `timeout`
+and package managers can deliver one signal twice. After that, another signal ends
+the command at once: the run and the operation then become `unknown`, as after
+SIGKILL, and the Hook may go on.
+
+At any other time these signals end the command at once, without output. That
+includes its Git commands and the main operation between two events, and leaves an
+operation with Hook runs `unknown`. A signal to the command does not reach
+asynchronous Hooks that a worker has taken over. A worker that receives one itself
+stops its Hook and records the run as `failed` in the same way.
+
 Event JSON, run JSON, snapshots, context and logs live under
 `<agent-root>/hook-runs`, outside target workspaces and archives. That
 directory is private to the user who runs the CLI: it is created with mode 0700,
@@ -543,8 +583,16 @@ change it. The supervisor
 is detached from the CLI. Exclusive event/run claims prevent duplicate dispatch
 of the same record. Claims survive process restart; interrupted work is never
 automatically replayed. A disappeared supervisor or expired lease is exposed as
-`unknown`, with no claim about whether side effects happened. `prepared` means no
-dispatch was recorded; it can also survive an interruption or an earlier veto.
+`unknown`, with no claim about whether side effects happened. If the Hook itself
+still runs then, or something may still run in its process group, the `error` of
+the run says so and names the process (`hookPid`); it is not stopped. On Linux, runs,
+operations and locks also record which process their PID meant
+(`processIdentity`: host, boot, PID namespace and start time), so another process
+that has got the same PID since is not taken for the owner. This is only used for a
+record of the same host and PID namespace. Any other record, one of an earlier
+version, and every record on other platforms is judged by the PID alone.
+`prepared` means no dispatch was recorded; it can also survive an interruption or
+an earlier veto.
 
 ```bash
 betty hooks status --task-id <manifest-task-id> --json

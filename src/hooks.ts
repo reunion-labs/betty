@@ -10,10 +10,12 @@ import { ensureDir, readJson, writeJson } from './fsutil.js';
 import { hookInterpreter, planHooks, readHookConfig, reposWithHooksOff, type HookEvent, type HookPlanEntry, type HookExecutor } from './hooks-config.js';
 import { acquireHookWorkspaceLock } from './hooks-lock.js';
 import { assertCallerConfirmation } from './hooks-order.js';
-import { runHookProcess, spawnHookWorker } from './hooks-process.js';
+import { interruptedBy, watchInterrupts } from './hooks-interrupt.js';
+import { notStarted, runHookProcess, spawnHookWorker } from './hooks-process.js';
 import { summarizeHookRun, type HookRunSummary } from './hooks-status.js';
 import { workerCommand } from './worker-command.js';
 import { assertDurableHookStore, canonicalHookPath, claimRun, ensureHookStore, hookStore, newHookId, readRun, recordPath, saveRun, type HookContext, type HookEventRecord, type HookRun } from './hooks-store.js';
+import { processIdentity } from './process-identity.js';
 import type { Manifest } from './types.js';
 
 const requireFromModule = createRequire(import.meta.url);
@@ -95,15 +97,20 @@ export async function prepareHookEvent(root: string, taskRoot: string, manifest:
 }
 
 export async function executeHookRun(root: string, id: string): Promise<HookRun> {
+  const endWatch = watchInterrupts();
+  try { return await superviseHookRun(root, id); }
+  finally { await endWatch(); }
+}
+
+async function superviseHookRun(root: string, id: string): Promise<HookRun> {
   let run = await readRun(root, id);
   if (run.status !== 'queued' || !await claimRun(root, id)) return run;
-  run = { ...run, status: 'running', pid: process.pid, startedAt: new Date().toISOString(), heartbeatAt: new Date().toISOString() };
+  run = { ...run, status: 'running', pid: process.pid, processIdentity: processIdentity(process.pid), startedAt: new Date().toISOString(), heartbeatAt: new Date().toISOString() };
   await saveRun(root, run);
   // Chain heartbeat writes so no stale running write can race a terminal result.
   let heartbeat = Promise.resolve();
-  const timer = setInterval(() => {
-    heartbeat = heartbeat.then(async () => { run.heartbeatAt = new Date().toISOString(); await saveRun(root, run); });
-  }, 1000);
+  const beat = () => { heartbeat = heartbeat.then(async () => { run.heartbeatAt = new Date().toISOString(); await saveRun(root, run); }); };
+  const timer = setInterval(beat, 1000);
   try {
     const config = await readHookConfig(run.snapshotRoot, run.scope, run.repo?.subdirectory);
     if (!config || config.digest !== run.snapshotDigest) throw validationError('Hook snapshot integrity check failed.');
@@ -130,10 +137,11 @@ export async function executeHookRun(root: string, id: string): Promise<HookRun>
     }
     const result = await runHookProcess(command, args, {
       cwd: run.context.execution.cwd, contextPath, stdoutPath: run.stdoutPath, stderrPath: run.stderrPath,
-      timeoutMs: run.hook.timeout_ms, agentRequestPath, agentResultPath
+      timeoutMs: run.hook.timeout_ms, agentRequestPath, agentResultPath,
+      onSpawn: (pid) => { run.hookPid = pid; run.hookProcessIdentity = processIdentity(pid); beat(); }
     });
     run.exitCode = result.exitCode;
-    run.status = result.timedOut ? 'timed-out' : result.exitCode === 0 ? 'succeeded' : 'failed';
+    run.status = result.timedOut ? 'timed-out' : result.exitCode === 0 && !result.interruptedBy ? 'succeeded' : 'failed';
     run.error = result.error;
     if (agentResultPath && run.status === 'succeeded') {
       run.receipt = validateAgentHookReceipt(run, JSON.parse(await fs.readFile(agentResultPath, 'utf8')));
@@ -158,6 +166,13 @@ async function startRun(root: string, run: HookRun, result?: HookContext['result
   run = await readRun(root, run.id);
   if (result) run.context.result = result;
   if (run.status !== 'prepared') { await saveRun(root, run); return run; }
+  const signal = interruptedBy();
+  if (signal) {
+    // Ended rather than left prepared: a prepared run that uses the live checkout holds up end and remove-repo.
+    run.status = 'failed'; run.error = notStarted(signal); run.endedAt = new Date().toISOString();
+    await saveRun(root, run);
+    return run;
+  }
   let handedOff = false;
   try {
     const release = run.hook.cwd === 'repo'
@@ -223,15 +238,21 @@ export async function dispatchHookEvent(root: string, record: HookEventRecord, r
     record.context.result = result; record.status = 'dispatching';
     await writeJson(recordPath(root, record.id, 'events'), record);
   }
-  // Runs were recorded in stage order, so this is the printed execution order.
-  for (const id of record.runIds) {
-    let run = await readRun(root, id);
-    if (claimed && !summary.veto) run = await startRun(root, run, result);
-    summary.runs.push(summarizeHookRun(run));
-    if (!summary.veto && run.context.phase === 'before' && run.hook.mode === 'sync' && run.hook.on_failure === 'block' && ['failed', 'timed-out', 'unknown', 'abandoned'].includes(run.status)) {
-      summary.veto = true; vetoingRuns.set(summary, id);
+  // From the first synchronous Hook on, so that a signal between two of them is not missed.
+  let endWatch: (() => Promise<void>) | undefined;
+  try {
+    // Runs were recorded in stage order, so this is the printed execution order.
+    for (const id of record.runIds) {
+      let run = await readRun(root, id);
+      if (claimed && run.status === 'prepared' && run.hook.mode === 'sync') endWatch ??= watchInterrupts();
+      // Once a signal was taken, this only records that the Hook was not started.
+      if (claimed && (!summary.veto || interruptedBy())) run = await startRun(root, run, result);
+      summary.runs.push(summarizeHookRun(run));
+      if (!summary.veto && run.context.phase === 'before' && run.hook.mode === 'sync' && run.hook.on_failure === 'block' && ['failed', 'timed-out', 'unknown', 'abandoned'].includes(run.status)) {
+        summary.veto = true; vetoingRuns.set(summary, id);
+      }
     }
-  }
+  } finally { await endWatch?.(); }
   if (claimed) {
     record.status = 'dispatched';
     await writeJson(recordPath(root, record.id, 'events'), record);
@@ -253,6 +274,13 @@ export async function fireHooks(root: string, taskRoot: string, manifest: Manife
 }
 
 export function assertHooksAllowOperation(summary: HookSummary): void {
+  // Whatever became of the Hooks and whatever their on_failure says: the caller asked the command to stop.
+  const signal = interruptedBy();
+  if (signal) {
+    throw blockingError(`The command received ${signal} during its before Hooks, so the workspace operation was not started.`,
+      'A Hook that was still running was stopped, and no later one was started. Inspect what the Hooks had done, then run the same command again: no operation has to be abandoned and no lock removed.',
+      { hooks: summary, mainOperation: 'not-completed', signal });
+  }
   if (!summary.veto) return;
   const vetoing = vetoingRuns.get(summary);
   throw blockingError('Synchronous before Hook blocked the workspace operation.', vetoing
@@ -297,7 +325,7 @@ export async function retryHook(root: string, id: string, key: string, ackUnknow
   const artifact = path.join(hookStore(root), 'artifacts', retryId);
   await ensureDir(artifact);
   const retried: HookRun = { ...run, operationId: undefined, request: undefined, receipt: undefined, id: retryId, interpreterPath, status: 'prepared', pid: null,
-    createdAt: new Date().toISOString(), startedAt: null, endedAt: null, heartbeatAt: null, exitCode: null, error: null,
+    processIdentity: undefined, hookPid: undefined, hookProcessIdentity: undefined, createdAt: new Date().toISOString(), startedAt: null, endedAt: null, heartbeatAt: null, exitCode: null, error: null,
     retryOf: id, retryKey: key, attempt: run.attempt + 1,
     stdoutPath: path.join(artifact, 'stdout.log'), stderrPath: path.join(artifact, 'stderr.log'),
     context: { ...run.context, runId: retryId, execution: { ...run.context.execution, attempt: run.attempt + 1, retryOf: id } } };
@@ -323,7 +351,10 @@ export async function retryHook(root: string, id: string, key: string, ackUnknow
     }
     throw error;
   }
-  return startRun(root, retried);
+  if (retried.hook.mode !== 'sync') return startRun(root, retried);
+  const endWatch = watchInterrupts();
+  try { return await startRun(root, retried); }
+  finally { await endWatch(); }
 }
 
 export async function failureHooks(root: string, taskRoot: string, manifest: Manifest, options: HookOptions, error: unknown, prepared?: HookEventRecord): Promise<HookSummary | { notificationError: string }> {

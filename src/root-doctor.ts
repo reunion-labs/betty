@@ -5,7 +5,7 @@ import { SUBCODES } from './error-subcodes.js';
 import { asCliError, configError } from './errors.js';
 import { exists } from './fsutil.js';
 import { listHookLocks } from './hooks-lock.js';
-import { processAlive } from './hooks-process.js';
+import { recorderAlive } from './hooks-process.js';
 import { manifestRelativePath } from './manifest.js';
 import { rootPaths } from './paths.js';
 import { PROTECTED_STAGING, isTerminatingName, previewTerminating, skippedHint, type TerminatingSentinel } from './reclaim.js';
@@ -165,7 +165,7 @@ async function withoutManifest(root: string): Promise<{ items: NoManifestItem[];
   // `start` and `child create` hold the operation lock of the slug from before they make the directory until its
   // manifest is there. The order matters: a directory listed while its task was made is either still locked now, or has
   // its manifest by the time it is looked for.
-  const creating = new Set((await listHookLocks(root)).filter((lock) => lock.taskId.startsWith('operation:') && processAlive(lock.pid)).map((lock) => lock.taskId.slice('operation:'.length)));
+  const creating = new Set((await listHookLocks(root)).filter((lock) => lock.taskId.startsWith('operation:') && recorderAlive(lock)).map((lock) => lock.taskId.slice('operation:'.length)));
   const items: NoManifestItem[] = [];
   for (const name of names) {
     const slug = /^task-(.+)-[0-9a-f]{8}$/.exec(name)?.[1];

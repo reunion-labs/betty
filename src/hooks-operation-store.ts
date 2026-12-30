@@ -5,7 +5,8 @@ import { SUBCODES, subcodeDetails } from './error-subcodes.js';
 import { blockingError, validationError, type ExitCode } from './errors.js';
 import { readJson, writeJson } from './fsutil.js';
 import { hookStore, recordPath, listHookRuns, type HookEventRecord } from './hooks-store.js';
-import { processAlive } from './hooks-process.js';
+import { recorderAlive } from './hooks-process.js';
+import type { ProcessIdentity } from './process-identity.js';
 import type { HookEvent } from './hooks-config.js';
 import type { Manifest } from './types.js';
 
@@ -17,7 +18,7 @@ export interface HookOperation {
   events: Partial<Record<HookEvent, string>>;
   result: Record<string, unknown> | null;
   failure: { code: string; message: string; exitCode: ExitCode; hint?: string; details?: Record<string, unknown> } | null;
-  pid: number; createdAt: string; updatedAt: string;
+  pid: number; processIdentity?: ProcessIdentity; createdAt: string; updatedAt: string;
   resolution?: string;
 }
 
@@ -35,7 +36,7 @@ export async function saveHookOperation(root: string, operation: HookOperation):
 export async function readHookOperation(root: string, id: string): Promise<HookOperation> {
   const operation = await readJson<HookOperation | null>(operationPath(root, id), null);
   if (!operation) throw validationError('Hook operation does not exist.', undefined, { operationId: id });
-  if (operation.status === 'running' && !processAlive(operation.pid)) return { ...operation, status: 'unknown' };
+  if (operation.status === 'running' && !recorderAlive(operation)) return { ...operation, status: 'unknown' };
   return operation;
 }
 /** The latest lifecycle operation of a task with this slug, ended or not. Null when its record is gone or cannot be read. */
@@ -74,7 +75,7 @@ export async function recoverEmptyHookOperation(root: string, slug: string): Pro
   const active = await readJson<{ id: string } | null>(activePath(root, slug), null);
   if (!active) return;
   const operation = await readHookOperation(root, active.id);
-  if (operation.status !== 'unknown' || processAlive(operation.pid)) return;
+  if (operation.status !== 'unknown' || recorderAlive(operation)) return;
   for (const eventId of Object.values(operation.events)) {
     const event = await readJson<HookEventRecord | null>(recordPath(root, eventId!, 'events'), null);
     if (!event || !Array.isArray(event.runIds) || event.runIds.length) return;

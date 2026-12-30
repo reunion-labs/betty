@@ -98,6 +98,36 @@
     "pid": {
       "type": "integer"
     },
+    "processIdentity": {
+      "type": "object",
+      "description": "Which process pid meant, so that another one that has the same PID later is not taken for it. Linux only; absent elsewhere, where /proc does not give all of it, and in records of version 0.4.0 or earlier: pid alone then decides.",
+      "properties": {
+        "host": {
+          "type": "string",
+          "minLength": 1
+        },
+        "bootId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pidNamespace": {
+          "type": "string",
+          "minLength": 1
+        },
+        "startTicks": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "description": "When the process started, in clock ticks since boot (field 22 of /proc/<pid>/stat)."
+        }
+      },
+      "required": [
+        "host",
+        "bootId",
+        "pidNamespace",
+        "startTicks"
+      ],
+      "additionalProperties": false
+    },
     "createdAt": {
       "type": "string"
     },

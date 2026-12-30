@@ -287,7 +287,9 @@ Generated surfaces and `context/current-task.md` are replaced by renaming a temp
 
 ### Interrupted Hook attempt
 
-Inspect `hooks status <run-id>`, its log paths, and actual side effects. Unknown runs never replay automatically. Retry requires an explicit key and `--ack-unknown`. If no process still uses the workspace, `hooks resolve <run-id> --note <evidence> --execute` records manual abandonment without executing or undoing anything. A prepared attempt left by a veto/interruption can also be resolved, then retried using that child run ID, a new key and `--ack-unknown`. Prepared attempts cannot be retried directly; old abandoned records are never revived. Parent same-key retry only reads its existing child, even if prepared. Only the child named by the parent reservation may extend the chain; concurrent losers and orphans are refused and point to the reserved child or parent. Preserve old `context/deps` files as history; the removed installer does not read or modify them.
+A `start`, `child create`, `add-repo` or `end` that got Ctrl-C, SIGTERM or SIGHUP while a synchronous Hook ran has stopped the Hook and needs no recovery: inspect what the Hook had done, then run the same command again, or retry the `failed` runs of an after event ([A signal during a Hook](lifecycle-hooks.md#a-signal-during-a-hook)). The rest of this section is for a command that was ended in another way, such as SIGKILL or a second Ctrl-C.
+
+Inspect `hooks status <run-id>`, its log paths, and actual side effects. When the Hook still runs, `error` says so and names its process, which nothing stops for you. Unknown runs never replay automatically. Retry requires an explicit key and `--ack-unknown`. If no process still uses the workspace, `hooks resolve <run-id> --note <evidence> --execute` records manual abandonment without executing or undoing anything. A prepared attempt left by a veto/interruption can also be resolved, then retried using that child run ID, a new key and `--ack-unknown`. Prepared attempts cannot be retried directly; old abandoned records are never revived. Parent same-key retry only reads its existing child, even if prepared. Only the child named by the parent reservation may extend the chain; concurrent losers and orphans are refused and point to the reserved child or parent. Preserve old `context/deps` files as history; the removed installer does not read or modify them.
 
 ### Hook program rejected
 
@@ -480,7 +482,8 @@ Interrupted mutations with Hook runs retain the logical reservation as `unknown`
 ### Interrupted zero-run lifecycle operations
 
 A new start/add-repo/child create/end recovers a dead-PID operation:<slug> lock and writes
-lock-resolutions evidence. Live/reused PIDs still block. Only unknown operations
+lock-resolutions evidence. Live PIDs still block, and so does a reused PID where the
+lock does not say which process it meant (`processIdentity`). Only unknown operations
 with empty runIds in all events and no associated orphan run auto-abandon with a
 resolution note. Any prepared/disabled run still needs hooks abandon.
 `end`, `remove-repo` and `restore-repo` can recover a dead-owner workspace lock with runId=null when no unfinished task Hook runs remain, including snapshot-cwd runs; a never-dispatched `prepared` run whose operation record is succeeded, failed or abandoned does not count as unfinished. This is distinct from zero-run operation abandonment. Other workspace/run acquisition remains manual (`hooks unlock`).

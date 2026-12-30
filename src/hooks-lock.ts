@@ -7,9 +7,10 @@ import { blockingError, validationError } from './errors.js';
 import { ensureDir, isProcessAlive, writeJson } from './fsutil.js';
 import { readHookOperation } from './hooks-operation-store.js';
 import { assertDurableHookStore, ensureHookStore, hookStore, listHookRuns, newHookId, runEndsByItself, type HookRun } from './hooks-store.js';
-import { processAlive } from './hooks-process.js';
+import { recorderAlive } from './hooks-process.js';
+import { processIdentity, type ProcessIdentity } from './process-identity.js';
 
-interface HookLockOwner { id: string; taskId: string; runId: string | null; pid: number; createdAt: string }
+interface HookLockOwner { id: string; taskId: string; runId: string | null; pid: number; processIdentity?: ProcessIdentity; createdAt: string }
 function lockPath(root: string, taskId: string, runId: string | null): string {
   return path.join(hookStore(root), 'workspace-locks', `${crypto.createHash('sha256').update(JSON.stringify([taskId, runId])).digest('hex')}.json`);
 }
@@ -44,7 +45,7 @@ async function readOwner(file: string): Promise<HookLockOwner | null | undefined
 // A lock of the whole task or operation whose owner has exited: the only kind that recovery may take. A record that
 // cannot be verified never is one.
 function hasDeadOwner(owner: HookLockOwner, taskId: string): boolean {
-  return owner.taskId === taskId && owner.runId === null && Number.isInteger(owner.pid) && owner.pid > 0 && !processAlive(owner.pid);
+  return owner.taskId === taskId && owner.runId === null && Number.isInteger(owner.pid) && owner.pid > 0 && !recorderAlive(owner);
 }
 
 // Automatic recovery and hooks unlock serialize on this claim for one exact owner, so
@@ -65,7 +66,7 @@ async function holdsClaim(claim: string, claimantId: string): Promise<boolean> {
 // than this (its PID may have been reused since), was left by an interrupted one.
 export const STALE_RECOVERY_CLAIM_MS = 5 * 60 * 1000;
 function claimInUse(claimant: HookLockOwner | null | undefined): boolean {
-  return claimant ? processAlive(claimant.pid) && Date.now() - Date.parse(claimant.createdAt) < STALE_RECOVERY_CLAIM_MS : false;
+  return claimant ? recorderAlive(claimant) && Date.now() - Date.parse(claimant.createdAt) < STALE_RECOVERY_CLAIM_MS : false;
 }
 
 // Whether the same acquisition, tried again later, may get the lock that `holder` (as readOwner gives it) keeps now. A
@@ -73,7 +74,7 @@ function claimInUse(claimant: HookLockOwner | null | undefined): boolean {
 // the claim of an interrupted recovery (hooks unlock) or, for a teardown, past a run that has to be resolved first.
 async function lockRetryable(root: string, target: string, taskId: string, holder: HookLockOwner | null | undefined, recovers: boolean): Promise<boolean> {
   if (!holder) return holder === undefined;
-  if (isProcessAlive(holder.pid)) return true;
+  if (isProcessAlive(holder.pid) && recorderAlive(holder)) return true;
   if (!recovers || !hasDeadOwner(holder, taskId)) return false;
   const claimant = await readOwner(recoveryClaim(target, holder.id));
   if (claimant !== undefined) return claimInUse(claimant);
@@ -111,7 +112,7 @@ async function reapHookLock(root: string, target: string, taskId: string, claima
   if (!await linkClaim(claimant.staged, recovery)) return false;
   try {
     const current = await readOwner(target);
-    if (!current || current.id !== previous.id || processAlive(current.pid)) return false;
+    if (!current || current.id !== previous.id || recorderAlive(current)) return false;
     const rechecked = teardown ? await unfinishedRuns(root, taskId) : [];
     if (rechecked.length) return { ownerId: previous.id, runIds: rechecked.map((run) => run.id) };
     // hooks unlock takes over a claim older than five minutes, also from a reaper
@@ -143,7 +144,7 @@ export async function acquireHookWorkspaceLock(root: string, taskId: string, tas
   await assertDurableHookStore(root, taskRoot);
   await ensureHookStore(root);
   const target = lockPath(root, taskId, runId);
-  const owner: HookLockOwner = { id: newHookId(), taskId, runId, pid: process.pid, createdAt: new Date().toISOString() };
+  const owner: HookLockOwner = { id: newHookId(), taskId, runId, pid: process.pid, processIdentity: processIdentity(process.pid), createdAt: new Date().toISOString() };
   const staged = path.join(hookStore(root), 'lock-claims', `${owner.id}.json`);
   await writeJson(staged, owner);
   await ensureDir(path.dirname(target));
@@ -186,14 +187,14 @@ export async function unlockHookWorkspace(root: string, taskId: string, lockId: 
   const owner = (await listHookLocks(root)).find((item) => item.taskId === taskId && item.id === lockId);
   const target = owner ? lockPath(root, taskId, owner.runId) : '';
   if (!owner || owner.id !== lockId) throw blockingError('Workspace Hook lock does not match the inspected lock ID.', undefined, { owner, taskId });
-  if (processAlive(owner.pid)) throw blockingError('Workspace Hook lock owner is still alive.', undefined, { owner });
+  if (recorderAlive(owner)) throw blockingError('Workspace Hook lock owner is still alive.', undefined, { owner });
   const result = { dryRun: !execute, taskId, lockId, owner, note, removed: execute };
   if (execute) {
     // Recovery is explicit maintenance: callers must serialize unlock commands.
     // It takes the claim of automatic recovery and reads the lock again under it,
     // so a lock replaced since the query is kept. Save its evidence before
     // removing the lock; never kill or replay a process.
-    const claimant: HookLockOwner = { id: newHookId(), taskId, runId: owner.runId, pid: process.pid, createdAt: new Date().toISOString() };
+    const claimant: HookLockOwner = { id: newHookId(), taskId, runId: owner.runId, pid: process.pid, processIdentity: processIdentity(process.pid), createdAt: new Date().toISOString() };
     const staged = path.join(hookStore(root), 'lock-claims', `${claimant.id}.json`);
     const claim = recoveryClaim(target, owner.id);
     await writeJson(staged, claimant);

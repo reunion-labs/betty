@@ -6,6 +6,7 @@ import semver from 'semver';
 import { run, runBounded, spawnDetached } from './shell.js';
 import { workerCommand } from './worker-command.js';
 import { unsupportedNodeError } from './node-version.js';
+import { currentBootId, currentPidNamespace, localOwner } from './process-identity.js';
 import { cliName, currentNames, installationEnv, productEnv, readInstallationEnv, readProductEnv } from './distribution.js';
 import { atomicJson, digestTree, bundledRuntimeDigest, runtimeDigest, discoverInstallation, linkAtomic, packageRoot, readJson, selectedRoot, updatePackage, updatePaths, updateRoot, verifyManagedSkills, type Installation, topLevelCommand } from './update-store.js';
 
@@ -40,43 +41,12 @@ function alive(pid: number): boolean {
   try { process.kill(pid, 0); return true; }
   catch (error) { return (error as NodeJS.ErrnoException).code !== 'ESRCH'; }
 }
-const BOOT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-// An identifier that changes on every boot: the kernel's random boot ID on Linux,
-// the boot session UUID on macOS; undefined where neither can be read. A wall-clock
-// start time is not used, because the clock can move after boot.
-function currentBootId(): string | undefined {
-  try {
-    const value = process.platform === 'darwin'
-      ? run('/usr/sbin/sysctl', ['-n', 'kern.bootsessionuuid'], { allowFailure: true, timeoutMs: 2000 }).stdout
-      : fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8');
-    return BOOT_ID.test(value.trim()) ? value.trim() : undefined;
-  } catch { return undefined; }
-}
-// The PID namespace of this process on Linux (`pid:[4026531836]`); undefined where
-// /proc does not say. Containers that share the host network (and so its host name)
-// but not its PIDs differ here.
-function currentPidNamespace(): string | undefined {
-  try { return fs.readlinkSync('/proc/self/ns/pid'); } catch { return undefined; }
-}
 // Where and in which boot the owner of a lock runs, recorded next to its PID.
 function ownerIdentity(): { host?: string; bootId?: string; pidNamespace?: string } {
   const host = os.hostname(), bootId = currentBootId(), pidNamespace = currentPidNamespace();
   return { ...(host ? { host } : {}), ...(bootId ? { bootId } : {}), ...(pidNamespace ? { pidNamespace } : {}) };
 }
 interface LockOwner { pid?: unknown; bootId?: unknown; host?: unknown; pidNamespace?: unknown }
-// Whether the owner's PID means anything here. An installation can be shared with
-// another host or kernel (a network home, a container that mounts the prefix), or
-// with a container that has this host's name but its own PID namespace, whose PIDs
-// and boot IDs prove nothing. Only an owner that recorded this host is local. One
-// that recorded no host is not: an earlier release wrote it (or a process that
-// could not read its host name), and it may still run on such a host or in such a
-// container. Of this host's owners, one that recorded another PID namespace (or
-// one this process cannot read to compare) is not local either; one that recorded
-// none (macOS, or /proc unreadable when it was written) is.
-function localOwner(owner: LockOwner): boolean {
-  if (typeof owner.host !== 'string' || owner.host !== os.hostname()) return false;
-  return typeof owner.pidNamespace !== 'string' || owner.pidNamespace === currentPidNamespace();
-}
 // The owner recorded in a lock still runs: its PID answers a probe (EPERM counts),
 // unless it is local (see localOwner) and recorded a boot ID other than this
 // boot's, which means the PID was reused after a restart. An owner that is not
