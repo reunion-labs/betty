@@ -92,6 +92,7 @@ const ROOTLESS_COMMANDS: Record<string, string[]> = {
   'update check': ['--dry-run'],
   'update apply': ['--dry-run'],
   'update recover': ['--dry-run'],
+  'update rollback': ['--dry-run'],
   'update config': ['enable', '--dry-run'],
   'plugins list': [],
   'skill install': ['--dry-run'],

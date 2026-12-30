@@ -8,7 +8,8 @@ import { workerCommand } from './worker-command.js';
 import { unsupportedNodeError } from './node-version.js';
 import { currentBootId, currentPidNamespace, localOwner } from './process-identity.js';
 import { cliName, currentNames, installationEnv, productEnv, readInstallationEnv, readProductEnv } from './distribution.js';
-import { atomicJson, digestTree, bundledRuntimeDigest, runtimeDigest, discoverInstallation, linkAtomic, packageRoot, readJson, selectedRoot, updatePackage, updatePaths, updateRoot, verifyManagedSkills, type Installation, topLevelCommand } from './update-store.js';
+import { activeVersion, atomicJson, digestTree, bundledRuntimeDigest, runtimeDigest, discoverInstallation, linkAtomic, packageRoot, readJson, selectedRoot, updatePackage, updatePaths, updateRoot, verifyManagedSkills, type Installation, topLevelCommand } from './update-store.js';
+import { isRollback, keepPrevious, recordSwitch } from './update-previous.js';
 
 export const UPDATE_TIMEOUT_MS = 5 * 60 * 1000;
 export interface UpdateState {
@@ -18,6 +19,20 @@ export interface UpdateState {
   nextSkills?: Installation['skills']; previousSkills?: Installation['skills']; runtimeDigest?: string;
   /** Full-runtime digest (`dist` plus bundled packages) of the generation `nextRoot`; absent in state written by an earlier release. `runtimeDigest` stays the `dist`-only value that release compares. */
   bundledRuntimeDigest?: { nextRoot: string; digest: string };
+  /** The deprecated versions that this check passed over, highest first; absent when there are none. */
+  skippedVersions?: SkippedVersion[];
+  /**
+   * Written by `update rollback`: the generation it goes back to and the version it leaves. It counts only while it
+   * names `nextRoot`, because an earlier release copies the fields it does not know from a journal into its next state.
+   */
+  rollback?: { nextRoot: string; fromVersion?: string };
+}
+/** A version that automatic selection does not take, with the text of its `npm deprecate`. */
+export interface SkippedVersion { version: string; deprecated: string }
+/** What the updater reads of `npm view <package>@<version> --json`. npm 10 and 11 give `deprecated` as the text, and as false (or an empty text) once a deprecation is taken back. */
+interface CandidateMetadata {
+  name: string; version: string; deprecated?: string | boolean; engines?: { node?: string }; os?: string[]; cpu?: string[];
+  dist?: { tarball?: string; integrity?: string };
 }
 export interface UpdateOptions {
   root?: string; home?: string; now?: () => number; runner?: typeof runBounded;
@@ -170,9 +185,14 @@ export function acquireUpdateLock(root: string, recover = false, now = Date.now(
   recordOwner();
   return release;
 }
-function activeVersion(root: string): string | undefined {
-  try { return readJson<{ version: string }>(path.join(root, 'package.json'))?.version; }
-  catch (error) { if (error instanceof SyntaxError) return undefined; throw error; }
+/**
+ * Whether waiting can free a lock that an ordinary caller did not get: true unless the lock is there without an owner
+ * that names a PID, which only `update recover` takes over.
+ */
+export function updateLockMayEnd(root: string): boolean {
+  const lock = updatePaths(root).lock;
+  try { if (validPid(readJson<LockOwner>(path.join(lock, 'owner.json'))?.pid)) return true; } catch { /* unreadable, as without an owner */ }
+  return !fs.existsSync(lock);
 }
 export function updateStatus(options: UpdateOptions = {}) {
   const discovery = discoverInstallation(options.root, options.home);
@@ -193,12 +213,29 @@ export function configureUpdates(enabled: boolean, options: UpdateOptions = {}) 
   if (status.installation && !options.dryRun) atomicJson(updatePaths(status.installation.root).config, { enabled });
   return { ...(options.dryRun ? status : updateStatus(options)), requestedEnabled: enabled };
 }
-function event(root: string, state: UpdateState): void {
+/** Writes the state of an update and appends it to the event log. */
+export function event(root: string, state: UpdateState): void {
   const paths = updatePaths(root);
   atomicJson(paths.state, state);
   fs.appendFileSync(paths.log, `${JSON.stringify(state)}\n`, { mode: 0o600 });
 }
-function verifyVersion(root: string, version: string, skills: Installation['skills']): void {
+/** The state after a failure: the journal, the reason, and the delay before the next automatic attempt. */
+export function failedState(state: UpdateState, error: unknown, now: number): UpdateState {
+  return { ...state, phase: 'failed', error: (error as Error).message, failures: state.failures + 1,
+    retryAfter: now + Math.min(60 * 60 * 1000, 30_000 * 2 ** Math.min(state.failures, 7)) };
+}
+/** The environment of every subprocess of an update: this installation, no update of its own, no Skill installation. */
+export function updateChildEnv(installation: Installation): NodeJS.ProcessEnv {
+  return { ...installationEnv('UPDATE_CHILD', '1'), ...productEnv('AUTO_UPDATE', '0'), ...productEnv('SKIP_AUTO_SKILL_INSTALL', '1'), ...installationEnv('UPDATE_ROOT', installation.root), npm_config_prefix: installation.prefix };
+}
+/** The Skills of a generation that is not selected still have the digests recorded for them. */
+export function verifyGenerationSkills(root: string, skills: Installation['skills']): void {
+  for (const skill of skills) {
+    const content = path.join(root, 'skills', skill.name);
+    if (digestTree(content) !== skill.digest) throw new Error(`Modified Skill content: ${content}`);
+  }
+}
+export function verifyVersion(root: string, version: string, skills: Installation['skills']): void {
   const pkg = readJson<{ name: string; version: string; engines?: { node?: string }; bin?: Record<string, string> }>(path.join(root, 'package.json'));
   if (!pkg || pkg.name !== updatePackage() || pkg.version !== version || pkg.bin?.[cliName()] !== 'dist/launcher.js') throw new Error('Installed package identity/version/bin readback mismatch.');
   if (!pkg.engines?.node || !semver.satisfies(process.versions.node, pkg.engines.node)) throw new Error('Installed package Node engine is incompatible.');
@@ -231,12 +268,12 @@ async function executeLockedUpdate(options: UpdateOptions) {
   const now = options.now || Date.now, paths = updatePaths(installation.root);
   const previous = readJson<UpdateState>(paths.state);
   if (options.automatic && previous && previous.retryAfter > now()) return { ...status, phase: 'backoff' };
-  const journal = previous && (previous.phase === 'ready' || previous.phase === 'failed') && previous.nextRoot ? previous : {};
-  let state: UpdateState = { ...journal, phase: 'checking', checkedAt: now(), failures: previous?.failures || 0, retryAfter: 0 };
+  const interrupted = previous && (previous.phase === 'ready' || previous.phase === 'failed') && previous.nextRoot ? previous : undefined;
+  let state: UpdateState = { ...interrupted, skippedVersions: undefined, phase: 'checking', checkedAt: now(), failures: previous?.failures || 0, retryAfter: 0 };
   let oldRoot = selectedRoot(installation.root), switched = false;
   const commandCwd = installation.prefix;
   const runner = options.runner || runBounded, deadline = now() + (options.timeoutMs ?? UPDATE_TIMEOUT_MS);
-  const childEnv = { ...installationEnv('UPDATE_CHILD', '1'), ...productEnv('AUTO_UPDATE', '0'), ...productEnv('SKIP_AUTO_SKILL_INSTALL', '1'), ...installationEnv('UPDATE_ROOT', installation.root), npm_config_prefix: installation.prefix };
+  const childEnv = updateChildEnv(installation);
   async function command(executable: string, args: string[]) {
     const timeoutMs = deadline - now();
     if (timeoutMs <= 0) throw new Error('Update deadline exceeded.');
@@ -247,22 +284,38 @@ async function executeLockedUpdate(options: UpdateOptions) {
     }
     return result.stdout.trim();
   }
+  // The generation that a journal selects is still the one that was verified when the journal was written.
+  async function verifyJournaled(root: string, journal: UpdateState, version: string, skills: Installation['skills']) {
+    verifyVersion(root, version, skills);
+    if (!runtimeMatches(root, journal)) throw new Error('Interrupted commit runtime readback mismatch. Use update recover --target <exact-version> to stage a fresh copy.');
+    if (await command(process.execPath, [path.join(root, 'dist', 'index.js'), '--version']) !== version) throw new Error('Interrupted commit CLI version readback mismatch.');
+  }
   try {
+    // From here on the state is written anew, and what it says about the generation before this one would be gone.
+    keepPrevious(installation.root, oldRoot, previous);
+    // A rollback that stopped before its switch goes on with the switch, and then below like any interrupted commit. Its
+    // journal is complete: `update rollback` writes the whole of it at once.
+    if (options.recover && !options.version && interrupted && isRollback(interrupted) && interrupted.previousRoot === oldRoot) {
+      const { nextRoot, targetVersion, nextSkills, previousSkills } = interrupted as Required<UpdateState>;
+      verifyManagedSkills({ ...installation, skills: previousSkills }, oldRoot);
+      await verifyJournaled(nextRoot, interrupted, targetVersion, nextSkills);
+      verifyGenerationSkills(nextRoot, nextSkills);
+      // Before the switch, as in the rollback itself: updates may have been turned on in between.
+      atomicJson(paths.config, { enabled: false });
+      linkAtomic(nextRoot, paths.current);
+      oldRoot = nextRoot;
+    }
     // A durable ready journal is the only source for already-switched Skill
     // ownership. An explicit recovery target can rebuild a damaged runtime.
-    if (previous && (previous.phase === 'ready' || previous.phase === 'failed') && previous.nextRoot === oldRoot) {
+    if (interrupted?.nextRoot === oldRoot) {
       if (!options.recover) throw new Error(`Interrupted commit requires ${cliName()} update recover.`);
-      if (!previous.nextSkills || !previous.targetVersion) throw new Error('Interrupted commit journal is incomplete.');
-      verifyManagedSkills({ ...installation, skills: previous.nextSkills }, oldRoot);
-      if (!options.version) {
-        verifyVersion(oldRoot, previous.targetVersion, previous.nextSkills);
-        if (!runtimeMatches(oldRoot, previous)) throw new Error('Interrupted commit runtime readback mismatch. Use update recover --target <exact-version> to stage a fresh copy.');
-        if (await command(process.execPath, [path.join(oldRoot, 'dist', 'index.js'), '--version']) !== previous.targetVersion) throw new Error('Interrupted commit CLI version readback mismatch.');
-      }
-      installation.skills = previous.nextSkills;
+      if (!interrupted.nextSkills || !interrupted.targetVersion) throw new Error('Interrupted commit journal is incomplete.');
+      verifyManagedSkills({ ...installation, skills: interrupted.nextSkills }, oldRoot);
+      if (!options.version) await verifyJournaled(oldRoot, interrupted, interrupted.targetVersion, interrupted.nextSkills);
+      installation.skills = interrupted.nextSkills;
       atomicJson(paths.receipt, installation);
       if (!options.version) {
-        state = { ...previous, phase: 'updated', failures: 0, retryAfter: 0 };
+        state = { ...interrupted, phase: 'updated', failures: 0, retryAfter: 0 };
         event(installation.root, state);
         return { ...updateStatus(options), phase: 'updated' };
       }
@@ -293,20 +346,31 @@ async function executeLockedUpdate(options: UpdateOptions) {
     const versions = JSON.parse(await npm(['view', updatePackage(), 'versions', '--json', '--fetch-retries=0'])) as string[];
     const repair = Boolean(options.recover && options.version);
     const current = repair ? '' : activeVersion(oldRoot) || '';
-    const target = chooseVersion(versions, current, options.version);
-    if (!target || (target === current && !repair)) {
-      state = { ...state, phase: 'current', failures: 0 }; event(installation.root, state);
-      return { ...updateStatus(options), phase: 'current' };
+    const skipped: SkippedVersion[] = [];
+    const skippedFields = () => (skipped.length > 0 ? { skippedVersions: skipped } : {});
+    let target: string | null, metadata: CandidateMetadata;
+    for (;;) {
+      target = chooseVersion(versions.filter((version) => !skipped.some((item) => item.version === version)), current, options.version);
+      if (!target || (target === current && !repair)) {
+        state = { ...state, targetVersion: interrupted?.targetVersion, phase: 'current', failures: 0 }; event(installation.root, state);
+        return { ...updateStatus(options), phase: 'current', ...skippedFields() };
+      }
+      state.targetVersion = target;
+      metadata = JSON.parse(await npm(['view', `${updatePackage()}@${target}`, '--json', '--fetch-retries=0'])) as CandidateMetadata;
+      if (metadata.name !== updatePackage() || metadata.version !== target) throw new Error('Candidate package identity or Node compatibility check failed.');
+      // Only a version that nobody asked for by name is passed over.
+      if (options.version || !metadata.deprecated) break;
+      skipped.push({ version: target, deprecated: String(metadata.deprecated) });
+      state.skippedVersions = skipped;
     }
-    state.targetVersion = target;
-    const metadata = JSON.parse(await npm(['view', `${updatePackage()}@${target}`, '--json', '--fetch-retries=0'])) as { name: string; version: string; engines?: { node?: string }; os?: string[]; cpu?: string[]; dist?: { tarball?: string; integrity?: string } };
-    if (metadata.name !== updatePackage() || metadata.version !== target || !metadata.engines?.node || !semver.satisfies(process.versions.node, metadata.engines.node)) throw new Error('Candidate package identity or Node compatibility check failed.');
+    const choice = { ...skippedFields(), ...(metadata.deprecated ? { targetDeprecated: String(metadata.deprecated) } : {}) };
+    if (!metadata.engines?.node || !semver.satisfies(process.versions.node, metadata.engines.node)) throw new Error('Candidate package identity or Node compatibility check failed.');
     if ((metadata.os && !metadata.os.includes(process.platform)) || (metadata.cpu && !metadata.cpu.includes(process.arch))) throw new Error('Candidate package OS/CPU is incompatible.');
     if (!metadata.dist?.integrity || !metadata.dist.tarball || new URL(metadata.dist.tarball).origin !== registry.origin) throw new Error('Candidate package registry provenance mismatch.');
-    if (options.check) { state.phase = 'current'; event(installation.root, state); return { ...updateStatus(options), phase: 'available', targetVersion: target }; }
+    if (options.check) { state.phase = 'current'; event(installation.root, state); return { ...updateStatus(options), phase: 'available', targetVersion: target, ...choice }; }
     const stage = path.join(paths.generations, randomUUID()), nextRoot = path.join(stage, 'node_modules', ...names.installSegments.slice(2));
     fs.mkdirSync(stage, { recursive: true });
-    state = { ...state, phase: 'installing', previousRoot: oldRoot, previousSkills: installation.skills, nextRoot }; event(installation.root, state);
+    state = { ...state, rollback: undefined, phase: 'installing', previousRoot: oldRoot, previousSkills: installation.skills, nextRoot }; event(installation.root, state);
     await npm(['install', '--global=false', '--prefix', stage, '--install-strategy=nested', '--package-lock=true', '--save-exact', '--ignore-scripts', '--no-audit', '--no-fund', '--fetch-retries=0', `${updatePackage()}@${target}`]);
     const installedLock = readJson<{ packages: Record<string, { version?: string; resolved?: string; integrity?: string }> }>(path.join(stage, 'package-lock.json'));
     const installedEntry = installedLock?.packages[names.lockPackageKey] || installedLock?.packages[names.packageName];
@@ -324,11 +388,11 @@ async function executeLockedUpdate(options: UpdateOptions) {
     verifyManagedSkills({ ...installation, skills: nextSkills }, nextRoot);
     atomicJson(paths.receipt, { ...installation, skills: nextSkills });
     state = { ...state, phase: 'updated', failures: 0, retryAfter: 0 }; event(installation.root, state);
-    return { ...updateStatus(options), phase: 'updated' };
+    recordSwitch(installation.root, { active: nextRoot, version: target }, { root: oldRoot, skills: installation.skills });
+    return { ...updateStatus(options), phase: 'updated', ...choice };
   } catch (error) {
     if (switched) { linkAtomic(oldRoot, paths.current); atomicJson(paths.receipt, installation); }
-    state = { ...state, phase: 'failed', error: (error as Error).message, failures: state.failures + 1,
-      retryAfter: now() + Math.min(60 * 60 * 1000, 30_000 * 2 ** Math.min(state.failures, 7)) };
+    state = failedState(state, error, now());
     event(installation.root, state);
     return { ...updateStatus(options), phase: 'failed' };
   }

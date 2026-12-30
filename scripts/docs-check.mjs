@@ -104,7 +104,7 @@ const hasDecision = decisionFiles.length > 0;
 const rules = [
   {
     name: 'Automatic CLI and bundled Skill updates',
-    triggers: ['src/update.ts', 'src/update-store.ts', 'src/worker.ts', 'src/worker-command.ts', 'src/launcher.ts', 'src/compile-cache.ts'],
+    triggers: ['src/update.ts', 'src/update-store.ts', 'src/update-previous.ts', 'src/update-rollback.ts', 'src/worker.ts', 'src/worker-command.ts', 'src/launcher.ts', 'src/compile-cache.ts'],
     docs: [
       'README.md', 'docs/cli-contract.md', 'docs/auto-update.md', 'docs/acceptance.md',
       'docs/json-schemas/update-result.schema.json', 'docs/json-schemas/update-result.example.json',

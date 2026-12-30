@@ -127,8 +127,18 @@ export async function installSkill(name = 'betty') {
 }
 `;
 
+// What takes `update rollback`, and all that serves it, out of a production module: the release before it had none of this.
+const beforeRollback: Record<string, RegExp[]> = {
+  launch: [/(?<='recover'), 'rollback'/],
+  'cli/commands/installation': [/^import \{ executeRollback \}.*\n/m, /^ {2}update\.command\('rollback'\)[\s\S]*?executeRollback\(.*\n/m],
+  update: [/^import \{.*\} from '\.\/update-previous\.js';\n/m, /^ *keepPrevious\(.*\n/m, /^ *recordSwitch\(.*\n/m, /^ {4}if \(options\.recover [^\n]*isRollback\([\s\S]*?^ {4}\}\n/m]
+};
+const rollbackModules = ['update-rollback', 'update-previous'];
+
 interface PackageFixtureOptions {
   fullPackage?: boolean;
+  // Install a complete 2.3.0 that does not know `update rollback`.
+  bootstrapWithoutRollback?: boolean;
   // Pack inside this fixture, with its own temporary npm cache, instead of reusing the file's packages.
   ownPack?: boolean;
   beforeInstall?: (paths: { temporary: string; home: string; claudeHome: string }) => void;
@@ -140,7 +150,7 @@ interface BuiltPackage { payload: string; manifest: Record<string, unknown>; tar
 
 /* Builds the payload of one fixture version in `payload` (production modules transpiled from src, the Skill with
  * the version substituted, the dependencies copied) and packs it with npm in `env`. */
-async function buildPackage(payload: string, version: string, fullPackage: boolean, env: NodeJS.ProcessEnv): Promise<BuiltPackage> {
+async function buildPackage(payload: string, version: string, fullPackage: boolean, env: NodeJS.ProcessEnv, withoutRollback = false): Promise<BuiltPackage> {
   const sourcePackage = readJson<{ dependencies: Record<string, string>; exports: Record<string, unknown> }>(path.join(repo, 'package.json'))!;
   const dependencies = fullPackage ? sourcePackage.dependencies : { semver: '7.8.2' };
   const manifest = { name: '@reunion-labs/betty', version, type: 'module', engines: { node: '>=20' },
@@ -151,10 +161,14 @@ async function buildPackage(payload: string, version: string, fullPackage: boole
   // Every production module: neither the tests nor the test support, which the build leaves out too.
   const modules = fullPackage
     ? (fs.readdirSync(path.join(repo, 'src'), { recursive: true }) as string[]).filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts') && !file.startsWith(`test-support${path.sep}`)).map((file) => file.slice(0, -3))
-    : ['launcher', 'launch', 'compile-cache', 'postinstall', 'update', 'worker-command', 'update-store', 'shell', 'errors', 'node-version', 'process-identity', 'distribution', 'identity'];
+    : ['launcher', 'launch', 'compile-cache', 'postinstall', 'update', 'update-previous', 'worker-command', 'update-store', 'shell', 'errors', 'node-version', 'process-identity', 'distribution', 'identity'];
   write(path.join(payload, 'package.json'), JSON.stringify(manifest));
-  for (const module of modules) {
-    const source = fs.readFileSync(path.join(repo, 'src', `${module}.ts`), 'utf8');
+  for (const module of modules.filter((name) => !withoutRollback || !rollbackModules.includes(name))) {
+    let source = fs.readFileSync(path.join(repo, 'src', `${module}.ts`), 'utf8');
+    for (const part of (withoutRollback && beforeRollback[module]) || []) {
+      expect(source, `${module} has ${part}`).toMatch(part);
+      source = source.replace(part, '');
+    }
     const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
     write(path.join(payload, 'dist', `${module}.js`), compiled);
   }
@@ -195,7 +209,7 @@ if (process.argv[2] === 'update') await executeUpdate({ automatic: true });
 }
 
 /* The bytes of a fixture package depend only on whether it is the complete package and on its version: no path of
- * a case gets into it. So each of the four is built once per file, inside the first case that needs it (within that
+ * a case gets into it. So each of the five is built once per file, inside the first case that needs it (within that
  * case's budget), and every later case serves the same tarball and reads the same payload directory. After the file,
  * each payload must still have the digest it had when it was packed (no case wrote to it), and is removed. */
 const sharedPackages = new Map<string, Promise<BuiltPackage & { digest: string }>>();
@@ -210,8 +224,8 @@ afterAll(async () => {
   }
 });
 
-function sharedPackage(version: string, fullPackage: boolean): Promise<BuiltPackage> {
-  const key = `${fullPackage ? 'complete' : 'reduced'}-${version}`;
+function sharedPackage(version: string, fullPackage: boolean, withoutRollback: boolean): Promise<BuiltPackage> {
+  const key = `${fullPackage ? 'complete' : 'reduced'}-${version}${withoutRollback ? '-without-rollback' : ''}`;
   let built = sharedPackages.get(key);
   if (!built) {
     sharedPackageRoot ??= fs.realpathSync(makeTempDirSync('agent-update-packages-'));
@@ -227,7 +241,7 @@ function sharedPackage(version: string, fullPackage: boolean): Promise<BuiltPack
       npm_config_cache: path.join(sharedPackageRoot, 'pack-cache'), NPM_CONFIG_CACHE: undefined,
       npm_config_audit: 'false', npm_config_fund: 'false', npm_config_update_notifier: 'false'
     };
-    built = buildPackage(path.join(sharedPackageRoot, key), version, fullPackage, env).then((value) => ({ ...value, digest: digestTree(value.payload) }));
+    built = buildPackage(path.join(sharedPackageRoot, key), version, fullPackage, env, withoutRollback).then((value) => ({ ...value, digest: digestTree(value.payload) }));
     sharedPackages.set(key, built);
   }
   return built;
@@ -300,7 +314,7 @@ async function registryFixture(cliOnly = false, options: PackageFixtureOptions =
   for (const version of ['2.3.0', '2.3.1']) {
     const built = options.ownPack
       ? await buildPackage(path.join(temporary, `package-${version}`), version, Boolean(options.fullPackage), { ...env, npm_config_cache: path.join(temporary, 'pack-cache') })
-      : await sharedPackage(version, Boolean(options.fullPackage));
+      : await sharedPackage(version, Boolean(options.fullPackage), version === '2.3.0' && Boolean(options.bootstrapWithoutRollback));
     payloads.set(version, built.payload);
     packages.set(version, built);
   }
@@ -592,6 +606,76 @@ catch (error) { console.log(JSON.stringify({ code: error.code, message: error.me
       expect(digestTree(skill.target)).toBe(skill.digest);
       expect(fs.realpathSync(skill.target)).toBe(path.join(rebuilt, 'skills', skill.name));
     }
+  });
+
+  it('goes back with update rollback to a release that does not know the command, which then works and updates as before', async () => {
+    const f = await registryFixture(false, { fullPackage: true, bootstrapWithoutRollback: true });
+    const json = async (args: string[], status = 0) => {
+      const result = await f.cli([...args, '--json']);
+      expect(result.status, result.stderr || result.stdout).toBe(status);
+      return JSON.parse(status === 0 ? result.stdout : result.stderr);
+    };
+    const skill = () => fs.readFileSync(path.join(f.home, '.agents/skills/betty/SKILL.md'), 'utf8');
+    const unknown = { ok: false, error: { details: { subcode: 'unknown-command' } } };
+    expect(await json(['update', 'rollback'], 1)).toMatchObject(unknown);
+    // The earlier release makes the switch; the check behind the next command is the first run of the new one.
+    expect(await json(['update', 'apply'])).toMatchObject({ data: { phase: 'updated', activeVersion: '2.3.1' } });
+    const updated = fs.realpathSync(f.paths.current);
+    success(await f.cli(['--version']), '2.3.1');
+    await settled(f, 'current');
+    expect(readJson<UpdateState>(f.paths.state)).not.toHaveProperty('previousRoot');
+
+    const requests = f.requests.length;
+    expect(await json(['update', 'rollback', '--dry-run'])).toMatchObject({ data: { phase: 'planned', enabled: true, activeVersion: '2.3.1', rollback: { fromVersion: '2.3.1', toVersion: '2.3.0' } } });
+    expect(await json(['update', 'rollback'])).toMatchObject({ ok: true, command: 'update rollback', data: {
+      phase: 'rolled-back', activeVersion: '2.3.0', executionRoot: f.root, enabled: false, configuredEnabled: false, locked: false,
+      rollback: { fromVersion: '2.3.1', toVersion: '2.3.0', runtimeVerified: false }
+    } });
+    expect(f.requests).toHaveLength(requests);
+    success(await f.cli(['--version']), '2.3.0');
+    expect(skill()).toContain('version: "2.3.0"');
+    // Nothing brings the newer version back: an ordinary command starts no check.
+    const log = fs.readFileSync(f.paths.log, 'utf8');
+    expect(await json(['update', 'status'])).toMatchObject({ data: { activeVersion: '2.3.0', runningVersion: '2.3.0', enabled: false, state: { phase: 'updated', targetVersion: '2.3.0' } } });
+    expect(await json(['update', 'rollback'], 1)).toMatchObject(unknown);
+
+    // A rollback that died between its switch and the receipt, finished by update recover of the earlier release.
+    const receipt = readJson<Installation>(f.paths.receipt)!, state = readJson<UpdateState>(f.paths.state)!;
+    fs.writeFileSync(f.paths.receipt, JSON.stringify({ ...receipt, skills: state.previousSkills }));
+    fs.writeFileSync(f.paths.state, JSON.stringify({ ...state, phase: 'ready' }));
+    expect(await json(['update', 'apply'], 1)).toMatchObject({ error: { code: 'UPDATE_FAILED', details: { result: { state: { error: expect.stringContaining('update recover') } } } } });
+    expect(await json(['update', 'recover'])).toMatchObject({ data: { phase: 'updated', activeVersion: '2.3.0', enabled: false } });
+    expect(readJson<Installation>(f.paths.receipt)).toEqual(receipt);
+    expect(f.requests).toHaveLength(requests);
+    expect(fs.readFileSync(f.paths.log, 'utf8').startsWith(log)).toBe(true);
+
+    expect(await json(['update', 'config', 'enable'])).toMatchObject({ data: { enabled: true } });
+    expect(await json(['update', 'apply'])).toMatchObject({ data: { phase: 'updated', activeVersion: '2.3.1' } });
+    success(await f.cli(['--version', '--no-auto-update']), '2.3.1');
+    expect(skill()).toContain('version: "2.3.1"');
+    expect(fs.realpathSync(f.paths.current)).not.toBe(updated);
+    // Right after an ordinary command: the check behind that one still holds the lock, and rollback waits for it.
+    f.hold();
+    const before = f.requests.length;
+    success(await f.cli(['--version']), '2.3.1');
+    await until(() => f.requests.length > before, 'the background check to wait for the registry');
+    let ended = false;
+    const rollback = json(['update', 'rollback']).finally(() => { ended = true; });
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(ended).toBe(false);
+    f.release();
+    expect(await rollback).toMatchObject({ data: { phase: 'rolled-back', activeVersion: '2.3.0', rollback: { fromVersion: '2.3.1' } } });
+  });
+
+  it('goes back with update rollback when the CLI of the selected version does not load', async () => {
+    const f = await registryFixture(false, { fullPackage: true });
+    expect((await f.cli(['update', 'apply', '--json'])).status).toBe(0);
+    write(path.join(fs.realpathSync(f.paths.current), 'dist/index.js'), "throw new Error('isolated corrupt active entry');\n");
+    expect((await f.cli(['--version', '--no-auto-update'])).status).not.toBe(0);
+    const rollback = await f.cli(['update', 'rollback', '--json']);
+    expect(rollback.status, rollback.stderr || rollback.stdout).toBe(0);
+    expect(JSON.parse(rollback.stdout).data).toMatchObject({ phase: 'rolled-back', activeVersion: '2.3.0', rollback: { fromVersion: '2.3.1', runtimeVerified: true } });
+    success(await f.cli(['--version']), '2.3.0');
   });
 
   it.each(['custom-copy', 'source-link'] as const)('rejects existing %s before the real Skill installer can overwrite it', async (kind) => {

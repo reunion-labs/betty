@@ -2,6 +2,7 @@ import type { Command } from 'commander';
 import { CliError, validationError } from '../../errors.js';
 import { DEFAULT_SKILL_AGENTS, installSkill, resolveSource, skillName, updateSkill } from '../../skill.js';
 import { configureUpdates, executeUpdate, updateStatus, type UpdateOptions } from '../../update.js';
+import { executeRollback } from '../../update-rollback.js';
 import { cliName } from '../../distribution.js';
 import { getPluginRegistry, pluginsListResult } from '../../plugins.js';
 import { action } from '../action.js';
@@ -31,6 +32,10 @@ export function registerInstallation(program: Command, runtime: Required<CliRunt
       .option('--dry-run', 'read-only local plan, without network, locks, or installation')
       .action((opts: { target?: string; dryRun?: boolean }) => action(program, runtime, `update ${mode}`, () => performUpdate({ version: opts.target, dryRun: opts.dryRun, check: mode === 'check', recover: mode === 'recover' })));
   }
+  update.command('rollback')
+    .description('Go back to the version before the last update, which is still on this disk, and turn automatic updates off')
+    .option('--dry-run', 'read-only: check that version and show the change, without locks or writes')
+    .action((opts: { dryRun?: boolean }) => action(program, runtime, 'update rollback', () => executeRollback({ dryRun: opts.dryRun })));
   update.command('config').description('Enable or disable automatic updates for this installation').argument('<mode>', 'enable or disable automatic updates')
     .option('--dry-run', 'print the config change without writing')
     .action((mode: string, opts: { dryRun?: boolean }) => action(program, runtime, 'update config', async () => {

@@ -137,4 +137,4 @@ What the CLI deliberately does not do, collected from the documents that say so.
 | archive or delete the files of a source checkout that a task uses directly | [Operations](operations.md#end) |
 | delete quarantined checkouts by itself | [Operations](operations.md#start-and-resume) |
 | load a plugin that is neither bundled by the distribution nor listed in `plugins.yaml`, or let plugins import more of the core than the plugin API module | [Plugins](plugins.md#discovery-and-loading), [CONTRIBUTING.md](../CONTRIBUTING.md#adding-a-plugin-extension-point) |
-| update itself to another major version, a prerelease or an older version without an explicit target, or change PATH, shell files, registry configuration, workspaces or other machines when it updates | [Updates](auto-update.md) |
+| update itself to another major version or a prerelease without an explicit target, go to an older version without an explicit target or `update rollback`, or change PATH, shell files, registry configuration, workspaces or other machines when it updates | [Updates](auto-update.md) |

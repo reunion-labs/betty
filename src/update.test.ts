@@ -19,92 +19,14 @@ import {
 import { remoteLocateArgv, remoteReadOnlyEnv } from './remote-task.js';
 import { externalTimeout } from './testing/external-timeout.js';
 import { makeTempDirSync } from './testing/index.js';
+import { fakeRunner, fixture, options, payload, recoveryJournal, registry, state, write, type Fixture } from './test-support/update-fixture.js';
 
-const registry = 'https://registry.example.test';
 const temporaries: string[] = [];
-function write(file: string, content: string): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, content);
-}
-function payload(root: string, version: string): void {
-  write(path.join(root, 'package.json'), JSON.stringify({ name: updatePackage(), version, type: 'module', engines: { node: '>=20' }, bin: { 'betty': 'dist/launcher.js' } }));
-  write(path.join(root, 'dist/launcher.js'), '// launcher\n');
-  write(path.join(root, 'dist/index.js'), `console.log(${JSON.stringify(version)});\n`);
-  write(path.join(root, 'skills/betty/SKILL.md'), `---\nname: betty\nversion: "${version}"\n---\n`);
-  write(path.join(root, 'skills/betty/references/detail.md'), `resource ${version}\n`);
-}
-function fixture(skills = true) {
-  const temporary = fs.realpathSync(makeTempDirSync('agent-updater-'));
-  const prefix = path.join(temporary, 'prefix');
-  const root = path.join(prefix, 'lib/node_modules/@reunion-labs/betty');
-  const home = path.join(temporary, 'home');
-  fs.mkdirSync(home);
-  payload(root, '2.3.0');
-  fs.mkdirSync(path.join(prefix, 'bin'), { recursive: true });
-  fs.symlinkSync(path.join(root, 'dist/launcher.js'), path.join(prefix, 'bin/betty'));
-  vi.stubEnv('npm_package_resolved', `${registry}/betty-2.3.0.tgz`);
-  vi.stubEnv('npm_package_integrity', 'sha512-fixture');
-  vi.stubEnv('CLAUDE_CONFIG_DIR', path.join(home, '.claude'));
-  initializeUpdateInstallation(root, !skills, home);
-  if (skills) {
-    for (const parent of ['.agents/skills', '.claude/skills']) {
-      const target = path.join(home, parent, 'betty');
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.cpSync(path.join(root, 'skills/betty'), target, { recursive: true });
-    }
-    registerManagedSkill('betty', root, home);
-  }
-  return { temporary, prefix, root, home, paths: updatePaths(root) };
-}
-type Fixture = ReturnType<typeof fixture>;
-interface FakeRegistry {
-  versions?: string[];
-  metadata?: Record<string, unknown>;
-  prefix?: string;
-  installedVersion?: string;
-  executionVersion?: string;
-  install?: (root: string) => void;
-  before?: (args: string[]) => Promise<void> | void;
-}
-function fakeRunner(f: Fixture, options: FakeRegistry = {}) {
-  return vi.fn<typeof shell.runBounded>(async (_command, args, commandOptions) => {
-    expect(commandOptions.cwd).toBe(f.prefix);
-    expect(commandOptions.timeoutMs).toBeGreaterThan(0);
-    expect(commandOptions.env).toMatchObject({ BETTY_UPDATE_CHILD: '1', BETTY_AUTO_UPDATE: '0', BETTY_SKIP_AUTO_SKILL_INSTALL: '1', BETTY_UPDATE_ROOT: f.root });
-    await options.before?.(args);
-    let stdout = '';
-    if (args[1] === '--version') stdout = options.executionVersion || '2.4.0';
-    else if (args[1] === 'prefix') stdout = commandOptions.env?.npm_config_prefix || options.prefix || f.prefix;
-    else if (args[1] === 'config') stdout = registry;
-    else if (args[1] === 'view' && args[3] === 'versions') stdout = JSON.stringify(options.versions || ['2.3.0', '2.4.0', '2.5.0-beta.1', '3.0.0']);
-    else if (args[1] === 'view') stdout = JSON.stringify({ name: updatePackage(), version: '2.4.0', engines: { node: '>=20' }, dist: { tarball: `${registry}/betty-2.4.0.tgz`, integrity: 'sha512-fixture-next' }, ...options.metadata });
-    else if (args[1] === 'install') {
-      const stage = args[args.indexOf('--prefix') + 1];
-      const root = path.join(stage, 'node_modules/@reunion-labs/betty');
-      payload(root, options.installedVersion || '2.4.0');
-      atomicJson(path.join(stage, 'package-lock.json'), { packages: { 'node_modules/@reunion-labs/betty': { version: '2.4.0', resolved: `${registry}/betty-2.4.0.tgz`, integrity: 'sha512-fixture-next' } } });
-      options.install?.(root);
-    } else throw new Error(`Unexpected fixture subprocess: ${args.join(' ')}`);
-    return { stdout, stderr: '', status: 0 };
-  });
-}
-function options(f: Fixture) { return { root: f.root, home: f.home }; }
-function state(f: Fixture) { return readJson<UpdateState>(f.paths.state)!; }
 function withNodeVersion<T>(node: string, run: () => T): T {
   const original = Object.getOwnPropertyDescriptor(process.versions, 'node') as PropertyDescriptor;
   Object.defineProperty(process.versions, 'node', { ...original, value: node });
   try { return run(); } finally { Object.defineProperty(process.versions, 'node', original); }
 }
-function recoveryJournal(f: Fixture, next: string): UpdateState {
-  const receipt = readJson<Installation>(f.paths.receipt)!;
-  return {
-    phase: 'ready', checkedAt: 1, targetVersion: '2.4.0', previousRoot: f.root, nextRoot: next, failures: 3, retryAfter: 500,
-    previousSkills: receipt.skills,
-    nextSkills: receipt.skills.map((skill) => ({ ...skill, digest: digestTree(path.join(next, 'skills', skill.name)) })),
-    runtimeDigest: store.runtimeDigest(next), bundledRuntimeDigest: { nextRoot: next, digest: store.bundledRuntimeDigest(next) }
-  };
-}
-
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
@@ -198,6 +120,79 @@ describe('update version and status contracts', () => {
     expect(configureUpdates(false, options(f))).toMatchObject({ enabled: false, configuredEnabled: true, dryRun: true });
     expect(runner).not.toHaveBeenCalled();
     expect(fs.existsSync(f.paths.config)).toBe(false);
+  });
+});
+
+describe('deprecated versions', () => {
+  const validate = () => new Ajv2020({ allErrors: true }).compile(readJson(path.join(store.packageRoot(), 'docs/json-schemas/update-result.schema.json'))!);
+  const views = (runner: ReturnType<typeof fakeRunner>) => runner.mock.calls.filter(([, args]) => args[1] === 'view').map(([, args]) => (args[3] === 'versions' ? 'versions' : args[2].split('@').pop()));
+  const versions = ['2.3.0', '2.3.1', '2.4.0', '2.5.0', '2.6.0', '3.0.0'];
+
+  it.each([['apply', {}], ['the background update', { automatic: true }], ['recover', { recover: true }]] as const)('are passed over by %s, which takes the next lower one and asks for no version twice', async (_label, mode) => {
+    const f = fixture();
+    const runner = fakeRunner(f, { versions, deprecated: { '2.6.0': 'breaks every task', '2.5.0': 'use 2.4.0' } });
+    const skippedVersions = [{ version: '2.6.0', deprecated: 'breaks every task' }, { version: '2.5.0', deprecated: 'use 2.4.0' }];
+    const result = await executeUpdate({ ...options(f), ...mode, runner });
+    expect(result).toMatchObject({ phase: 'updated', activeVersion: '2.4.0', skippedVersions, state: { phase: 'updated', targetVersion: '2.4.0', skippedVersions } });
+    expect(result).not.toHaveProperty('targetDeprecated');
+    expect(views(runner)).toEqual(['versions', '2.6.0', '2.5.0', '2.4.0']);
+    const valid = validate();
+    expect(valid(JSON.parse(JSON.stringify({ ok: true, command: 'update apply', data: result }))), JSON.stringify(valid.errors)).toBe(true);
+    // The next check starts over.
+    expect(await executeUpdate({ ...options(f), runner: fakeRunner(f, { versions: ['2.4.0'] }) })).not.toHaveProperty('skippedVersions');
+    expect(state(f)).not.toHaveProperty('skippedVersions');
+  });
+
+  it.each([true, false])('are no update and no failure when every newer version is one (check: %s)', async (check) => {
+    const f = fixture();
+    atomicJson(f.paths.state, { phase: 'failed', checkedAt: 0, failures: 2, retryAfter: 0 });
+    const runner = fakeRunner(f, { versions, deprecated: { '2.6.0': 'a', '2.5.0': 'b', '2.4.0': 'c', '2.3.1': 'd' } });
+    const result = await executeUpdate({ ...options(f), runner, check });
+    const skipped = ['2.6.0', '2.5.0', '2.4.0', '2.3.1'];
+    expect(result).toMatchObject({ phase: 'current', activeVersion: '2.3.0', skippedVersions: skipped.map((version) => ({ version })) });
+    expect(JSON.parse(JSON.stringify(state(f)))).toEqual({ phase: 'current', checkedAt: expect.any(Number), failures: 0, retryAfter: 0,
+      skippedVersions: [{ version: '2.6.0', deprecated: 'a' }, { version: '2.5.0', deprecated: 'b' }, { version: '2.4.0', deprecated: 'c' }, { version: '2.3.1', deprecated: 'd' }] });
+    expect(views(runner)).toEqual(['versions', ...skipped]);
+    expect(selectedRoot(f.root)).toBe(f.root);
+    const valid = validate();
+    expect(valid(JSON.parse(JSON.stringify({ ok: true, command: 'update check', data: result }))), JSON.stringify(valid.errors)).toBe(true);
+  });
+
+  // What npm 10 and 11 return for a version whose deprecation was taken back is false; the registry may also keep the empty text.
+  it.each([false, ''])('are those with a text: %j is what a deprecation that was taken back leaves', async (deprecated) => {
+    const f = fixture();
+    const result = await executeUpdate({ ...options(f), runner: fakeRunner(f, { versions, deprecated: { '2.6.0': deprecated } }), check: true });
+    expect(result).toMatchObject({ phase: 'available', targetVersion: '2.6.0' });
+    for (const field of ['skippedVersions', 'targetDeprecated']) expect(result).not.toHaveProperty(field);
+    expect(state(f)).not.toHaveProperty('skippedVersions');
+  });
+
+  it('are installed when --target names them, and the result says so', async () => {
+    const f = fixture();
+    const runner = fakeRunner(f, { versions, deprecated: { '2.5.0': 'use 2.4.0' } });
+    for (const [check, phase] of [[true, 'available'], [false, 'updated']] as const) {
+      const result = await executeUpdate({ ...options(f), runner, check, version: '2.5.0' });
+      expect(result).toMatchObject({ phase, targetDeprecated: 'use 2.4.0' });
+      expect(result).not.toHaveProperty('skippedVersions');
+      const valid = validate();
+      expect(valid(JSON.parse(JSON.stringify({ ok: true, command: 'update apply', data: result }))), JSON.stringify(valid.errors)).toBe(true);
+    }
+    expect(updateStatus(options(f))).toMatchObject({ activeVersion: '2.5.0' });
+    // The installed version is deprecated: nothing goes down, and a newer version is taken as always.
+    const deprecated = { '2.5.0': 'use 2.4.0' };
+    expect(await executeUpdate({ ...options(f), runner: fakeRunner(f, { versions: ['2.4.0', '2.5.0'], deprecated }) })).toMatchObject({ phase: 'current', activeVersion: '2.5.0' });
+    expect(await executeUpdate({ ...options(f), runner: fakeRunner(f, { versions, deprecated }) })).toMatchObject({ phase: 'updated', activeVersion: '2.6.0' });
+  });
+
+  it('share the one deadline of the update, and stay in the state of an update that fails after them', async () => {
+    const f = fixture();
+    let clock = 0;
+    const budgets: number[] = [];
+    const delegate = fakeRunner(f, { versions, deprecated: { '2.6.0': 'a', '2.5.0': 'b', '2.4.0': 'c' } });
+    const runner: typeof shell.runBounded = async (command, args, settings) => { budgets.push(settings.timeoutMs!); clock += 1000; return delegate(command, args, settings); };
+    expect(await executeUpdate({ ...options(f), runner, now: () => clock, timeoutMs: 5500 })).toMatchObject({ phase: 'failed' });
+    expect(budgets).toEqual([5500, 4500, 3500, 2500, 1500, 500]);
+    expect(state(f)).toMatchObject({ error: 'Update deadline exceeded.', targetVersion: '2.3.1', skippedVersions: [{ version: '2.6.0' }, { version: '2.5.0' }, { version: '2.4.0' }] });
   });
 });
 

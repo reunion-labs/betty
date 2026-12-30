@@ -25,7 +25,7 @@ npm install -g --allow-scripts=@reunion-labs/betty @reunion-labs/betty
 betty --version
 ```
 
-A global install also installs the bundled `betty` skill for supported coding agents and enables automatic updates. Both happen in the package's install script, which npm 12 and later run only when `--allow-scripts` names the package. If you installed without the flag, run the same command again; `betty skill install --json` adds the skill but not the updates.
+A global install also installs the bundled `betty` skill for supported coding agents and enables automatic updates. Both happen in the package's install script, which npm 12 and later run only when `--allow-scripts` names the package. If you installed without the flag, run the same command again; `betty skill install --json` adds the skill but not the updates. If an update causes trouble, `betty update rollback` [goes back](docs/auto-update.md#go-back-to-an-earlier-version) to the version before it.
 
 The skill teaches a coding agent the workflow, so most users keep it. To install only the CLI, set `BETTY_SKIP_AUTO_SKILL_INSTALL=1` for the install command, and run `betty skill install --json` later if you want the skill.
 

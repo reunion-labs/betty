@@ -109,9 +109,9 @@ The package that the workflow built is not the one that you built. Find out why;
 
 A published version stays public. Unpublishing is only for leaked secrets, and secrets have to be replaced anyway.
 
-- **Users** go back to the version before with the two commands in [Go back to an earlier version](auto-update.md#go-back-to-an-earlier-version). Say so in the notes of the GitHub release.
-- **Maintainers** release a patch version through the workflow, with the fix or, if that takes time, with the change reverted. This is the only way that needs no login to npm, and the only one that reaches installations with automatic updates: they take the highest available version of their major.
-- With a login to npm and two-factor authentication, which the workflow does not have on purpose, a maintainer can also warn new users. Neither command stops automatic updates.
+- **Users** go back to the version before with `update rollback`, or with the two commands for an exact version, in [Go back to an earlier version](auto-update.md#go-back-to-an-earlier-version). Say so in the notes of the GitHub release.
+- **Maintainers** release a patch version through the workflow, with the fix or, if that takes time, with the change reverted. This is the only way that needs no login to npm, and the only one that repairs installations that already have the bad version: they take the highest version of their major that is not deprecated.
+- With a login to npm and two-factor authentication, which the workflow does not have on purpose, a maintainer can also keep others from the bad version. After `npm deprecate`, automatic updates pass over it ([Deprecated versions](auto-update.md#deprecated-versions)), except those of 0.4.0 and earlier, which still install it. `npm dist-tag add` only changes what a new `npm install` takes.
 
   ```bash
   npm deprecate @reunion-labs/betty@<bad version> "<reason, and the version to use>"

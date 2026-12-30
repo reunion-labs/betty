@@ -10,7 +10,7 @@ export async function launch(argv = process.argv): Promise<void> {
   // wraps the core passes its own root through runDistribution.
   const root = getDistribution().packageRoot;
   const { command, subcommand } = topLevelCommand(argv.slice(2));
-  const control = command === 'update' && ['status', 'config', 'recover'].includes(subcommand || '');
+  const control = command === 'update' && ['status', 'config', 'recover', 'rollback'].includes(subcommand || '');
   // Recovery controls must remain reachable even if an active entry is damaged.
   const active = control ? root : selectedRoot(root);
   Object.assign(process.env, installationEnv('UPDATE_ROOT', root));

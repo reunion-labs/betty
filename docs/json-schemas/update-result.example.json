@@ -16,7 +16,13 @@
     "runningRoot": "/opt/node/lib/node_modules/@reunion-labs/betty",
     "executionRoot": "/opt/node/lib/node_modules/@reunion-labs/betty/.updates/generations/example/node_modules/@reunion-labs/betty",
     "locked": false,
-    "state": null,
+    "state": {
+      "phase": "current",
+      "checkedAt": 1798761600000,
+      "failures": 0,
+      "retryAfter": 0,
+      "skippedVersions": [{ "version": "0.1.2", "deprecated": "Fails to start on macOS. Use 0.1.3." }]
+    },
     "installation": {
       "schemaVersion": 1,
       "root": "/opt/node/lib/node_modules/@reunion-labs/betty",

@@ -7,7 +7,7 @@
   "additionalProperties": false,
   "properties": {
     "ok": { "const": true },
-    "command": { "enum": ["update status", "update check", "update apply", "update recover", "update config"] },
+    "command": { "enum": ["update status", "update check", "update apply", "update recover", "update rollback", "update config"] },
     "data": {
       "type": "object",
       "required": ["schemaVersion", "supported", "reason", "hint", "enabled", "phase", "dryRun"],
@@ -21,10 +21,23 @@
         "configuredEnabled": { "type": "boolean" },
         "requestedEnabled": { "type": "boolean" },
         "dryRun": { "type": "boolean" },
-        "phase": { "enum": ["unsupported", "idle", "disabled", "planned", "backoff", "busy", "available", "current", "updated", "failed"] },
+        "phase": { "enum": ["unsupported", "idle", "disabled", "planned", "backoff", "busy", "available", "current", "updated", "rolled-back", "failed"] },
         "policy": { "enum": ["same-major-stable", "explicit-version"] },
         "requestedVersion": { "type": ["string", "null"] },
         "targetVersion": { "type": "string" },
+        "targetDeprecated": { "type": "string", "description": "check, apply and recover: the npm deprecation text of the exact version that --target names. Absent when that version is not deprecated." },
+        "skippedVersions": { "$ref": "#/$defs/skippedVersions" },
+        "rollback": {
+          "type": "object", "additionalProperties": false,
+          "required": ["fromVersion", "toVersion", "runtimeVerified", "notice"],
+          "description": "update rollback only: what it did, or would do with --dry-run.",
+          "properties": {
+            "fromVersion": { "type": ["string", "null"], "description": "The version that was selected; null when its package.json is missing or malformed." },
+            "toVersion": { "type": "string" },
+            "runtimeVerified": { "type": "boolean", "description": "Whether the files of toVersion were compared with a digest recorded while it was in use. false when nothing recorded one: then its package identity, version, Skills and, without --dry-run, its CLI were checked, but not every file." },
+            "notice": { "type": "string", "description": "Says that automatic updates are off, or will be, and which command turns them on again." }
+          }
+        },
         "bootstrapVersion": { "type": "string" },
         "activeVersion": { "type": "string", "description": "Selected package version; omitted when its package.json is missing or malformed." },
         "executionRoot": { "type": "string", "description": "Current selected activation root for subsequent normal CLI processes; it may differ from this control process." },
@@ -39,6 +52,14 @@
     }
   },
   "$defs": {
+    "skippedVersions": {
+      "type": "array", "minItems": 1,
+      "description": "Newer versions that automatic selection passed over because they are deprecated on npm, highest first. Absent when there are none.",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["version", "deprecated"],
+        "properties": { "version": { "type": "string" }, "deprecated": { "type": "string", "description": "The text of the deprecation." } }
+      }
+    },
     "skill": {
       "type": "object", "additionalProperties": false,
       "required": ["name", "target", "digest"],
@@ -72,6 +93,12 @@
         "targetVersion": { "type": "string" }, "previousRoot": { "type": "string" }, "nextRoot": { "type": "string" }, "error": { "type": "string" },
         "nextSkills": { "type": "array", "items": { "$ref": "#/$defs/skill" } },
         "previousSkills": { "type": "array", "items": { "$ref": "#/$defs/skill" } },
+        "skippedVersions": { "$ref": "#/$defs/skippedVersions" },
+        "rollback": {
+          "type": "object", "additionalProperties": false, "required": ["nextRoot"],
+          "properties": { "nextRoot": { "type": "string" }, "fromVersion": { "type": "string" } },
+          "description": "Written by update rollback: the generation it goes back to and the version it leaves. It applies only while its nextRoot equals the nextRoot of the state."
+        },
         "runtimeDigest": { "type": "string", "pattern": "^[a-f0-9]{64}$", "description": "Digest of the dist directory of nextRoot." },
         "bundledRuntimeDigest": {
           "type": "object", "additionalProperties": false, "required": ["nextRoot", "digest"],

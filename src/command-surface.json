@@ -2471,6 +2471,9 @@
       "                           skills",
       "  recover [options]        Finish an interrupted update, or reclaim dead update",
       "                           locks, and retry",
+      "  rollback [options]       Go back to the version before the last update, which",
+      "                           is still on this disk, and turn automatic updates",
+      "                           off",
       "  config [options] <mode>  Enable or disable automatic updates for this",
       "                           installation",
       "  help [command]           display help for command",
@@ -2579,6 +2582,29 @@
       {
         "flags": "--dry-run",
         "description": "read-only local plan, without network, locks, or installation",
+        "defaultValue": null,
+        "mandatory": false
+      }
+    ]
+  },
+  {
+    "command": "update rollback",
+    "help": [
+      "Usage: betty update rollback [options]",
+      "",
+      "Go back to the version before the last update, which is still on this disk, and",
+      "turn automatic updates off",
+      "",
+      "Options:",
+      "  --dry-run   read-only: check that version and show the change, without locks",
+      "              or writes",
+      "  -h, --help  display help for command",
+      ""
+    ],
+    "options": [
+      {
+        "flags": "--dry-run",
+        "description": "read-only: check that version and show the change, without locks or writes",
         "defaultValue": null,
         "mandatory": false
       }

@@ -9,6 +9,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.doUnmock('./update.js');
+  vi.doUnmock('./update-rollback.js');
   vi.resetModules();
 });
 
@@ -18,7 +19,9 @@ describe('structured explicit update CLI contract', () => {
     const executeUpdate = vi.fn(async () => ({ schemaVersion: 1, phase: 'planned', dryRun: true }));
     const updateStatus = vi.fn(() => ({ schemaVersion: 1, phase: 'idle' }));
     const configureUpdates = vi.fn((enabled: boolean) => ({ schemaVersion: 1, enabled }));
+    const executeRollback = vi.fn(async () => ({ schemaVersion: 1, phase: 'rolled-back', dryRun: false }));
     vi.doMock('./update.js', () => ({ executeUpdate, updateStatus, configureUpdates }));
+    vi.doMock('./update-rollback.js', () => ({ executeRollback }));
     const { runCli } = await import('./index.js');
     async function cli(args: string[]) {
       const stdout: string[] = [], stderr: string[] = [];
@@ -39,6 +42,10 @@ describe('structured explicit update CLI contract', () => {
     }
     expect((await cli(['apply'])).exitCode).toBe(0);
     expect(executeUpdate).toHaveBeenLastCalledWith({ version: undefined, dryRun: undefined, check: false, recover: false });
+    expect(JSON.parse((await cli(['rollback'])).stdout.join(''))).toMatchObject({ ok: true, command: 'update rollback', data: { phase: 'rolled-back' } });
+    expect(executeRollback).toHaveBeenLastCalledWith({ dryRun: undefined });
+    await cli(['rollback', '--dry-run']);
+    expect(executeRollback).toHaveBeenLastCalledWith({ dryRun: true });
     await cli(['config', 'enable', '--dry-run']);
     expect(configureUpdates).toHaveBeenLastCalledWith(true, { dryRun: true });
     await cli(['config', 'disable']);
@@ -58,7 +65,7 @@ describe('structured explicit update CLI contract', () => {
 });
 
 describe('pinned-generation launch and background worker entry', () => {
-  it('keeps status, config, and recovery on the bootstrap control entry when selected runtime loading fails', async () => {
+  it('keeps status, config, recovery and rollback on the bootstrap control entry when selected runtime loading fails', async () => {
     // A bootstrap package of its own: this package has no `dist` before its first build.
     const bootstrap = makeTempDirSync('agent-launcher-bootstrap-');
     fs.mkdirSync(path.join(bootstrap, 'dist'));
@@ -75,7 +82,7 @@ export function scheduleUpdate(args, root) { fs.appendFileSync(${JSON.stringify(
     const store = await import('./update-store.js');
     const select = vi.spyOn(store, 'selectedRoot').mockImplementation(() => { throw new Error('selected runtime unavailable'); });
     const { launch } = await import('./launch.js');
-    for (const subcommand of ['status', 'config', 'recover']) {
+    for (const subcommand of ['status', 'config', 'recover', 'rollback']) {
       const argv = ['node', 'betty', '--root', '/task-root', '--json', 'update', subcommand];
       await launch(argv);
       expect(fs.readFileSync(capture, 'utf8').trim().split('\n').slice(-2).map((line) => JSON.parse(line))).toEqual([

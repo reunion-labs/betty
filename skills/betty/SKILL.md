@@ -26,7 +26,7 @@ npm install -g --allow-scripts=@reunion-labs/betty @reunion-labs/betty
 betty --version
 ```
 
-A global install also installs the bundled Skill, and by default later normal invocations update the CLI and the Skill together to newer stable releases of the same major version in the background. Installation, updates, version checks and Skill recovery are in [installation-and-updates.md](references/installation-and-updates.md).
+A global install also installs the bundled Skill, and by default later normal invocations update the CLI and the Skill together to newer stable releases of the same major version in the background. When such an update causes trouble, `betty update rollback --json` goes back to the version before it and turns automatic updates off: read the steps first. Installation, updates, going back, version checks and Skill recovery are in [installation-and-updates.md](references/installation-and-updates.md).
 
 ## JSON envelope and exit codes
 
@@ -40,7 +40,7 @@ When you only need the verdict of a doctor report, add the global `--brief` (`be
 | 1 | `VALIDATION_ERROR` | Invalid input or a request incompatible with the existing task; change the request as the hint says. A usage error (unknown command or option, missing argument or required option, an argument more than the command takes) carries `details.commanderCode` and a hint naming the command's `--help`: read that help and fix the command line. `doctor` also returns it when a check fails, with the checks in `details`; how to read them is in [Status, health checks and recovery](#status-health-checks-and-recovery) |
 | 1 | `NODE_UNSUPPORTED` | See the Node 22+ principle above |
 | 1 | `DEPS_REMOVED` | The automatic dependency commands and `--deps auto\|force` are gone; install dependencies with an explicit Hook ([hooks.md](references/hooks.md)) |
-| 1 | `UPDATE_FAILED` | An explicit update failed; read `error.details.result` ([installation-and-updates.md](references/installation-and-updates.md)) |
+| 1 | `UPDATE_FAILED` | An explicit update or `update rollback` failed; read `error.details.result` ([installation-and-updates.md](references/installation-and-updates.md)) |
 | 1 / 2 | `REMOTE_UNSUPPORTED` / `REMOTE_NEEDS_USER_ACTION` | A remote open is unsupported or needs the user ([remote-open.md](references/remote-open.md)) |
 | 2 | `BLOCKING_STATE` | The task state must be resolved first (uncommitted changes, unpushed commits, a held lock, a busy parent task); read `details` and do not work around it. For a lock left by a killed command, rerunning the same lifecycle command recovers a lock whose holder has exited; if it is still refused, identify the lock as [hooks.md](references/hooks.md#which-lock-is-it) says. With `details.signal`, the command was interrupted during a before Hook and changed nothing else: run it again ([hooks.md](references/hooks.md#errors-interruptions-and-retries)) |
 | 3 | `CONFIG_ERROR` | Configuration, registry, manifest or task identity is wrong; `details.filePath` (or `details.configPath`) names the file to fix, `details.issues` the fields of a schema error, and `details.line` and `details.column` the position of a YAML syntax error in `repos.yaml`, `businesses.yaml`, `config.yaml`, `pool.yaml` or a manifest (exit 3, not 5). A plugin that fails to load makes every command except `plugins list`, `doctor` and `update` return it ([setup-and-config.md](references/setup-and-config.md#plugins)) |

@@ -34,7 +34,13 @@ export function updatePaths(root: string) {
   const store = path.join(root, '.updates');
   return { store, receipt: path.join(store, 'installation.json'), current: path.join(store, 'current'),
     config: path.join(store, 'config.json'), state: path.join(store, 'state.json'),
+    previous: path.join(store, 'previous.json'),
     lock: path.join(store, 'lock'), log: path.join(store, 'events.jsonl'), generations: path.join(store, 'generations') };
+}
+/** The version in the package.json of a generation; undefined when that file is missing or malformed. */
+export function activeVersion(root: string): string | undefined {
+  try { return readJson<{ version: string }>(path.join(root, 'package.json'))?.version; }
+  catch (error) { if (error instanceof SyntaxError) return undefined; throw error; }
 }
 export function digestTree(root: string, skip: (relative: string) => boolean = () => false): string {
   const hash = createHash('sha256');
